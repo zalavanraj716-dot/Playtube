@@ -1,18 +1,29 @@
 package com.example.playtube
 
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
 class PlaybackService : MediaSessionService() {
+
+    companion object {
+        const val EXTRA_AUDIO_URL = "playtube_extra_audio_url"
+    }
 
     private var mediaSession: MediaSession? = null
 
@@ -27,13 +38,28 @@ class PlaybackService : MediaSessionService() {
             .setAllowCrossProtocolRedirects(true)
 
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+        val defaultFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
+        val mergingFactory = object : MediaSource.Factory by defaultFactory {
+            override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+                val primarySource = defaultFactory.createMediaSource(mediaItem)
+                val extraAudio = mediaItem.mediaMetadata.extras?.getString(EXTRA_AUDIO_URL)
+                return if (!extraAudio.isNullOrBlank()) {
+                    val audioSource = ProgressiveMediaSource.Factory(httpFactory)
+                        .createMediaSource(MediaItem.fromUri(extraAudio))
+                    MergingMediaSource(true, primarySource, audioSource)
+                } else {
+                    primarySource
+                }
+            }
+        }
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                15_000, // minBufferMs
-                50_000, // maxBufferMs
-                1_500,  // bufferForPlaybackMs (fast start)
-                3_000   // bufferForPlaybackAfterRebufferMs
+                15_000,
+                50_000,
+                1_500,
+                3_000
             )
             .build()
 
@@ -43,13 +69,38 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(mergingFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
-        mediaSession = MediaSession.Builder(this, player).build()
+        mediaSession = MediaSession.Builder(this, player)
+            .setCallback(object : MediaSession.Callback {
+                override fun onAddMediaItems(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    mediaItems: List<MediaItem>
+                ): ListenableFuture<List<MediaItem>> {
+                    val updated: List<MediaItem> = mediaItems.map { item ->
+                        val reqUri = item.requestMetadata.mediaUri
+                            ?: item.localConfiguration?.uri
+                            ?: item.mediaId.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+                        if (reqUri != null) {
+                            item.buildUpon()
+                                .setUri(reqUri)
+                                .setRequestMetadata(
+                                    item.requestMetadata.buildUpon().setMediaUri(reqUri).build()
+                                )
+                                .build()
+                        } else {
+                            item
+                        }
+                    }
+                    return Futures.immediateFuture(updated)
+                }
+            })
+            .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {

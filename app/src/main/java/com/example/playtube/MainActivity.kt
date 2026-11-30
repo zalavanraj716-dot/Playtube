@@ -36,7 +36,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -48,10 +47,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
@@ -63,7 +58,6 @@ import com.google.common.util.concurrent.ListenableFuture
 import java.util.Locale
 import java.util.concurrent.Executors
 
-@OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootContainer: FrameLayout
@@ -227,7 +221,6 @@ class MainActivity : AppCompatActivity() {
         override fun onPlayerError(error: PlaybackException) {
             videoBufferingSpinner.visibility = View.GONE
             if (isPlayingOnline) {
-                // Fallback to progressive MP4 if merged HD stream fails
                 val prog = currentResolvedStreams?.progressiveUrl
                 val c = mediaController
                 val item = currentPlayingItem
@@ -483,7 +476,7 @@ class MainActivity : AppCompatActivity() {
                 if (fromUser) {
                     val dur = mediaController?.duration ?: 0L
                     tvTimeIndicator.text =
-                        "${OnlineApiClient.formatSeconds(progress / 1000L)} / ${OnlineApiClient.formatSeconds(dur / 1000L)}"
+                        "${OnlineApiClient.formatSeconds(progress / 1000L)} /${OnlineApiClient.formatSeconds(dur / 1000L)}"
                 }
             }
 
@@ -542,7 +535,7 @@ class MainActivity : AppCompatActivity() {
 
         btnSharePill.setOnClickListener {
             val item = currentPlayingItem ?: return@setOnClickListener
-            val shareText = if (item.isOnline) "${item.title}\n[https://youtu.be/$](https://youtu.be/$){item.id}" else item.title
+            val shareText = if (item.isOnline) "${item.title}\nhttps://youtu.be/${item.id}" else item.title
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, shareText)
@@ -1106,17 +1099,15 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(YouTubeStreamResolver.VR_USER_AGENT)
-            .setAllowCrossProtocolRedirects(true)
-
         if (!streams.hdVideoUrl.isNullOrBlank() && !streams.audioUrl.isNullOrBlank()) {
-            val videoSource = ProgressiveMediaSource.Factory(httpFactory)
-                .createMediaSource(buildMediaItem(streams.hdVideoUrl, title, channel, item.thumbnailUrl))
-            val audioSource = ProgressiveMediaSource.Factory(httpFactory)
-                .createMediaSource(MediaItem.fromUri(streams.audioUrl))
-            val merged = MergingMediaSource(true, videoSource, audioSource)
-            c.setMediaSource(merged, resumePosMs)
+            val mergedItem = buildMediaItem(
+                uri = streams.hdVideoUrl,
+                title = title,
+                artist = channel,
+                artworkUrl = item.thumbnailUrl,
+                extraAudioUrl = streams.audioUrl
+            )
+            c.setMediaItem(mergedItem, resumePosMs)
             c.prepare()
             c.play()
         } else {
@@ -1220,22 +1211,41 @@ class MainActivity : AppCompatActivity() {
         tvAudioModePillText.text = if (isAudioMode) "Video Mode" else "Audio Mode"
     }
 
-    private fun buildMediaItem(uri: String, title: String, artist: String, artworkUrl: String?): MediaItem {
+    private fun buildMediaItem(
+        uri: String,
+        title: String,
+        artist: String,
+        artworkUrl: String?,
+        extraAudioUrl: String? = null
+    ): MediaItem {
+        val extras = Bundle().apply {
+            if (!extraAudioUrl.isNullOrBlank()) {
+                putString(PlaybackService.EXTRA_AUDIO_URL, extraAudioUrl)
+            }
+        }
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
+            .setExtras(extras)
         if (!artworkUrl.isNullOrEmpty()) {
             metaBuilder.setArtworkUri(Uri.parse(artworkUrl))
         }
+        val parsedUri = Uri.parse(uri)
         return MediaItem.Builder()
-            .setUri(uri)
+            .setMediaId(uri)
+            .setUri(parsedUri)
+            .setRequestMetadata(
+                MediaItem.RequestMetadata.Builder()
+                    .setMediaUri(parsedUri)
+                    .build()
+            )
             .setMediaMetadata(metaBuilder.build())
             .build()
     }
 
     private fun showServerDialog() {
         val input = EditText(this).apply {
-            hint = "[https://pipedapi.kavin.rocks](https://pipedapi.kavin.rocks)"
+            hint = "https://pipedapi.kavin.rocks"
             setText(OnlineApiClient.getCustomServer(this@MainActivity))
         }
         AlertDialog.Builder(this)
