@@ -14,9 +14,14 @@ data class PlayItem(
     val isSong: Boolean
 )
 
+data class StreamCandidate(
+    val videoUrl: String,
+    val audioUrl: String,
+    val sourceLabel: String
+)
+
 data class ResolvedStream(
-    val videoUrl: String?,
-    val audioUrl: String?,
+    val candidates: List<StreamCandidate>,
     val title: String,
     val author: String,
     val thumbnailUrl: String?

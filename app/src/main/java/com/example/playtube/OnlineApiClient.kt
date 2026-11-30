@@ -78,24 +78,62 @@ object OnlineApiClient {
         return emptyList()
     }
 
-    // 1) Direct InnerTube (ANDROID_VR -> IOS -> ANDROID) 2) Custom/Piped/Invidious fallback
     fun resolveStream(context: Context, videoId: String): ResolvedStream? {
-        tryInnerTubePlayer(videoId, "ANDROID_VR")?.let { return it }
-        tryInnerTubePlayer(videoId, "IOS")?.let { return it }
-        tryInnerTubePlayer(videoId, "ANDROID")?.let { return it }
+        val candidates = mutableListOf<StreamCandidate>()
+        var title = ""
+        var author = ""
+        val thumb = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
+        for (mode in listOf("ANDROID_VR", "ANDROID_CREATOR", "IOS")) {
+            val res = tryInnerTubePlayer(videoId, mode)
+            if (res != null) {
+                if (title.isBlank() && res.title.isNotBlank()) title = res.title
+                if (author.isBlank() && res.author.isNotBlank()) author = res.author
+                candidates.addAll(res.candidates)
+            }
+        }
 
         val custom = getCustomServer(context)
         if (custom.isNotEmpty()) {
-            tryPipedStream(custom, videoId)?.let { return it }
-            tryInvidiousStream(custom, videoId)?.let { return it }
+            tryPipedStream(custom, videoId)?.let {
+                if (title.isBlank()) title = it.title
+                if (author.isBlank()) author = it.author
+                candidates.addAll(it.candidates)
+            }
+            tryInvidiousStream(custom, videoId)?.let {
+                if (title.isBlank()) title = it.title
+                if (author.isBlank()) author = it.author
+                candidates.addAll(it.candidates)
+            }
         }
-        for (s in pipedServers) {
-            tryPipedStream(s, videoId)?.let { return it }
+
+        if (candidates.isEmpty()) {
+            for (s in pipedServers) {
+                val res = tryPipedStream(s, videoId)
+                if (res != null) {
+                    if (title.isBlank()) title = res.title
+                    if (author.isBlank()) author = res.author
+                    candidates.addAll(res.candidates)
+                    break
+                }
+            }
         }
-        for (s in invidiousServers) {
-            tryInvidiousStream(s, videoId)?.let { return it }
+
+        // Guaranteed proxy fallback URLs (bypass 403 IP/poToken blocks)
+        for (s in invidiousServers.take(2)) {
+            val proxyUrl = "$s/latest_version?id=$videoId&itag=18&local=true"
+            candidates.add(StreamCandidate(proxyUrl, proxyUrl, "Proxy-$s"))
         }
-        return null
+
+        val unique = candidates.distinctBy { it.videoUrl }
+        if (unique.isEmpty()) return null
+
+        return ResolvedStream(
+            candidates = unique,
+            title = title.ifBlank { "Online Video" },
+            author = author.ifBlank { "Online" },
+            thumbnailUrl = thumb
+        )
     }
 
     private fun tryInnerTubePlayer(videoId: String, mode: String): ResolvedStream? {
@@ -105,27 +143,27 @@ object OnlineApiClient {
             when (mode) {
                 "ANDROID_VR" -> {
                     put("clientName", "ANDROID_VR")
-                    put("clientVersion", "1.60.19")
+                    put("clientVersion", "1.61.48")
                     put("deviceMake", "Oculus")
                     put("deviceModel", "Quest 3")
                     put("osName", "Android")
                     put("osVersion", "12L")
                     put("androidSdkVersion", 32)
                 }
-                "IOS" -> {
+                "ANDROID_CREATOR" -> {
+                    put("clientName", "ANDROID_CREATOR")
+                    put("clientVersion", "23.47.101")
+                    put("osName", "Android")
+                    put("osVersion", "14")
+                    put("androidSdkVersion", 34)
+                }
+                else -> {
                     put("clientName", "IOS")
                     put("clientVersion", "20.10.4")
                     put("deviceMake", "Apple")
                     put("deviceModel", "iPhone16,2")
                     put("osName", "iPhone")
                     put("osVersion", "18.3.2.22D82")
-                }
-                else -> {
-                    put("clientName", "ANDROID")
-                    put("clientVersion", "20.10.38")
-                    put("osName", "Android")
-                    put("osVersion", "14")
-                    put("androidSdkVersion", 34)
                 }
             }
         }
@@ -139,19 +177,19 @@ object OnlineApiClient {
 
         val headers = when (mode) {
             "ANDROID_VR" -> mapOf(
-                "User-Agent" to "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L) gzip",
+                "User-Agent" to "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip",
                 "X-YouTube-Client-Name" to "28",
-                "X-YouTube-Client-Version" to "1.60.19"
+                "X-YouTube-Client-Version" to "1.61.48"
             )
-            "IOS" -> mapOf(
+            "ANDROID_CREATOR" -> mapOf(
+                "User-Agent" to "com.google.android.apps.youtube.creator/23.47.101 (Linux; U; Android 14) gzip",
+                "X-YouTube-Client-Name" to "14",
+                "X-YouTube-Client-Version" to "23.47.101"
+            )
+            else -> mapOf(
                 "User-Agent" to "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
                 "X-YouTube-Client-Name" to "5",
                 "X-YouTube-Client-Version" to "20.10.4"
-            )
-            else -> mapOf(
-                "User-Agent" to "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
-                "X-YouTube-Client-Name" to "3",
-                "X-YouTube-Client-Version" to "20.10.38"
             )
         }
 
@@ -165,8 +203,8 @@ object OnlineApiClient {
             val root = JSONObject(raw)
             val streaming = root.optJSONObject("streamingData") ?: return null
             val details = root.optJSONObject("videoDetails")
-            val title = details?.optString("title", "Online Video") ?: "Online Video"
-            val author = details?.optString("author", "Online") ?: "Online"
+            val title = details?.optString("title", "") ?: ""
+            val author = details?.optString("author", "") ?: ""
             val thumb = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
             val hlsUrl = streaming.optString("hlsManifestUrl", "").ifEmpty { null }
@@ -209,16 +247,15 @@ object OnlineApiClient {
                 }
             }
 
-            val finalVideo = when {
-                bestMuxedHeight >= 720 && bestMuxed != null -> bestMuxed
-                hlsUrl != null -> hlsUrl
-                bestMuxed != null -> bestMuxed
-                else -> null
+            val list = mutableListOf<StreamCandidate>()
+            if (hlsUrl != null) {
+                list.add(StreamCandidate(hlsUrl, bestAudio ?: hlsUrl, "$mode-HLS"))
             }
-            val finalAudio = bestAudio ?: finalVideo
-            if (finalVideo == null && finalAudio == null) return null
-
-            ResolvedStream(finalVideo ?: finalAudio, finalAudio, title, author, thumb)
+            if (bestMuxed != null) {
+                list.add(StreamCandidate(bestMuxed, bestAudio ?: bestMuxed, "$mode-MP4"))
+            }
+            if (list.isEmpty()) return null
+            ResolvedStream(list, title, author, thumb)
         } catch (_: Exception) {
             null
         }
@@ -281,9 +318,9 @@ object OnlineApiClient {
         val raw = httpGet("$base/streams/$videoId") ?: return null
         return try {
             val obj = JSONObject(raw)
-            val title = obj.optString("title", "Online Video")
-            val author = obj.optString("uploader", "Online")
-            val thumb = obj.optString("thumbnailUrl", "").ifEmpty { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
+            val title = obj.optString("title", "")
+            val author = obj.optString("uploader", "")
+            val thumb = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
             val hls = obj.optString("hls", "").ifEmpty { null }
 
             var bestVideo: String? = null
@@ -323,10 +360,11 @@ object OnlineApiClient {
                 }
             }
 
-            val chosenVideo = bestVideo ?: hls ?: bestAudio
-            val chosenAudio = bestAudio ?: chosenVideo
-            if (chosenVideo == null && chosenAudio == null) return null
-            ResolvedStream(chosenVideo, chosenAudio, title, author, thumb)
+            val list = mutableListOf<StreamCandidate>()
+            if (bestVideo != null) list.add(StreamCandidate(bestVideo, bestAudio ?: bestVideo, "Piped-MP4"))
+            if (hls != null) list.add(StreamCandidate(hls, bestAudio ?: hls, "Piped-HLS"))
+            if (list.isEmpty()) return null
+            ResolvedStream(list, title, author, thumb)
         } catch (_: Exception) {
             null
         }
@@ -389,49 +427,14 @@ object OnlineApiClient {
         val raw = httpGet("$base/api/v1/videos/$videoId") ?: return null
         return try {
             val obj = JSONObject(raw)
-            val title = obj.optString("title", "Online Video")
-            val author = obj.optString("author", "Online")
+            val title = obj.optString("title", "")
+            val author = obj.optString("author", "")
             val thumb = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-            val hls = fixUrl(base, obj.optString("hlsUrl", ""))
-
-            var bestVideo: String? = null
-            val formats = obj.optJSONArray("formatStreams")
-            if (formats != null) {
-                for (i in 0 until formats.length()) {
-                    val f = formats.optJSONObject(i) ?: continue
-                    val u = fixUrl(base, f.optString("url", ""))
-                    if (u != null) {
-                        bestVideo = u
-                        if (f.optString("qualityLabel", "").contains("720")) break
-                    }
-                }
-            }
-
-            var bestAudio: String? = null
-            val adaptive = obj.optJSONArray("adaptiveFormats")
-            if (adaptive != null) {
-                for (i in 0 until adaptive.length()) {
-                    val f = adaptive.optJSONObject(i) ?: continue
-                    val type = f.optString("type", "")
-                    val u = fixUrl(base, f.optString("url", ""))
-                    if (type.startsWith("audio/") && u != null) {
-                        bestAudio = u
-                        if (type.contains("mp4", true)) break
-                    }
-                }
-            }
-
-            val finalVideo = bestVideo ?: hls ?: "$base/latest_version?id=$videoId&itag=18&local=true"
-            val finalAudio = bestAudio ?: finalVideo
-            ResolvedStream(finalVideo, finalAudio, title, author, thumb)
+            val proxy = "$base/latest_version?id=$videoId&itag=18&local=true"
+            ResolvedStream(listOf(StreamCandidate(proxy, proxy, "Invidious")), title, author, thumb)
         } catch (_: Exception) {
             null
         }
-    }
-
-    private fun fixUrl(base: String, raw: String): String? {
-        if (raw.isBlank()) return null
-        return if (raw.startsWith("/")) "$base$raw" else raw
     }
 
     private fun httpGet(urlStr: String): String? {

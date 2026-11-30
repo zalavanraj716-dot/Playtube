@@ -71,7 +71,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recyclerView: RecyclerView
     private lateinit var bottomNav: BottomNavigationView
 
-    // Watch Screen (Image 1 & Image 2)
     private lateinit var watchSheet: LinearLayout
     private lateinit var watchVideoBox: FrameLayout
     private lateinit var watchPlayerView: PlayerView
@@ -101,7 +100,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var commentCard: LinearLayout
     private lateinit var relatedRecyclerView: RecyclerView
 
-    // Floating Draggable PiP Video (Image 3)
     private lateinit var floatingPipCard: MaterialCardView
     private lateinit var pipPlayerView: PlayerView
     private lateinit var ivPipAudioBg: ImageView
@@ -123,6 +121,8 @@ class MainActivity : AppCompatActivity() {
     private var cachedVideos: List<PlayItem> = emptyList()
     private var cachedSongs: List<PlayItem> = emptyList()
     private var currentOnlineStream: ResolvedStream? = null
+    private var currentCandidates: List<StreamCandidate> = emptyList()
+    private var currentCandidateIndex = 0
     private var currentPlayingItem: PlayItem? = null
 
     private var isAudioMode = false
@@ -150,7 +150,7 @@ class MainActivity : AppCompatActivity() {
                     watchSeekBar.max = dur.toInt()
                     watchSeekBar.progress = pos.toInt()
                     tvTimeIndicator.text =
-                        "${OnlineApiClient.formatSeconds(pos / 1000L)} /${OnlineApiClient.formatSeconds(dur / 1000L)}"
+                        "${OnlineApiClient.formatSeconds(pos / 1000L)} / ${OnlineApiClient.formatSeconds(dur / 1000L)}"
                 } else {
                     tvTimeIndicator.text = "${OnlineApiClient.formatSeconds(pos / 1000L)} / 0:00"
                 }
@@ -203,11 +203,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            Toast.makeText(
-                this@MainActivity,
-                "Stream error (${error.errorCodeName}). Bijo video try karo.",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (currentCandidates.isNotEmpty() && currentCandidateIndex + 1 < currentCandidates.size) {
+                currentCandidateIndex++
+                playCandidateAt(currentCandidateIndex)
+            } else {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Stream error (${error.errorCodeName}). Bijo video try karo.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
@@ -420,7 +425,7 @@ class MainActivity : AppCompatActivity() {
                 if (fromUser) {
                     val dur = mediaController?.duration ?: 0L
                     tvTimeIndicator.text =
-                        "${OnlineApiClient.formatSeconds(progress / 1000L)} /${OnlineApiClient.formatSeconds(dur / 1000L)}"
+                        "${OnlineApiClient.formatSeconds(progress / 1000L)} / ${OnlineApiClient.formatSeconds(dur / 1000L)}"
                 }
             }
 
@@ -821,24 +826,31 @@ class MainActivity : AppCompatActivity() {
             val stream = OnlineApiClient.resolveStream(this, item.id)
             runOnUiThread {
                 setLoading(false)
-                if (stream == null) {
+                if (stream == null || stream.candidates.isEmpty()) {
                     Toast.makeText(this, "Stream load na thayu. Bijo video try karo.", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
                 currentOnlineStream = stream
+                currentCandidates = stream.candidates
+                currentCandidateIndex = 0
                 val resolvedItem = item.copy(
                     title = stream.title.ifBlank { item.title },
                     subtitle = stream.author.ifBlank { item.subtitle }
                 )
                 currentPlayingItem = resolvedItem
                 isAudioMode = audioOnly
-                val playUrl = if (audioOnly) (stream.audioUrl ?: stream.videoUrl) else (stream.videoUrl ?: stream.audioUrl)
-                if (playUrl == null) return@runOnUiThread
-
-                val mediaItem = buildMediaItem(playUrl, resolvedItem.title, resolvedItem.subtitle, stream.thumbnailUrl)
-                startPlayback(listOf(mediaItem), 0, resolvedItem, audioOnly)
+                playCandidateAt(0)
             }
         }
+    }
+
+    private fun playCandidateAt(index: Int) {
+        val stream = currentOnlineStream ?: return
+        val item = currentPlayingItem ?: return
+        val candidate = currentCandidates.getOrNull(index) ?: return
+        val playUrl = if (isAudioMode) candidate.audioUrl else candidate.videoUrl
+        val mediaItem = buildMediaItem(playUrl, item.title, item.subtitle, stream.thumbnailUrl)
+        startPlayback(listOf(mediaItem), 0, item, isAudioMode)
     }
 
     private fun playNextRelatedOnline() {
@@ -856,6 +868,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun playDirectUrl(url: String) {
         currentOnlineStream = null
+        currentCandidates = emptyList()
         val isAudio = url.endsWith(".mp3", true) || url.endsWith(".m4a", true)
         val item = PlayItem("direct", "Direct Stream", url, "", 0L, "", "", null, url, true, isAudio)
         currentPlayingItem = item
@@ -866,6 +879,7 @@ class MainActivity : AppCompatActivity() {
     private fun playOfflineQueue(items: List<PlayItem>, startIndex: Int, audioOnly: Boolean) {
         if (items.isEmpty() || startIndex !in items.indices) return
         currentOnlineStream = null
+        currentCandidates = emptyList()
         val mediaItems = items.mapNotNull { it.localUri?.let { uri -> buildMediaItem(uri, it.title, it.subtitle, null) } }
         if (mediaItems.isEmpty()) return
         val selected = items[startIndex]
@@ -911,17 +925,16 @@ class MainActivity : AppCompatActivity() {
         applyAudioModeUi()
 
         val stream = currentOnlineStream
+        val candidate = currentCandidates.getOrNull(currentCandidateIndex)
         val controller = mediaController
-        if (stream != null && controller != null) {
+        if (stream != null && candidate != null && controller != null) {
             val pos = controller.currentPosition
             val wasPlaying = controller.isPlaying
-            val url = if (isAudioMode) (stream.audioUrl ?: stream.videoUrl) else (stream.videoUrl ?: stream.audioUrl)
-            if (url != null) {
-                val mediaItem = buildMediaItem(url, stream.title, stream.author, stream.thumbnailUrl)
-                controller.setMediaItem(mediaItem, pos)
-                controller.prepare()
-                controller.playWhenReady = wasPlaying
-            }
+            val url = if (isAudioMode) candidate.audioUrl else candidate.videoUrl
+            val mediaItem = buildMediaItem(url, stream.title, stream.author, stream.thumbnailUrl)
+            controller.setMediaItem(mediaItem, pos)
+            controller.prepare()
+            controller.playWhenReady = wasPlaying
         }
     }
 
@@ -952,7 +965,7 @@ class MainActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Online Server URL (Optional)")
-            .setMessage("Piped ya Invidious server URL lakho (khali rakho to automatic InnerTube + servers vapershe):")
+            .setMessage("Piped ya Invidious server URL lakho (khali rakho to automatic multi-source vapershe):")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
                 OnlineApiClient.setCustomServer(this, input.text.toString())
