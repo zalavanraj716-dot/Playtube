@@ -124,6 +124,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: MediaAdapter
     private lateinit var relatedAdapter: MediaAdapter
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val downloadExecutor = Executors.newCachedThreadPool()
     private val uiHandler = Handler(Looper.getMainLooper())
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -137,6 +138,7 @@ class MainActivity : AppCompatActivity() {
     private var cachedSongs: List<PlayItem> = emptyList()
     private var currentPlayingItem: PlayItem? = null
     private var currentResolvedStreams: YouTubeStreamResolver.ResolvedStreams? = null
+    private var selectedPlaybackHeight = 0
 
     private val watchHistory = mutableListOf<PlayItem>()
     private val subscribedChannels = mutableSetOf<String>()
@@ -429,20 +431,25 @@ class MainActivity : AppCompatActivity() {
             popup.menu.add(0, 4, 3, "Speed: 1.5x")
             popup.menu.add(0, 5, 4, "Speed: 2.0x")
             popup.menu.add(0, 6, 5, if (isAudioMode) "Switch to Video Mode" else "Switch to Audio Mode")
+            if (isPlayingOnline && currentResolvedStreams != null) {
+                popup.menu.add(0, 7, 6, "Video Quality (${if (selectedPlaybackHeight == 0) "Auto HD" else "${selectedPlaybackHeight}p"})")
+            }
             popup.setOnMenuItemClickListener { item ->
-                if (item.itemId == 6) {
-                    toggleAudioVideoMode()
-                    return@setOnMenuItemClickListener true
+                when (item.itemId) {
+                    6 -> toggleAudioVideoMode()
+                    7 -> showPlaybackQualityPicker()
+                    else -> {
+                        val speed = when (item.itemId) {
+                            1 -> 0.5f
+                            3 -> 1.25f
+                            4 -> 1.5f
+                            5 -> 2.0f
+                            else -> 1.0f
+                        }
+                        mediaController?.setPlaybackSpeed(speed)
+                        Toast.makeText(this, "Playback Speed: ${speed}x", Toast.LENGTH_SHORT).show()
+                    }
                 }
-                val speed = when (item.itemId) {
-                    1 -> 0.5f
-                    3 -> 1.25f
-                    4 -> 1.5f
-                    5 -> 2.0f
-                    else -> 1.0f
-                }
-                mediaController?.setPlaybackSpeed(speed)
-                Toast.makeText(this, "Playback Speed: ${speed}x", Toast.LENGTH_SHORT).show()
                 true
             }
             popup.show()
@@ -476,7 +483,7 @@ class MainActivity : AppCompatActivity() {
                 if (fromUser) {
                     val dur = mediaController?.duration ?: 0L
                     tvTimeIndicator.text =
-                        "${OnlineApiClient.formatSeconds(progress / 1000L)} /${OnlineApiClient.formatSeconds(dur / 1000L)}"
+                        "${OnlineApiClient.formatSeconds(progress / 1000L)} / ${OnlineApiClient.formatSeconds(dur / 1000L)}"
                 }
             }
 
@@ -574,6 +581,33 @@ class MainActivity : AppCompatActivity() {
 
         btnPipClose.setOnClickListener { closeFloatingPip() }
     }
+    private fun showPlaybackQualityPicker() {
+        val streams = currentResolvedStreams ?: return
+        val item = currentPlayingItem ?: return
+        val c = mediaController ?: return
+        val choices = streams.videoFormats
+        if (choices.isEmpty()) return
+
+        val labels = choices.map { opt ->
+            val sizeStr = if (opt.sizeText.isNotEmpty()) " (${opt.sizeText})" else ""
+            "${opt.label}$sizeStr"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Streaming Quality Pasand Karo")
+            .setItems(labels) { _, which ->
+                val chosen = choices[which]
+                selectedPlaybackHeight = chosen.height
+                isAudioMode = false
+                applyAudioModeUi()
+                val pos = c.currentPosition.coerceAtLeast(0L)
+                startExoPlaybackForResolvedStreams(streams, item, pos)
+                Toast.makeText(this, "Quality: ${chosen.label}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun showDownloadDialog() {
         val item = currentPlayingItem ?: return
         if (!item.isOnline) {
@@ -582,38 +616,83 @@ class MainActivity : AppCompatActivity() {
         }
         val streams = currentResolvedStreams
         if (streams == null) {
-            Toast.makeText(this, "Stream load thay che, 2 second pachi try karo", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Formats load thay che, 2 second pachi tap karo", Toast.LENGTH_SHORT).show()
             return
         }
-        val options = mutableListOf<String>()
-        val urls = mutableListOf<Pair<String, String>>()
 
-        if (!streams.progressiveUrl.isNullOrBlank()) {
-            options.add("Video (MP4 - Direct Playable)")
-            urls.add(streams.progressiveUrl to "mp4")
-        }
-        if (!streams.audioUrl.isNullOrBlank()) {
-            options.add("Audio Only (M4A Song)")
-            urls.add(streams.audioUrl to "m4a")
-        }
-        if (options.isEmpty()) {
-            Toast.makeText(this, "Download link nathi mali", Toast.LENGTH_SHORT).show()
+        val allFormats = mutableListOf<YouTubeStreamResolver.FormatOption>()
+        allFormats.addAll(streams.videoFormats)
+        allFormats.addAll(streams.audioFormats)
+
+        if (allFormats.isEmpty()) {
+            Toast.makeText(this, "Download format nathi malyo", Toast.LENGTH_SHORT).show()
             return
         }
+
+        val displayRows = allFormats.map { opt ->
+            val sz = if (opt.sizeText.isNotEmpty()) "  •  ${opt.sizeText}" else ""
+            "${opt.label}  [${opt.tag}]$sz"
+        }.toTypedArray()
 
         AlertDialog.Builder(this)
-            .setTitle("Download Format Pasand Karo")
-            .setItems(options.toTypedArray()) { _, which ->
-                val (dlUrl, ext) = urls[which]
-                enqueueSystemDownload(dlUrl, item.title, ext)
+            .setTitle("Download Quality & Format")
+            .setItems(displayRows) { _, which ->
+                val chosen = allFormats[which]
+                startFormatDownload(chosen, item.title)
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
+    private fun startFormatDownload(
+        option: YouTubeStreamResolver.FormatOption,
+        rawTitle: String
+    ) {
+        if (option.isAudioOnly) {
+            val aUrl = option.audioUrl ?: return
+            enqueueSystemDownload(aUrl, rawTitle, "m4a")
+            return
+        }
+
+        if (option.isInstantProgressive) {
+            val pUrl = option.videoUrl ?: return
+            enqueueSystemDownload(pUrl, rawTitle, "mp4")
+            return
+        }
+
+        val vUrl = option.videoUrl ?: return
+        val aUrl = option.audioUrl ?: return
+        Toast.makeText(
+            this,
+            "${option.label} download + HD muxing chalu (Notification check karo)...",
+            Toast.LENGTH_LONG
+        ).show()
+
+        downloadExecutor.execute {
+            HdVideoMuxer.downloadAndMux(
+                context = this,
+                videoUrl = vUrl,
+                audioUrl = aUrl,
+                rawTitle = rawTitle,
+                qualityLabel = option.label
+            ) { success, msg ->
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        if (success) msg else "Download error: $msg",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
     private fun enqueueSystemDownload(url: String, rawTitle: String, ext: String) {
         try {
-            val safeName = rawTitle.replace(Regex("[^a-zA-Z0-9._ -]"), "_").take(50).trim().ifEmpty { "PlayTube_Media" }
+            val safeName = rawTitle.replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+                .take(50)
+                .trim()
+                .ifEmpty { "PlayTube_Media" }
             val fileName = "$safeName.$ext"
             val req = DownloadManager.Request(Uri.parse(url))
                 .setTitle(fileName)
@@ -624,7 +703,7 @@ class MainActivity : AppCompatActivity() {
 
             val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
             dm.enqueue(req)
-            Toast.makeText(this, "Download chalu thai gayu: $fileName", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Download chalu: Downloads/PlayTube/$fileName", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Download error: ${e.message}", Toast.LENGTH_SHORT).show()
         }
@@ -1099,19 +1178,28 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (!streams.hdVideoUrl.isNullOrBlank() && !streams.audioUrl.isNullOrBlank()) {
+        val chosenFormat = if (selectedPlaybackHeight > 0) {
+            streams.videoFormats.firstOrNull { it.height == selectedPlaybackHeight }
+                ?: streams.videoFormats.firstOrNull()
+        } else {
+            streams.videoFormats.firstOrNull()
+        }
+
+        if (chosenFormat != null && !chosenFormat.isInstantProgressive &&
+            !chosenFormat.videoUrl.isNullOrBlank() && !chosenFormat.audioUrl.isNullOrBlank()
+        ) {
             val mergedItem = buildMediaItem(
-                uri = streams.hdVideoUrl,
+                uri = chosenFormat.videoUrl,
                 title = title,
                 artist = channel,
                 artworkUrl = item.thumbnailUrl,
-                extraAudioUrl = streams.audioUrl
+                extraAudioUrl = chosenFormat.audioUrl
             )
             c.setMediaItem(mergedItem, resumePosMs)
             c.prepare()
             c.play()
         } else {
-            val fallbackUrl = streams.progressiveUrl ?: streams.audioUrl ?: return
+            val fallbackUrl = chosenFormat?.videoUrl ?: streams.progressiveUrl ?: streams.audioUrl ?: return
             c.setMediaItem(buildMediaItem(fallbackUrl, title, channel, item.thumbnailUrl), resumePosMs)
             c.prepare()
             c.play()
