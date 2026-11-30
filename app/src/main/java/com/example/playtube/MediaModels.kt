@@ -1,0 +1,20 @@
+package com.example.playtube
+
+data class PlayItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val durationText: String,
+    val thumbnailUrl: String?,
+    val localUri: String?,
+    val isOnline: Boolean,
+    val isSong: Boolean
+)
+
+data class ResolvedStream(
+    val videoUrl: String?,
+    val audioUrl: String?,
+    val title: String,
+    val author: String,
+    val thumbnailUrl: String?
+)
