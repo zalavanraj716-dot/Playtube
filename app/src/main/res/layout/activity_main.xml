@@ -6,7 +6,7 @@
     android:layout_height="match_parent"
     android:background="#0F0F0F">
 
-    <!-- LAYER 1: Image 1 Dark YouTube Home / Videos / Songs Feed -->
+    <!-- LAYER 1: Dark YouTube Home / Videos / Songs Feed -->
     <LinearLayout
         android:id="@+id/mainFeedContainer"
         android:layout_width="match_parent"
@@ -14,7 +14,7 @@
         android:orientation="vertical"
         android:background="#0F0F0F">
 
-        <!-- Image 1 Style Top Bar (PlayTube Logo + Bell 9+ + Search Icon) -->
+        <!-- Top Bar (Logo + Bell 9+ + Search Icon) -->
         <LinearLayout
             android:id="@+id/homeTopBar"
             android:layout_width="match_parent"
@@ -24,24 +24,31 @@
             android:paddingHorizontal="14dp"
             android:background="#0F0F0F">
 
-            <ImageView
-                android:layout_width="30dp"
-                android:layout_height="21dp"
-                android:src="@drawable/ic_youtube_play"
-                android:contentDescription="Logo" />
-
-            <TextView
+            <LinearLayout
+                android:id="@+id/brandLogoArea"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:text="PlayTube"
-                android:textColor="#FFFFFF"
-                android:textSize="21sp"
-                android:textStyle="bold"
-                android:letterSpacing="-0.03" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
 
-            <!-- Bell Icon with 9+ Badge -->
+                <ImageView
+                    android:layout_width="30dp"
+                    android:layout_height="21dp"
+                    android:src="@drawable/ic_youtube_play"
+                    android:contentDescription="Logo" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="PlayTube"
+                    android:textColor="#FFFFFF"
+                    android:textSize="21sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="-0.03" />
+            </LinearLayout>
+
             <FrameLayout
                 android:id="@+id/btnNotifications"
                 android:layout_width="44dp"
@@ -55,6 +62,7 @@
                     android:src="@drawable/ic_bell" />
 
                 <TextView
+                    android:id="@+id/tvNotifBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="15dp"
                     android:layout_gravity="top|end"
@@ -69,7 +77,6 @@
                     android:textStyle="bold" />
             </FrameLayout>
 
-            <!-- Search Magnifying Glass -->
             <ImageButton
                 android:id="@+id/btnSearchOpen"
                 android:layout_width="42dp"
@@ -80,7 +87,7 @@
                 android:contentDescription="Search" />
         </LinearLayout>
 
-        <!-- Expandable Search Bar (Opens when Search icon is tapped) -->
+        <!-- Expandable Search Bar -->
         <LinearLayout
             android:id="@+id/searchTopBar"
             android:layout_width="match_parent"
@@ -153,7 +160,7 @@
                 android:contentDescription="Menu" />
         </LinearLayout>
 
-        <!-- Image 1 Dark Category Filter Chips -->
+        <!-- Category Filter Chips -->
         <HorizontalScrollView
             android:id="@+id/chipBar"
             android:layout_width="match_parent"
@@ -272,7 +279,7 @@
             app:menu="@menu/bottom_nav_menu" />
     </LinearLayout>
 
-    <!-- LAYER 2: Full Watch Screen (Image 4 Full-Box Video) -->
+    <!-- LAYER 2: Full Watch Screen (True 16:9 Full-Box Video) -->
     <LinearLayout
         android:id="@+id/watchSheet"
         android:layout_width="match_parent"
@@ -286,7 +293,7 @@
         <FrameLayout
             android:id="@+id/watchVideoBox"
             android:layout_width="match_parent"
-            android:layout_height="225dp"
+            android:layout_height="220dp"
             android:background="#000000">
 
             <androidx.media3.ui.PlayerView
@@ -295,7 +302,7 @@
                 android:layout_height="match_parent"
                 app:surface_type="texture_view"
                 app:use_controller="false"
-                app:resize_mode="zoom" />
+                app:resize_mode="fill" />
 
             <FrameLayout
                 android:id="@+id/youtubeWebContainer"
@@ -490,6 +497,17 @@
                         android:textColor="#AAAAAA"
                         android:textSize="12sp" />
 
+                    <TextView
+                        android:id="@+id/tvWatchDescription"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:padding="10dp"
+                        android:background="@drawable/bg_comment_card"
+                        android:textColor="#CCCCCC"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -554,6 +572,7 @@
                                 android:background="@drawable/bg_watch_pill">
 
                                 <ImageView
+                                    android:id="@+id/ivLike"
                                     android:layout_width="16dp"
                                     android:layout_height="16dp"
                                     android:src="@drawable/ic_thumb_up" />
@@ -573,12 +592,13 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="34dp"
                                 android:orientation="horizontal"
-                                android:gravity="center"
+                                android:gravity="center_vertical"
                                 android:paddingHorizontal="14dp"
                                 android:layout_marginEnd="8dp"
                                 android:background="@drawable/bg_watch_pill">
 
                                 <ImageView
+                                    android:id="@+id/ivDislike"
                                     android:layout_width="16dp"
                                     android:layout_height="16dp"
                                     android:src="@drawable/ic_thumb_down" />
@@ -644,6 +664,7 @@
                         android:background="@drawable/bg_comment_card">
 
                         <TextView
+                            android:id="@+id/tvCommentTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Comments"
@@ -669,6 +690,7 @@
                                 android:textStyle="bold" />
 
                             <TextView
+                                android:id="@+id/tvCommentPreview"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
@@ -711,7 +733,7 @@
                 android:layout_height="match_parent"
                 app:surface_type="texture_view"
                 app:use_controller="false"
-                app:resize_mode="zoom" />
+                app:resize_mode="fill" />
 
             <FrameLayout
                 android:id="@+id/pipWebHolder"

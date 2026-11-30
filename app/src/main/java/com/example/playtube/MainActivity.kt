@@ -59,9 +59,11 @@ import java.util.concurrent.Executors
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootContainer: FrameLayout
+    private lateinit var brandLogoArea: LinearLayout
     private lateinit var homeTopBar: LinearLayout
     private lateinit var searchTopBar: LinearLayout
     private lateinit var btnNotifications: FrameLayout
+    private lateinit var tvNotifBadge: TextView
     private lateinit var btnSearchOpen: ImageButton
     private lateinit var btnBack: ImageButton
     private lateinit var etSearch: EditText
@@ -93,16 +95,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var watchDetailsScroll: NestedScrollView
     private lateinit var tvWatchTitle: TextView
     private lateinit var tvWatchMeta: TextView
+    private lateinit var tvWatchDescription: TextView
     private lateinit var tvWatchAvatar: TextView
     private lateinit var tvWatchChannel: TextView
     private lateinit var btnSubscribe: TextView
     private lateinit var btnLikePill: LinearLayout
+    private lateinit var ivLike: ImageView
     private lateinit var tvLikeText: TextView
     private lateinit var btnDislikePill: LinearLayout
+    private lateinit var ivDislike: ImageView
     private lateinit var btnSharePill: LinearLayout
     private lateinit var btnAudioModePill: LinearLayout
     private lateinit var tvAudioModePillText: TextView
     private lateinit var commentCard: LinearLayout
+    private lateinit var tvCommentTitle: TextView
+    private lateinit var tvCommentPreview: TextView
     private lateinit var relatedRecyclerView: RecyclerView
 
     private lateinit var floatingPipCard: MaterialCardView
@@ -128,6 +135,11 @@ class MainActivity : AppCompatActivity() {
     private var cachedVideos: List<PlayItem> = emptyList()
     private var cachedSongs: List<PlayItem> = emptyList()
     private var currentPlayingItem: PlayItem? = null
+    private val watchHistory = mutableListOf<PlayItem>()
+    private val subscribedChannels = mutableSetOf<String>()
+    private val likedVideos = mutableSetOf<String>()
+    private val dislikedVideos = mutableSetOf<String>()
+    private val videoComments = mutableMapOf<String, MutableList<String>>()
 
     private var isPlayingOnlineWeb = false
     private var isWebVideoPlaying = false
@@ -137,8 +149,7 @@ class MainActivity : AppCompatActivity() {
     private var isFloatingPipVisible = false
     private var isFullscreen = false
     private var isSeeking = false
-    private var isSubscribed = false
-    private var isLiked = false
+    private var isDescriptionExpanded = false
     private var pipInitializedPosition = false
 
     private val autoHideRunnable = Runnable {
@@ -215,6 +226,7 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
 
         bindViews()
+        applyExact16By9VideoBoxHeight()
         setupYouTubeWebPlayer()
         setupRecyclers()
         setupWatchGesturesAndControls()
@@ -254,11 +266,22 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun applyExact16By9VideoBoxHeight() {
+        if (isFullscreen) return
+        val screenW = resources.displayMetrics.widthPixels
+        val exactHeight = (screenW * 9) / 16
+        val params = watchVideoBox.layoutParams
+        params.height = exactHeight
+        watchVideoBox.layoutParams = params
+    }
+
     private fun bindViews() {
         rootContainer = findViewById(R.id.rootContainer)
+        brandLogoArea = findViewById(R.id.brandLogoArea)
         homeTopBar = findViewById(R.id.homeTopBar)
         searchTopBar = findViewById(R.id.searchTopBar)
         btnNotifications = findViewById(R.id.btnNotifications)
+        tvNotifBadge = findViewById(R.id.tvNotifBadge)
         btnSearchOpen = findViewById(R.id.btnSearchOpen)
         btnBack = findViewById(R.id.btnBack)
         etSearch = findViewById(R.id.etSearch)
@@ -296,16 +319,21 @@ class MainActivity : AppCompatActivity() {
         watchDetailsScroll = findViewById(R.id.watchDetailsScroll)
         tvWatchTitle = findViewById(R.id.tvWatchTitle)
         tvWatchMeta = findViewById(R.id.tvWatchMeta)
+        tvWatchDescription = findViewById(R.id.tvWatchDescription)
         tvWatchAvatar = findViewById(R.id.tvWatchAvatar)
         tvWatchChannel = findViewById(R.id.tvWatchChannel)
         btnSubscribe = findViewById(R.id.btnSubscribe)
         btnLikePill = findViewById(R.id.btnLikePill)
+        ivLike = findViewById(R.id.ivLike)
         tvLikeText = findViewById(R.id.tvLikeText)
         btnDislikePill = findViewById(R.id.btnDislikePill)
+        ivDislike = findViewById(R.id.ivDislike)
         btnSharePill = findViewById(R.id.btnSharePill)
         btnAudioModePill = findViewById(R.id.btnAudioModePill)
         tvAudioModePillText = findViewById(R.id.tvAudioModePillText)
         commentCard = findViewById(R.id.commentCard)
+        tvCommentTitle = findViewById(R.id.tvCommentTitle)
+        tvCommentPreview = findViewById(R.id.tvCommentPreview)
         relatedRecyclerView = findViewById(R.id.relatedRecyclerView)
 
         floatingPipCard = findViewById(R.id.floatingPipCard)
@@ -420,15 +448,22 @@ class MainActivity : AppCompatActivity() {
         btnWatchSettings.setOnClickListener { v ->
             scheduleAutoHideControls()
             val popup = PopupMenu(this, v)
-            popup.menu.add(0, 1, 0, "Speed: 1.0x (Normal)")
-            popup.menu.add(0, 2, 1, "Speed: 1.25x")
-            popup.menu.add(0, 3, 2, "Speed: 1.5x")
-            popup.menu.add(0, 4, 3, "Speed: 2.0x")
+            popup.menu.add(0, 1, 0, "Speed: 0.5x")
+            popup.menu.add(0, 2, 1, "Speed: 1.0x (Normal)")
+            popup.menu.add(0, 3, 2, "Speed: 1.25x")
+            popup.menu.add(0, 4, 3, "Speed: 1.5x")
+            popup.menu.add(0, 5, 4, "Speed: 2.0x")
+            popup.menu.add(0, 6, 5, if (isAudioMode) "Switch to Video Mode" else "Switch to Audio Mode")
             popup.setOnMenuItemClickListener { item ->
+                if (item.itemId == 6) {
+                    toggleAudioVideoMode()
+                    return@setOnMenuItemClickListener true
+                }
                 val speed = when (item.itemId) {
-                    2 -> 1.25f
-                    3 -> 1.5f
-                    4 -> 2.0f
+                    1 -> 0.5f
+                    3 -> 1.25f
+                    4 -> 1.5f
+                    5 -> 2.0f
                     else -> 1.0f
                 }
                 if (isPlayingOnlineWeb) {
@@ -436,7 +471,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     mediaController?.setPlaybackSpeed(speed)
                 }
-                Toast.makeText(this, "Speed: ${speed}x", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Playback Speed: ${speed}x", Toast.LENGTH_SHORT).show()
                 true
             }
             popup.show()
@@ -448,7 +483,7 @@ class MainActivity : AppCompatActivity() {
         btnWatchPrev.setOnClickListener {
             scheduleAutoHideControls()
             if (isPlayingOnlineWeb) {
-                ytPlayer.seekTo(0L)
+                playPreviousRelatedOnline()
             } else {
                 val c = mediaController ?: return@setOnClickListener
                 if (c.hasPreviousMediaItem()) c.seekToPreviousMediaItem() else c.seekTo(0L)
@@ -496,20 +531,43 @@ class MainActivity : AppCompatActivity() {
             scheduleAutoHideControls()
         }
 
+        tvWatchMeta.setOnClickListener {
+            isDescriptionExpanded = !isDescriptionExpanded
+            tvWatchDescription.visibility = if (isDescriptionExpanded) View.VISIBLE else View.GONE
+        }
+
         btnSubscribe.setOnClickListener {
-            isSubscribed = !isSubscribed
-            btnSubscribe.text = if (isSubscribed) "Subscribed" else "Subscribe"
-            btnSubscribe.alpha = if (isSubscribed) 0.75f else 1.0f
+            val channel = currentPlayingItem?.subtitle ?: return@setOnClickListener
+            if (subscribedChannels.contains(channel)) {
+                subscribedChannels.remove(channel)
+                Toast.makeText(this, "$channel unsubscribed", Toast.LENGTH_SHORT).show()
+            } else {
+                subscribedChannels.add(channel)
+                Toast.makeText(this, "$channel subscribed!", Toast.LENGTH_SHORT).show()
+            }
+            refreshActionStates()
         }
 
         btnLikePill.setOnClickListener {
-            isLiked = !isLiked
-            tvLikeText.text = if (isLiked) "Liked" else "Like"
+            val id = currentPlayingItem?.id ?: return@setOnClickListener
+            if (likedVideos.contains(id)) {
+                likedVideos.remove(id)
+            } else {
+                likedVideos.add(id)
+                dislikedVideos.remove(id)
+            }
+            refreshActionStates()
         }
 
         btnDislikePill.setOnClickListener {
-            isLiked = false
-            tvLikeText.text = "Like"
+            val id = currentPlayingItem?.id ?: return@setOnClickListener
+            if (dislikedVideos.contains(id)) {
+                dislikedVideos.remove(id)
+            } else {
+                dislikedVideos.add(id)
+                likedVideos.remove(id)
+            }
+            refreshActionStates()
         }
 
         btnSharePill.setOnClickListener {
@@ -523,25 +581,80 @@ class MainActivity : AppCompatActivity() {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, shareText)
             }
-            startActivity(Intent.createChooser(sendIntent, "Share"))
+            startActivity(Intent.createChooser(sendIntent, "Share Video"))
         }
 
         commentCard.setOnClickListener {
-            val input = EditText(this).apply { hint = "Comment lakho..." }
+            val item = currentPlayingItem ?: return@setOnClickListener
+            val list = videoComments.getOrPut(item.id) { mutableListOf() }
+            val input = EditText(this).apply {
+                hint = "Tamari comment lakho..."
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.GRAY)
+            }
+            val existing = if (list.isEmpty()) "Haju koi comment nathi." else list.joinToString("\n• ", prefix = "• ")
             AlertDialog.Builder(this)
-                .setTitle("Comments")
+                .setTitle("Comments (${list.size})")
+                .setMessage(existing)
                 .setView(input)
                 .setPositiveButton("Post") { _, _ ->
-                    if (input.text.isNotBlank()) {
-                        Toast.makeText(this, "Comment add thai gayi", Toast.LENGTH_SHORT).show()
+                    val txt = input.text.toString().trim()
+                    if (txt.isNotEmpty()) {
+                        list.add(0, txt)
+                        refreshActionStates()
+                        Toast.makeText(this, "Comment post thai gai!", Toast.LENGTH_SHORT).show()
                     }
                 }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton("Close", null)
                 .show()
         }
 
         btnPipClose.setOnClickListener { closeFloatingPip() }
     }
+    private fun refreshActionStates() {
+        val item = currentPlayingItem ?: return
+        val sub = subscribedChannels.contains(item.subtitle)
+        btnSubscribe.text = if (sub) "Subscribed" else "Subscribe"
+        btnSubscribe.alpha = if (sub) 0.72f else 1.0f
+
+        val liked = likedVideos.contains(item.id)
+        tvLikeText.text = if (liked) "Liked" else "Like"
+        ivLike.setColorFilter(if (liked) Color.parseColor("#3EA6FF") else Color.WHITE)
+
+        val disliked = dislikedVideos.contains(item.id)
+        ivDislike.setColorFilter(if (disliked) Color.parseColor("#FF5252") else Color.WHITE)
+
+        val comments = videoComments[item.id].orEmpty()
+        tvCommentTitle.text = if (comments.isEmpty()) "Comments" else "Comments (${comments.size})"
+        tvCommentPreview.text = comments.firstOrNull() ?: "Tamara vicharo share karo..."
+    }
+
+    private fun showWatchHistoryDialog() {
+        tvNotifBadge.visibility = View.GONE
+        if (watchHistory.isEmpty()) {
+            Toast.makeText(this, "Haju koi video play nathi karyu", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val titles = watchHistory.map { "${it.title} (${it.subtitle})" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Watch History (${watchHistory.size})")
+            .setItems(titles) { _, which ->
+                val chosen = watchHistory[which]
+                if (chosen.isOnline) {
+                    playOnlineItem(chosen, false)
+                } else {
+                    val idx = currentList.indexOfFirst { it.id == chosen.id }.coerceAtLeast(0)
+                    playOfflineQueue(listOf(chosen), 0, chosen.isSong)
+                }
+            }
+            .setNeutralButton("Clear History") { _, _ ->
+                watchHistory.clear()
+                Toast.makeText(this, "History clear thai gai", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
     private fun openSearchBar() {
         homeTopBar.visibility = View.GONE
         searchTopBar.visibility = View.VISIBLE
@@ -637,6 +750,7 @@ class MainActivity : AppCompatActivity() {
         isFloatingPipVisible = false
         floatingPipCard.visibility = View.GONE
         watchSheet.visibility = View.VISIBLE
+        applyExact16By9VideoBoxHeight()
         attachActivePlayerSurface()
         applyAudioModeUi()
         showVideoControls(autoHide = true)
@@ -731,7 +845,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             watchDetailsScroll.visibility = View.VISIBLE
-            params.height = (225 * resources.displayMetrics.density).toInt()
+            params.height = (resources.displayMetrics.widthPixels * 9) / 16
             btnFullscreen.setImageResource(R.drawable.ic_fullscreen)
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
@@ -755,8 +869,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupFeedListeners() {
+        brandLogoArea.setOnClickListener {
+            recyclerView.smoothScrollToPosition(0)
+            if (currentTab == R.id.nav_online) {
+                selectFilterChip("All")
+            }
+        }
+
         btnNotifications.setOnClickListener {
-            Toast.makeText(this, "Koi navi notification nathi", Toast.LENGTH_SHORT).show()
+            showWatchHistoryDialog()
         }
 
         btnSearchOpen.setOnClickListener {
@@ -806,11 +927,13 @@ class MainActivity : AppCompatActivity() {
         btnMenu.setOnClickListener { v ->
             val popup = PopupMenu(this, v)
             popup.menu.add(0, 1, 0, "Refresh")
-            popup.menu.add(0, 2, 1, "Server Settings")
+            popup.menu.add(0, 2, 1, "Watch History")
+            popup.menu.add(0, 3, 2, "Server Settings")
             popup.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> if (etSearch.text.isNotBlank()) runSearchAction() else loadCurrentTab()
-                    2 -> showServerDialog()
+                    2 -> showWatchHistoryDialog()
+                    3 -> showServerDialog()
                 }
                 true
             }
@@ -952,6 +1075,7 @@ class MainActivity : AppCompatActivity() {
         isWebVideoPlaying = true
         onlineDurationMs = item.durationSec * 1000L
         currentPlayingItem = item
+        recordHistory(item)
 
         populateWatchUi(item)
         isAudioMode = audioOnly
@@ -959,6 +1083,19 @@ class MainActivity : AppCompatActivity() {
 
         ytPlayer.loadVideo(item.id)
         startOnlineBackgroundNotification(item.title, item.subtitle)
+    }
+
+    private fun playPreviousRelatedOnline() {
+        val currentId = currentPlayingItem?.id ?: return
+        val idx = currentList.indexOfFirst { it.id == currentId }
+        val prevItem = when {
+            idx > 0 -> currentList[idx - 1]
+            currentList.isNotEmpty() -> currentList.last()
+            else -> null
+        } ?: return
+        if (prevItem.isOnline) {
+            playOnlineItem(prevItem, isAudioMode)
+        }
     }
 
     private fun playNextRelatedOnline() {
@@ -991,6 +1128,7 @@ class MainActivity : AppCompatActivity() {
         if (mediaItems.isEmpty()) return
         val selected = items[startIndex]
         currentPlayingItem = selected
+        recordHistory(selected)
 
         controller.setMediaItems(mediaItems, startIndex, 0L)
         controller.prepare()
@@ -1001,6 +1139,14 @@ class MainActivity : AppCompatActivity() {
         openFullWatchScreen()
     }
 
+    private fun recordHistory(item: PlayItem) {
+        watchHistory.removeAll { it.id == item.id }
+        watchHistory.add(0, item)
+        if (watchHistory.size > 30) {
+            watchHistory.removeAt(watchHistory.lastIndex)
+        }
+    }
+
     private fun populateWatchUi(item: PlayItem) {
         tvWatchTitle.text = item.title
         tvWatchChannel.text = item.subtitle
@@ -1008,15 +1154,14 @@ class MainActivity : AppCompatActivity() {
         val meta = listOf(item.viewsText, item.uploadedText).filter { it.isNotBlank() }.joinToString("  •  ")
         tvWatchMeta.text = if (meta.isNotEmpty()) "$meta  •  ...more" else "Ad-Free PlayTube  •  ...more"
 
+        isDescriptionExpanded = false
+        tvWatchDescription.visibility = View.GONE
+        tvWatchDescription.text = "${item.title}\nChannel: ${item.subtitle}\n${if (meta.isNotEmpty()) meta else "Ad-Free Streaming"}"
+
         watchSeekBar.progress = 0
         tvTimeIndicator.text = "0:00 / ${item.durationText.ifBlank { "0:00" }}"
 
-        isSubscribed = false
-        isLiked = false
-        btnSubscribe.text = "Subscribe"
-        btnSubscribe.alpha = 1.0f
-        tvLikeText.text = "Like"
-
+        refreshActionStates()
         relatedAdapter.submitList(currentList.filter { it.id != item.id })
     }
 

@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -31,10 +33,11 @@ class YouTubeWebPlayer(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isStopped = false
+    private var currentVideoId: String = ""
+    private var retryCount = 0
 
     val webView: WebView = WebView(context.applicationContext).apply {
         setBackgroundColor(Color.BLACK)
-        setInitialScale(100)
         isClickable = false
         isFocusable = false
         isFocusableInTouchMode = false
@@ -49,12 +52,15 @@ class YouTubeWebPlayer(
         "imasdk.googleapis.com"
     )
 
-    private val adPaths = listOf(
+    private val adJsonPaths = listOf(
+        "/youtubei/v1/player/ad_break",
+        "/get_midroll_"
+    )
+
+    private val adEmptyPaths = listOf(
         "/pagead/",
         "/api/stats/ads",
-        "/ptracking",
-        "/get_midroll_",
-        "/youtubei/v1/player/ad_break"
+        "/ptracking"
     )
 
     private val enforceCleanPlayerRunnable = object : Runnable {
@@ -77,7 +83,7 @@ class YouTubeWebPlayer(
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
         settings.useWideViewPort = true
-        settings.loadWithOverviewMode = false
+        settings.loadWithOverviewMode = true
         settings.textZoom = 100
         settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
@@ -91,6 +97,19 @@ class YouTubeWebPlayer(
         webView.webChromeClient = WebChromeClient()
 
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val url = request?.url?.toString() ?: return true
+                if (url == "about:blank") return false
+                // Block external redirects (support.google.com, play store, etc.)
+                if (currentVideoId.isNotEmpty() && url.contains("youtube.com/watch") && url.contains(currentVideoId)) {
+                    return false
+                }
+                return true
+            }
+
             override fun shouldInterceptRequest(
                 view: WebView?,
                 request: WebResourceRequest?
@@ -98,8 +117,20 @@ class YouTubeWebPlayer(
                 val uri = request?.url ?: return null
                 val host = uri.host?.lowercase() ?: ""
                 val path = uri.path?.lowercase() ?: ""
-                if (adHosts.any { host.contains(it) } || adPaths.any { path.contains(it) }) {
-                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+
+                if (adJsonPaths.any { path.contains(it) }) {
+                    return WebResourceResponse(
+                        "application/json",
+                        "utf-8",
+                        ByteArrayInputStream("{}".toByteArray())
+                    )
+                }
+                if (adHosts.any { host.contains(it) } || adEmptyPaths.any { path.contains(it) }) {
+                    return WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        ByteArrayInputStream(ByteArray(0))
+                    )
                 }
                 return super.shouldInterceptRequest(view, request)
             }
@@ -107,8 +138,28 @@ class YouTubeWebPlayer(
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 injectPlayerCleanAndAdSkipJs()
+                simulateUserTapToUnlockAudio()
             }
         }
+    }
+
+    private fun simulateUserTapToUnlockAudio() {
+        mainHandler.postDelayed({
+            if (isStopped || webView.width <= 0 || webView.height <= 0) return@postDelayed
+            try {
+                val cx = webView.width / 2f
+                val cy = webView.height / 2f
+                val now = SystemClock.uptimeMillis()
+                val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, cx, cy, 0)
+                val up = MotionEvent.obtain(now + 40L, now + 40L, MotionEvent.ACTION_UP, cx, cy, 0)
+                webView.dispatchTouchEvent(down)
+                webView.dispatchTouchEvent(up)
+                down.recycle()
+                up.recycle()
+            } catch (_: Exception) {
+            }
+            play()
+        }, 550L)
     }
 
     fun attachTo(container: FrameLayout) {
@@ -120,20 +171,22 @@ class YouTubeWebPlayer(
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
-        mainHandler.postDelayed({ injectPlayerCleanAndAdSkipJs() }, 80L)
+        mainHandler.postDelayed({ injectPlayerCleanAndAdSkipJs() }, 60L)
     }
 
     fun loadVideo(videoId: String) {
         isStopped = false
+        currentVideoId = videoId
+        retryCount = 0
         mainHandler.removeCallbacks(enforceCleanPlayerRunnable)
         webView.onResume()
         webView.resumeTimers()
         webView.loadUrl("https://m.youtube.com/watch?v=$videoId")
-        mainHandler.postDelayed(enforceCleanPlayerRunnable, 200L)
+        mainHandler.postDelayed(enforceCleanPlayerRunnable, 180L)
     }
 
     fun play() {
-        evalJs("var v=document.querySelector('video'); if(v){v.muted=false; v.play();}")
+        evalJs("var v=document.querySelector('video'); if(v){v.muted=false; v.volume=1.0; v.play().catch(function(){});}")
     }
 
     fun pause() {
@@ -151,6 +204,7 @@ class YouTubeWebPlayer(
 
     fun stopAndBlank() {
         isStopped = true
+        currentVideoId = ""
         mainHandler.removeCallbacks(enforceCleanPlayerRunnable)
         evalJs("var v=document.querySelector('video'); if(v){v.pause(); v.src='';}")
         webView.loadUrl("about:blank")
@@ -180,42 +234,40 @@ class YouTubeWebPlayer(
                     Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
                 } catch(e) {}
 
-                var vp = document.querySelector('meta[name="viewport"]');
-                if (!vp) {
-                    vp = document.createElement('meta');
-                    vp.name = 'viewport';
-                    document.head.appendChild(vp);
+                var bodyText = document.body ? document.body.innerText : '';
+                if (bodyText && (bodyText.indexOf('Something went wrong') !== -1 || bodyText.indexOf('કંઈક ખોટું થયું') !== -1)) {
+                    PlayTubeBridge.onPageError();
+                    return;
                 }
-                vp.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
 
                 if (!document.getElementById('playtube-clean-style')) {
                     var st = document.createElement('style');
                     st.id = 'playtube-clean-style';
                     st.innerHTML =
-                        'html, body { background: #000 !important; width: 100% !important; height: 100% !important; overflow: hidden !important; margin: 0 !important; padding: 0 !important; } ' +
+                        'html, body { background: #000 !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; margin: 0 !important; padding: 0 !important; } ' +
                         'ytm-mobile-topbar-renderer, header, ytm-watch-metadata, ytm-slim-video-metadata-header-renderer, ' +
-                        'ytm-single-column-watch-next-results-renderer, ytm-item-section-renderer, ' +
+                        'ytm-single-column-watch-next-results-renderer, ytm-item-section-renderer, ytm-engagement-panel-section-list-renderer, ' +
                         '.ytp-chrome-top, .ytp-chrome-bottom, .ytp-gradient-top, .ytp-gradient-bottom, ' +
-                        '.ytp-large-play-button, .ytp-cued-thumbnail-overlay, .ytp-spinner, ' +
+                        '.ytp-large-play-button, .ytp-cued-thumbnail-overlay, .ytp-spinner, .ytp-unmute, ' +
                         '.player-controls-content, ytm-custom-control, .player-controls-background, ' +
                         '.ytp-ad-overlay-container, ytm-promoted-sparkles-web-renderer, .ytp-pause-overlay, ' +
                         'tp-yt-iron-overlay-backdrop, ytm-consent-bump-v2-renderer, .ytp-bezel, .ytp-watermark ' +
                         '{ display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; } ' +
                         '#player-container-id, #player, #movie_player, .html5-video-player, .html5-video-container { ' +
                         '  position: fixed !important; top: 0px !important; left: 0px !important; right: 0px !important; bottom: 0px !important; ' +
-                        '  width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; ' +
+                        '  width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; ' +
                         '  margin: 0 !important; padding: 0 !important; transform: none !important; background: #000 !important; z-index: 2147483640 !important; ' +
                         '} ' +
                         'video, .html5-main-video { ' +
                         '  position: fixed !important; top: 0px !important; left: 0px !important; right: 0px !important; bottom: 0px !important; ' +
-                        '  width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; ' +
-                        '  min-width: 100% !important; min-height: 100% !important; margin: 0 !important; padding: 0 !important; ' +
-                        '  transform: none !important; object-fit: cover !important; background: #000 !important; z-index: 2147483647 !important; ' +
+                        '  width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; ' +
+                        '  min-width: 100vw !important; min-height: 100vh !important; margin: 0 !important; padding: 0 !important; ' +
+                        '  transform: none !important; object-fit: fill !important; background: #000 !important; z-index: 2147483647 !important; ' +
                         '}';
                     document.head.appendChild(st);
                 }
 
-                function forceFillElements() {
+                function forceFullBox() {
                     var ids = ['player-container-id', 'player', 'movie_player'];
                     for (var k = 0; k < ids.length; k++) {
                         var el = document.getElementById(ids[k]);
@@ -223,8 +275,8 @@ class YouTubeWebPlayer(
                             el.style.setProperty('position', 'fixed', 'important');
                             el.style.setProperty('top', '0px', 'important');
                             el.style.setProperty('left', '0px', 'important');
-                            el.style.setProperty('width', '100%', 'important');
-                            el.style.setProperty('height', '100%', 'important');
+                            el.style.setProperty('width', '100vw', 'important');
+                            el.style.setProperty('height', '100vh', 'important');
                             el.style.setProperty('transform', 'none', 'important');
                         }
                     }
@@ -234,17 +286,22 @@ class YouTubeWebPlayer(
                         vid.style.setProperty('position', 'fixed', 'important');
                         vid.style.setProperty('top', '0px', 'important');
                         vid.style.setProperty('left', '0px', 'important');
-                        vid.style.setProperty('width', '100%', 'important');
-                        vid.style.setProperty('height', '100%', 'important');
-                        vid.style.setProperty('object-fit', 'cover', 'important');
+                        vid.style.setProperty('width', '100vw', 'important');
+                        vid.style.setProperty('height', '100vh', 'important');
+                        vid.style.setProperty('object-fit', 'fill', 'important');
                         vid.style.setProperty('transform', 'none', 'important');
                     }
                 }
-                forceFillElements();
+                forceFullBox();
 
                 if (!window._ptObserver && document.body) {
-                    window._ptObserver = new MutationObserver(function() { forceFillElements(); });
+                    window._ptObserver = new MutationObserver(function() { forceFullBox(); });
                     window._ptObserver.observe(document.body, { attributes: true, attributeFilter: ['style'], subtree: true });
+                }
+
+                var unmuteBtns = document.querySelectorAll('.ytp-unmute, button[aria-label*="Unmute"], button[aria-label*="unmute"]');
+                for (var u = 0; u < unmuteBtns.length; u++) {
+                    try { unmuteBtns[u].click(); } catch(e) {}
                 }
 
                 var skipBtns = document.querySelectorAll('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, button[class*="skip"]');
@@ -314,6 +371,16 @@ class YouTubeWebPlayer(
         @JavascriptInterface
         fun onEnded() {
             mainHandler.post { listener.onVideoEnded() }
+        }
+
+        @JavascriptInterface
+        fun onPageError() {
+            mainHandler.post {
+                if (!isStopped && currentVideoId.isNotEmpty() && retryCount < 2) {
+                    retryCount++
+                    webView.loadUrl("https://m.youtube.com/watch?v=$currentVideoId")
+                }
+            }
         }
     }
 }
