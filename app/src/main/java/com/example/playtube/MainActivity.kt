@@ -59,6 +59,10 @@ import java.util.concurrent.Executors
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootContainer: FrameLayout
+    private lateinit var homeTopBar: LinearLayout
+    private lateinit var searchTopBar: LinearLayout
+    private lateinit var btnNotifications: FrameLayout
+    private lateinit var btnSearchOpen: ImageButton
     private lateinit var btnBack: ImageButton
     private lateinit var etSearch: EditText
     private lateinit var btnClear: ImageButton
@@ -207,6 +211,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        window.statusBarColor = Color.parseColor("#0F0F0F")
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+
         bindViews()
         setupYouTubeWebPlayer()
         setupRecyclers()
@@ -249,6 +256,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindViews() {
         rootContainer = findViewById(R.id.rootContainer)
+        homeTopBar = findViewById(R.id.homeTopBar)
+        searchTopBar = findViewById(R.id.searchTopBar)
+        btnNotifications = findViewById(R.id.btnNotifications)
+        btnSearchOpen = findViewById(R.id.btnSearchOpen)
         btnBack = findViewById(R.id.btnBack)
         etSearch = findViewById(R.id.etSearch)
         btnClear = findViewById(R.id.btnClear)
@@ -257,9 +268,9 @@ class MainActivity : AppCompatActivity() {
         chipBar = findViewById(R.id.chipBar)
         chipViews = listOf(
             findViewById(R.id.chipAll),
-            findViewById(R.id.chipShorts),
             findViewById(R.id.chipMusic),
             findViewById(R.id.chipVideos),
+            findViewById(R.id.chipShorts),
             findViewById(R.id.chipLong)
         )
         progressBar = findViewById(R.id.progressBar)
@@ -531,6 +542,25 @@ class MainActivity : AppCompatActivity() {
 
         btnPipClose.setOnClickListener { closeFloatingPip() }
     }
+    private fun openSearchBar() {
+        homeTopBar.visibility = View.GONE
+        searchTopBar.visibility = View.VISIBLE
+        etSearch.requestFocus()
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(etSearch, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun closeSearchBarAndReloadIfNeeded() {
+        hideKeyboard()
+        val hadText = etSearch.text.isNotEmpty()
+        etSearch.setText("")
+        searchTopBar.visibility = View.GONE
+        homeTopBar.visibility = View.VISIBLE
+        if (hadText) {
+            loadCurrentTab()
+        }
+    }
+
     private fun isAnyVideoPlaying(): Boolean {
         return if (isPlayingOnlineWeb) isWebVideoPlaying else (mediaController?.isPlaying == true)
     }
@@ -609,7 +639,6 @@ class MainActivity : AppCompatActivity() {
         watchSheet.visibility = View.VISIBLE
         attachActivePlayerSurface()
         applyAudioModeUi()
-        setDarkStatusBar(true)
         showVideoControls(autoHide = true)
     }
 
@@ -623,7 +652,6 @@ class MainActivity : AppCompatActivity() {
         floatingPipCard.visibility = View.VISIBLE
         attachActivePlayerSurface()
         applyAudioModeUi()
-        setDarkStatusBar(false)
 
         if (!pipInitializedPosition) {
             floatingPipCard.post {
@@ -653,7 +681,6 @@ class MainActivity : AppCompatActivity() {
         stopOnlineBackgroundNotification()
         mediaController?.stop()
         mediaController?.clearMediaItems()
-        setDarkStatusBar(false)
     }
 
     private fun attachActivePlayerSurface() {
@@ -711,21 +738,13 @@ class MainActivity : AppCompatActivity() {
         watchVideoBox.layoutParams = params
     }
 
-    private fun setDarkStatusBar(dark: Boolean) {
-        window.statusBarColor = if (dark) Color.parseColor("#0F0F0F") else Color.WHITE
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !dark
-    }
-
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
                     isFullscreen -> toggleFullscreen(false)
                     isWatchExpanded -> minimizeToFloatingPip()
-                    etSearch.text.isNotEmpty() -> {
-                        etSearch.setText("")
-                        loadCurrentTab()
-                    }
+                    searchTopBar.visibility == View.VISIBLE -> closeSearchBarAndReloadIfNeeded()
                     else -> {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -736,12 +755,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupFeedListeners() {
+        btnNotifications.setOnClickListener {
+            Toast.makeText(this, "Koi navi notification nathi", Toast.LENGTH_SHORT).show()
+        }
+
+        btnSearchOpen.setOnClickListener {
+            openSearchBar()
+        }
+
         btnBack.setOnClickListener {
-            if (etSearch.text.isNotEmpty()) {
-                etSearch.setText("")
-                hideKeyboard()
-                loadCurrentTab()
-            }
+            closeSearchBarAndReloadIfNeeded()
         }
 
         etSearch.addTextChangedListener(object : TextWatcher {
@@ -801,8 +824,11 @@ class MainActivity : AppCompatActivity() {
         bottomNav.setOnItemSelectedListener { item ->
             currentTab = item.itemId
             chipBar.visibility = if (currentTab == R.id.nav_online) View.VISIBLE else View.GONE
-            etSearch.setText("")
-            loadCurrentTab()
+            if (searchTopBar.visibility == View.VISIBLE) {
+                closeSearchBarAndReloadIfNeeded()
+            } else {
+                loadCurrentTab()
+            }
             true
         }
     }
@@ -811,8 +837,8 @@ class MainActivity : AppCompatActivity() {
         selectedFilter = filter
         for (chip in chipViews) {
             val active = chip.text.toString() == filter
-            chip.setBackgroundResource(if (active) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
-            chip.setTextColor(if (active) Color.WHITE else Color.parseColor("#0F0F0F"))
+            chip.setBackgroundResource(if (active) R.drawable.bg_chip_selected_dark else R.drawable.bg_chip_unselected_dark)
+            chip.setTextColor(if (active) Color.parseColor("#0F0F0F") else Color.WHITE)
             chip.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
         }
         applyOnlineFilter()
@@ -878,7 +904,7 @@ class MainActivity : AppCompatActivity() {
                         setLoading(false)
                         rawOnlineItems = items
                         if (items.isEmpty()) {
-                            showItems(emptyList(), "Internet check karo ane Search bar ma naam lakho.")
+                            showItems(emptyList(), "Internet check karo ane upar Search icon par tap karo.")
                         } else {
                             applyOnlineFilter()
                         }

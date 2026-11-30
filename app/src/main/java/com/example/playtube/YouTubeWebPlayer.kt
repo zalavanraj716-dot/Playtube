@@ -34,6 +34,7 @@ class YouTubeWebPlayer(
 
     val webView: WebView = WebView(context.applicationContext).apply {
         setBackgroundColor(Color.BLACK)
+        setInitialScale(100)
         isClickable = false
         isFocusable = false
         isFocusableInTouchMode = false
@@ -60,7 +61,7 @@ class YouTubeWebPlayer(
         override fun run() {
             if (!isStopped) {
                 injectPlayerCleanAndAdSkipJs()
-                mainHandler.postDelayed(this, 450L)
+                mainHandler.postDelayed(this, 300L)
             }
         }
     }
@@ -76,7 +77,8 @@ class YouTubeWebPlayer(
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
         settings.useWideViewPort = true
-        settings.loadWithOverviewMode = true
+        settings.loadWithOverviewMode = false
+        settings.textZoom = 100
         settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         settings.userAgentString =
@@ -118,6 +120,7 @@ class YouTubeWebPlayer(
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+        mainHandler.postDelayed({ injectPlayerCleanAndAdSkipJs() }, 80L)
     }
 
     fun loadVideo(videoId: String) {
@@ -126,7 +129,7 @@ class YouTubeWebPlayer(
         webView.onResume()
         webView.resumeTimers()
         webView.loadUrl("https://m.youtube.com/watch?v=$videoId")
-        mainHandler.postDelayed(enforceCleanPlayerRunnable, 300L)
+        mainHandler.postDelayed(enforceCleanPlayerRunnable, 200L)
     }
 
     fun play() {
@@ -177,26 +180,76 @@ class YouTubeWebPlayer(
                     Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
                 } catch(e) {}
 
+                var vp = document.querySelector('meta[name="viewport"]');
+                if (!vp) {
+                    vp = document.createElement('meta');
+                    vp.name = 'viewport';
+                    document.head.appendChild(vp);
+                }
+                vp.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
+
                 if (!document.getElementById('playtube-clean-style')) {
                     var st = document.createElement('style');
                     st.id = 'playtube-clean-style';
-                    st.innerHTML = 'html, body { background: #000 !important; overflow: hidden !important; margin: 0 !important; padding: 0 !important; } ' +
-                        'ytm-mobile-topbar-renderer, ytm-single-column-watch-next-results-renderer, ytm-item-section-renderer, ' +
+                    st.innerHTML =
+                        'html, body { background: #000 !important; width: 100% !important; height: 100% !important; overflow: hidden !important; margin: 0 !important; padding: 0 !important; } ' +
+                        'ytm-mobile-topbar-renderer, header, ytm-watch-metadata, ytm-slim-video-metadata-header-renderer, ' +
+                        'ytm-single-column-watch-next-results-renderer, ytm-item-section-renderer, ' +
                         '.ytp-chrome-top, .ytp-chrome-bottom, .ytp-gradient-top, .ytp-gradient-bottom, ' +
+                        '.ytp-large-play-button, .ytp-cued-thumbnail-overlay, .ytp-spinner, ' +
+                        '.player-controls-content, ytm-custom-control, .player-controls-background, ' +
                         '.ytp-ad-overlay-container, ytm-promoted-sparkles-web-renderer, .ytp-pause-overlay, ' +
-                        'tp-yt-iron-overlay-backdrop, ytm-consent-bump-v2-renderer, .ytp-bezel { display: none !important; opacity: 0 !important; pointer-events: none !important; } ' +
-                        'video, .html5-main-video { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: contain !important; background: #000 !important; z-index: 999999 !important; }';
+                        'tp-yt-iron-overlay-backdrop, ytm-consent-bump-v2-renderer, .ytp-bezel, .ytp-watermark ' +
+                        '{ display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; } ' +
+                        '#player-container-id, #player, #movie_player, .html5-video-player, .html5-video-container { ' +
+                        '  position: fixed !important; top: 0px !important; left: 0px !important; right: 0px !important; bottom: 0px !important; ' +
+                        '  width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; ' +
+                        '  margin: 0 !important; padding: 0 !important; transform: none !important; background: #000 !important; z-index: 2147483640 !important; ' +
+                        '} ' +
+                        'video, .html5-main-video { ' +
+                        '  position: fixed !important; top: 0px !important; left: 0px !important; right: 0px !important; bottom: 0px !important; ' +
+                        '  width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; ' +
+                        '  min-width: 100% !important; min-height: 100% !important; margin: 0 !important; padding: 0 !important; ' +
+                        '  transform: none !important; object-fit: cover !important; background: #000 !important; z-index: 2147483647 !important; ' +
+                        '}';
                     document.head.appendChild(st);
+                }
+
+                function forceFillElements() {
+                    var ids = ['player-container-id', 'player', 'movie_player'];
+                    for (var k = 0; k < ids.length; k++) {
+                        var el = document.getElementById(ids[k]);
+                        if (el) {
+                            el.style.setProperty('position', 'fixed', 'important');
+                            el.style.setProperty('top', '0px', 'important');
+                            el.style.setProperty('left', '0px', 'important');
+                            el.style.setProperty('width', '100%', 'important');
+                            el.style.setProperty('height', '100%', 'important');
+                            el.style.setProperty('transform', 'none', 'important');
+                        }
+                    }
+                    var vids = document.querySelectorAll('video');
+                    for (var m = 0; m < vids.length; m++) {
+                        var vid = vids[m];
+                        vid.style.setProperty('position', 'fixed', 'important');
+                        vid.style.setProperty('top', '0px', 'important');
+                        vid.style.setProperty('left', '0px', 'important');
+                        vid.style.setProperty('width', '100%', 'important');
+                        vid.style.setProperty('height', '100%', 'important');
+                        vid.style.setProperty('object-fit', 'cover', 'important');
+                        vid.style.setProperty('transform', 'none', 'important');
+                    }
+                }
+                forceFillElements();
+
+                if (!window._ptObserver && document.body) {
+                    window._ptObserver = new MutationObserver(function() { forceFillElements(); });
+                    window._ptObserver.observe(document.body, { attributes: true, attributeFilter: ['style'], subtree: true });
                 }
 
                 var skipBtns = document.querySelectorAll('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, button[class*="skip"]');
                 for (var i = 0; i < skipBtns.length; i++) {
                     try { skipBtns[i].click(); } catch(e) {}
-                }
-
-                var unmuteBtns = document.querySelectorAll('.ytp-unmute, button[aria-label*="Unmute"], button[aria-label*="unmute"]');
-                for (var j = 0; j < unmuteBtns.length; j++) {
-                    try { unmuteBtns[j].click(); } catch(e) {}
                 }
 
                 var player = document.getElementById('movie_player');
