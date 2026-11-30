@@ -1,16 +1,26 @@
 package com.example.playtube
 
 import android.Manifest
+import android.app.Activity
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -20,6 +30,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -29,13 +40,19 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.common.util.concurrent.ListenableFuture
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var btnBack: ImageButton
     private lateinit var etSearch: EditText
-    private lateinit var btnSearch: MaterialButton
-    private lateinit var btnServer: ImageButton
+    private lateinit var btnClear: ImageButton
+    private lateinit var btnMic: ImageButton
+    private lateinit var btnMenu: ImageButton
+    private lateinit var chipBar: HorizontalScrollView
+    private lateinit var chipViews: List<TextView>
+
     private lateinit var playerContainer: LinearLayout
     private lateinit var playerView: PlayerView
     private lateinit var audioCoverOverlay: LinearLayout
@@ -61,6 +78,8 @@ class MainActivity : AppCompatActivity() {
     private var mediaController: MediaController? = null
 
     private var currentTab = R.id.nav_online
+    private var selectedFilter = "All"
+    private var rawOnlineItems: List<PlayItem> = emptyList()
     private var currentList: List<PlayItem> = emptyList()
     private var cachedVideos: List<PlayItem> = emptyList()
     private var cachedSongs: List<PlayItem> = emptyList()
@@ -73,6 +92,19 @@ class MainActivity : AppCompatActivity() {
     ) {
         if (currentTab == R.id.nav_videos || currentTab == R.id.nav_songs) {
             loadCurrentTab()
+        }
+    }
+
+    private val voiceLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                etSearch.setText(spoken)
+                etSearch.setSelection(spoken.length)
+                runSearchAction()
+            }
         }
     }
 
@@ -89,6 +121,14 @@ class MainActivity : AppCompatActivity() {
             tvNowSub.text = sub
             tvMiniTitle.text = title
             tvMiniSub.text = sub
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Toast.makeText(
+                this@MainActivity,
+                "Playback error: ${error.errorCodeName}. Bijo video try karo.",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -126,9 +166,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindViews() {
+        btnBack = findViewById(R.id.btnBack)
         etSearch = findViewById(R.id.etSearch)
-        btnSearch = findViewById(R.id.btnSearch)
-        btnServer = findViewById(R.id.btnServer)
+        btnClear = findViewById(R.id.btnClear)
+        btnMic = findViewById(R.id.btnMic)
+        btnMenu = findViewById(R.id.btnMenu)
+        chipBar = findViewById(R.id.chipBar)
+        chipViews = listOf(
+            findViewById(R.id.chipAll),
+            findViewById(R.id.chipShorts),
+            findViewById(R.id.chipMusic),
+            findViewById(R.id.chipVideos),
+            findViewById(R.id.chipLong)
+        )
+
         playerContainer = findViewById(R.id.playerContainer)
         playerView = findViewById(R.id.playerView)
         audioCoverOverlay = findViewById(R.id.audioCoverOverlay)
@@ -161,9 +212,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        btnSearch.setOnClickListener { runSearchAction() }
+        btnBack.setOnClickListener {
+            if (etSearch.text.isNotEmpty()) {
+                etSearch.setText("")
+                hideKeyboard()
+                loadCurrentTab()
+            } else if (playerContainer.visibility == View.VISIBLE) {
+                isMinimized = true
+                playerContainer.visibility = View.GONE
+                miniPlayer.visibility = View.VISIBLE
+            }
+        }
+
+        etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                btnClear.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        btnClear.setOnClickListener {
+            etSearch.setText("")
+            if (currentTab != R.id.nav_online) runSearchAction()
+        }
+
         etSearch.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                hideKeyboard()
                 runSearchAction()
                 true
             } else {
@@ -171,7 +247,38 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        btnServer.setOnClickListener { showServerDialog() }
+        btnMic.setOnClickListener {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Video ya song nu naam bolo")
+            }
+            try {
+                voiceLauncher.launch(intent)
+            } catch (_: Exception) {
+                Toast.makeText(this, "Voice search support nathi", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnMenu.setOnClickListener { v ->
+            val popup = PopupMenu(this, v)
+            popup.menu.add(0, 1, 0, "Refresh")
+            popup.menu.add(0, 2, 1, "Server Settings")
+            popup.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> if (etSearch.text.isNotBlank()) runSearchAction() else loadCurrentTab()
+                    2 -> showServerDialog()
+                }
+                true
+            }
+            popup.show()
+        }
+
+        for (chip in chipViews) {
+            chip.setOnClickListener {
+                selectFilterChip(chip.text.toString())
+            }
+        }
 
         btnModeToggle.setOnClickListener { toggleAudioVideoMode() }
 
@@ -199,10 +306,37 @@ class MainActivity : AppCompatActivity() {
 
         bottomNav.setOnItemSelectedListener { item ->
             currentTab = item.itemId
+            chipBar.visibility = if (currentTab == R.id.nav_online) View.VISIBLE else View.GONE
             etSearch.setText("")
             loadCurrentTab()
             true
         }
+    }
+
+    private fun selectFilterChip(filter: String) {
+        selectedFilter = filter
+        for (chip in chipViews) {
+            val active = chip.text.toString() == filter
+            chip.setBackgroundResource(if (active) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
+            chip.setTextColor(if (active) Color.WHITE else Color.parseColor("#0F0F0F"))
+            chip.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+        }
+        applyOnlineFilter()
+    }
+
+    private fun applyOnlineFilter() {
+        val filtered = when (selectedFilter) {
+            "Shorts" -> rawOnlineItems.filter { it.durationSec in 1..90 || it.title.contains("short", true) }
+            "Music" -> rawOnlineItems.filter {
+                it.title.contains("song", true) || it.title.contains("music", true) ||
+                    it.title.contains("dj", true) || it.subtitle.contains("music", true) ||
+                    it.subtitle.contains("audio", true) || it.subtitle.contains("saregama", true)
+            }.ifEmpty { rawOnlineItems }
+            "Videos" -> rawOnlineItems.filter { it.durationSec > 90 }
+            "Long" -> rawOnlineItems.filter { it.durationSec >= 600 }
+            else -> rawOnlineItems
+        }
+        showItems(filtered, "Aa filter ma koi video nathi. 'All' par tap karo.")
     }
 
     private fun runSearchAction() {
@@ -215,7 +349,7 @@ class MainActivity : AppCompatActivity() {
             if (q.startsWith("http://") || q.startsWith("https://")) {
                 val vidId = OnlineApiClient.extractVideoId(q)
                 if (vidId != null) {
-                    val directItem = PlayItem(vidId, "Loading...", "YouTube Link", "", null, null, true, false)
+                    val directItem = PlayItem(vidId, "Loading...", "YouTube Link", "", 0L, "", "", null, null, true, false)
                     playOnlineItem(directItem, false)
                     return
                 } else {
@@ -228,7 +362,12 @@ class MainActivity : AppCompatActivity() {
                 val results = OnlineApiClient.search(this, q)
                 runOnUiThread {
                     setLoading(false)
-                    showItems(results, "Koi online result nathi malyu. Settings (gear icon) ma server check karo.")
+                    rawOnlineItems = results
+                    if (results.isEmpty()) {
+                        showItems(emptyList(), "Koi online result nathi malyu. Fari try karo.")
+                    } else {
+                        applyOnlineFilter()
+                    }
                 }
             }
         } else {
@@ -248,7 +387,12 @@ class MainActivity : AppCompatActivity() {
                     val items = OnlineApiClient.fetchTrending(this)
                     runOnUiThread {
                         setLoading(false)
-                        showItems(items, "Online feed load na thayu. Search bar ma naam ke link nakho, athva gear icon par server badlo.")
+                        rawOnlineItems = items
+                        if (items.isEmpty()) {
+                            showItems(emptyList(), "Online feed load na thayu. Search bar ma naam lakho.")
+                        } else {
+                            applyOnlineFilter()
+                        }
                     }
                 }
             }
@@ -292,7 +436,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 setLoading(false)
                 if (stream == null) {
-                    Toast.makeText(this, "Stream load na thayu. Bijo video try karo ke server badlo.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Stream load na thayu. Bijo video try karo.", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
                 currentOnlineStream = stream
@@ -414,7 +558,7 @@ class MainActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Online Server URL (Optional)")
-            .setMessage("Piped ya Invidious server URL lakho (khali rakho to automatic server vapershe):")
+            .setMessage("Piped ya Invidious server URL lakho (khali rakho to automatic InnerTube + servers vapershe):")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
                 OnlineApiClient.setCustomServer(this, input.text.toString())
@@ -427,6 +571,11 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun hideKeyboard() {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(etSearch.windowToken, 0)
     }
 
     private fun showItems(items: List<PlayItem>, emptyMsg: String) {

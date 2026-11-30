@@ -31,14 +31,16 @@ object LocalMediaLoader {
                 val id = cursor.getLong(idCol)
                 val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
                 val name = cursor.getString(nameCol) ?: "Video"
-                val durMs = cursor.getLong(durCol)
+                val durSec = cursor.getLong(durCol) / 1000L
                 val folder = cursor.getString(bucketCol) ?: "Phone Video"
                 list.add(
                     PlayItem(
                         id = "vid_$id",
                         title = name.substringBeforeLast("."),
                         subtitle = folder,
-                        durationText = OnlineApiClient.formatSeconds(durMs / 1000L),
+                        durationText = OnlineApiClient.formatSeconds(durSec),
+                        durationSec = durSec,
+                        viewsText = "Offline Video",
                         thumbnailUrl = uri.toString(),
                         localUri = uri.toString(),
                         isOnline = false,
@@ -77,13 +79,15 @@ object LocalMediaLoader {
                 val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
                 val title = cursor.getString(titleCol) ?: "Audio"
                 val artist = cursor.getString(artistCol)?.takeIf { it != "<unknown>" } ?: "Local Music"
-                val durMs = cursor.getLong(durCol)
+                val durSec = cursor.getLong(durCol) / 1000L
                 list.add(
                     PlayItem(
                         id = "aud_$id",
                         title = title,
                         subtitle = artist,
-                        durationText = OnlineApiClient.formatSeconds(durMs / 1000L),
+                        durationText = OnlineApiClient.formatSeconds(durSec),
+                        durationSec = durSec,
+                        viewsText = "Offline Song",
                         thumbnailUrl = null,
                         localUri = uri.toString(),
                         isOnline = false,
