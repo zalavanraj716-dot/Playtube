@@ -4,30 +4,43 @@ import android.Manifest
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ProgressBar
+import android.widget.RelativeLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.NestedScrollView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -38,13 +51,14 @@ import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomnavigation.BottomNavigationView
-import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var rootContainer: FrameLayout
     private lateinit var btnBack: ImageButton
     private lateinit var etSearch: EditText
     private lateinit var btnClear: ImageButton
@@ -52,27 +66,52 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnMenu: ImageButton
     private lateinit var chipBar: HorizontalScrollView
     private lateinit var chipViews: List<TextView>
-
-    private lateinit var playerContainer: LinearLayout
-    private lateinit var playerView: PlayerView
-    private lateinit var audioCoverOverlay: LinearLayout
-    private lateinit var tvNowTitle: TextView
-    private lateinit var tvNowSub: TextView
-    private lateinit var btnModeToggle: MaterialButton
-    private lateinit var btnMinimize: MaterialButton
     private lateinit var progressBar: ProgressBar
     private lateinit var tvEmpty: TextView
     private lateinit var recyclerView: RecyclerView
-    private lateinit var miniPlayer: LinearLayout
-    private lateinit var miniTextArea: LinearLayout
-    private lateinit var tvMiniTitle: TextView
-    private lateinit var tvMiniSub: TextView
-    private lateinit var btnMiniPlayPause: ImageButton
-    private lateinit var btnMiniNext: ImageButton
     private lateinit var bottomNav: BottomNavigationView
 
+    // Watch Screen (Image 1 & Image 2)
+    private lateinit var watchSheet: LinearLayout
+    private lateinit var watchVideoBox: FrameLayout
+    private lateinit var watchPlayerView: PlayerView
+    private lateinit var audioCoverOverlay: LinearLayout
+    private lateinit var videoControlsOverlay: RelativeLayout
+    private lateinit var btnCollapseWatch: ImageButton
+    private lateinit var btnTopAudioSwitch: TextView
+    private lateinit var btnWatchSettings: ImageButton
+    private lateinit var btnWatchPrev: ImageButton
+    private lateinit var btnWatchPlayPause: ImageButton
+    private lateinit var btnWatchNext: ImageButton
+    private lateinit var watchSeekBar: SeekBar
+    private lateinit var tvTimeIndicator: TextView
+    private lateinit var btnFullscreen: ImageButton
+    private lateinit var watchDetailsScroll: NestedScrollView
+    private lateinit var tvWatchTitle: TextView
+    private lateinit var tvWatchMeta: TextView
+    private lateinit var tvWatchAvatar: TextView
+    private lateinit var tvWatchChannel: TextView
+    private lateinit var btnSubscribe: TextView
+    private lateinit var btnLikePill: LinearLayout
+    private lateinit var tvLikeText: TextView
+    private lateinit var btnDislikePill: LinearLayout
+    private lateinit var btnSharePill: LinearLayout
+    private lateinit var btnAudioModePill: LinearLayout
+    private lateinit var tvAudioModePillText: TextView
+    private lateinit var commentCard: LinearLayout
+    private lateinit var relatedRecyclerView: RecyclerView
+
+    // Floating Draggable PiP Video (Image 3)
+    private lateinit var floatingPipCard: MaterialCardView
+    private lateinit var pipPlayerView: PlayerView
+    private lateinit var ivPipAudioBg: ImageView
+    private lateinit var btnPipPlayPause: ImageButton
+    private lateinit var btnPipClose: ImageButton
+
     private lateinit var adapter: MediaAdapter
+    private lateinit var relatedAdapter: MediaAdapter
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val uiHandler = Handler(Looper.getMainLooper())
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
@@ -84,8 +123,41 @@ class MainActivity : AppCompatActivity() {
     private var cachedVideos: List<PlayItem> = emptyList()
     private var cachedSongs: List<PlayItem> = emptyList()
     private var currentOnlineStream: ResolvedStream? = null
+    private var currentPlayingItem: PlayItem? = null
+
     private var isAudioMode = false
-    private var isMinimized = false
+    private var isWatchExpanded = false
+    private var isFloatingPipVisible = false
+    private var isFullscreen = false
+    private var isSeeking = false
+    private var isSubscribed = false
+    private var isLiked = false
+    private var pipInitializedPosition = false
+
+    private val autoHideRunnable = Runnable {
+        if (mediaController?.isPlaying == true && !isSeeking) {
+            hideVideoControls()
+        }
+    }
+
+    private val progressUpdateRunnable = object : Runnable {
+        override fun run() {
+            val c = mediaController
+            if (c != null && !isSeeking) {
+                val dur = c.duration.coerceAtLeast(0L)
+                val pos = c.currentPosition.coerceAtLeast(0L)
+                if (dur > 0L) {
+                    watchSeekBar.max = dur.toInt()
+                    watchSeekBar.progress = pos.toInt()
+                    tvTimeIndicator.text =
+                        "${OnlineApiClient.formatSeconds(pos / 1000L)} /${OnlineApiClient.formatSeconds(dur / 1000L)}"
+                } else {
+                    tvTimeIndicator.text = "${OnlineApiClient.formatSeconds(pos / 1000L)} / 0:00"
+                }
+            }
+            uiHandler.postDelayed(this, 500L)
+        }
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -110,23 +182,30 @@ class MainActivity : AppCompatActivity() {
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            btnMiniPlayPause.setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            val icon = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+            btnWatchPlayPause.setImageResource(icon)
+            btnPipPlayPause.setImageResource(icon)
+            if (isPlaying) {
+                scheduleAutoHideControls()
+            } else {
+                uiHandler.removeCallbacks(autoHideRunnable)
+                showVideoControls(autoHide = false)
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val meta = mediaItem?.mediaMetadata ?: return
             val title = meta.title?.toString() ?: "Playing"
-            val sub = meta.artist?.toString() ?: ""
-            tvNowTitle.text = title
-            tvNowSub.text = sub
-            tvMiniTitle.text = title
-            tvMiniSub.text = sub
+            val channel = meta.artist?.toString() ?: "PlayTube"
+            tvWatchTitle.text = title
+            tvWatchChannel.text = channel
+            tvWatchAvatar.text = channel.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "P"
         }
 
         override fun onPlayerError(error: PlaybackException) {
             Toast.makeText(
                 this@MainActivity,
-                "Playback error: ${error.errorCodeName}. Bijo video try karo.",
+                "Stream error (${error.errorCodeName}). Bijo video try karo.",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -137,8 +216,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         bindViews()
-        setupRecycler()
-        setupListeners()
+        setupRecyclers()
+        setupWatchGesturesAndControls()
+        setupFeedListeners()
+        setupBackNavigation()
         requestStartupPermissions()
         loadCurrentTab()
     }
@@ -150,22 +231,26 @@ class MainActivity : AppCompatActivity() {
         controllerFuture?.addListener({
             val controller = controllerFuture?.get() ?: return@addListener
             mediaController = controller
-            playerView.player = controller
             controller.addListener(playerListener)
-            syncPlayerBarState(controller)
+            attachActivePlayerSurface()
+            uiHandler.post(progressUpdateRunnable)
         }, ContextCompat.getMainExecutor(this))
     }
 
     override fun onStop() {
         super.onStop()
+        uiHandler.removeCallbacks(autoHideRunnable)
+        uiHandler.removeCallbacks(progressUpdateRunnable)
         mediaController?.removeListener(playerListener)
-        playerView.player = null
+        watchPlayerView.player = null
+        pipPlayerView.player = null
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null
     }
 
     private fun bindViews() {
+        rootContainer = findViewById(R.id.rootContainer)
         btnBack = findViewById(R.id.btnBack)
         etSearch = findViewById(R.id.etSearch)
         btnClear = findViewById(R.id.btnClear)
@@ -179,27 +264,48 @@ class MainActivity : AppCompatActivity() {
             findViewById(R.id.chipVideos),
             findViewById(R.id.chipLong)
         )
-
-        playerContainer = findViewById(R.id.playerContainer)
-        playerView = findViewById(R.id.playerView)
-        audioCoverOverlay = findViewById(R.id.audioCoverOverlay)
-        tvNowTitle = findViewById(R.id.tvNowTitle)
-        tvNowSub = findViewById(R.id.tvNowSub)
-        btnModeToggle = findViewById(R.id.btnModeToggle)
-        btnMinimize = findViewById(R.id.btnMinimize)
         progressBar = findViewById(R.id.progressBar)
         tvEmpty = findViewById(R.id.tvEmpty)
         recyclerView = findViewById(R.id.recyclerView)
-        miniPlayer = findViewById(R.id.miniPlayer)
-        miniTextArea = findViewById(R.id.miniTextArea)
-        tvMiniTitle = findViewById(R.id.tvMiniTitle)
-        tvMiniSub = findViewById(R.id.tvMiniSub)
-        btnMiniPlayPause = findViewById(R.id.btnMiniPlayPause)
-        btnMiniNext = findViewById(R.id.btnMiniNext)
         bottomNav = findViewById(R.id.bottomNav)
+
+        watchSheet = findViewById(R.id.watchSheet)
+        watchVideoBox = findViewById(R.id.watchVideoBox)
+        watchPlayerView = findViewById(R.id.watchPlayerView)
+        audioCoverOverlay = findViewById(R.id.audioCoverOverlay)
+        videoControlsOverlay = findViewById(R.id.videoControlsOverlay)
+        btnCollapseWatch = findViewById(R.id.btnCollapseWatch)
+        btnTopAudioSwitch = findViewById(R.id.btnTopAudioSwitch)
+        btnWatchSettings = findViewById(R.id.btnWatchSettings)
+        btnWatchPrev = findViewById(R.id.btnWatchPrev)
+        btnWatchPlayPause = findViewById(R.id.btnWatchPlayPause)
+        btnWatchNext = findViewById(R.id.btnWatchNext)
+        watchSeekBar = findViewById(R.id.watchSeekBar)
+        tvTimeIndicator = findViewById(R.id.tvTimeIndicator)
+        btnFullscreen = findViewById(R.id.btnFullscreen)
+        watchDetailsScroll = findViewById(R.id.watchDetailsScroll)
+        tvWatchTitle = findViewById(R.id.tvWatchTitle)
+        tvWatchMeta = findViewById(R.id.tvWatchMeta)
+        tvWatchAvatar = findViewById(R.id.tvWatchAvatar)
+        tvWatchChannel = findViewById(R.id.tvWatchChannel)
+        btnSubscribe = findViewById(R.id.btnSubscribe)
+        btnLikePill = findViewById(R.id.btnLikePill)
+        tvLikeText = findViewById(R.id.tvLikeText)
+        btnDislikePill = findViewById(R.id.btnDislikePill)
+        btnSharePill = findViewById(R.id.btnSharePill)
+        btnAudioModePill = findViewById(R.id.btnAudioModePill)
+        tvAudioModePillText = findViewById(R.id.tvAudioModePillText)
+        commentCard = findViewById(R.id.commentCard)
+        relatedRecyclerView = findViewById(R.id.relatedRecyclerView)
+
+        floatingPipCard = findViewById(R.id.floatingPipCard)
+        pipPlayerView = findViewById(R.id.pipPlayerView)
+        ivPipAudioBg = findViewById(R.id.ivPipAudioBg)
+        btnPipPlayPause = findViewById(R.id.btnPipPlayPause)
+        btnPipClose = findViewById(R.id.btnPipClose)
     }
 
-    private fun setupRecycler() {
+    private fun setupRecyclers() {
         adapter = MediaAdapter(this) { item, index, audioOnly ->
             if (item.isOnline) {
                 playOnlineItem(item, audioOnly)
@@ -209,18 +315,324 @@ class MainActivity : AppCompatActivity() {
         }
         recyclerView.layoutManager = LinearLayoutManager(this)
         recyclerView.adapter = adapter
+
+        relatedAdapter = MediaAdapter(this) { item, index, audioOnly ->
+            if (item.isOnline) {
+                playOnlineItem(item, audioOnly)
+            } else {
+                playOfflineQueue(currentList, index, audioOnly)
+            }
+        }
+        relatedRecyclerView.layoutManager = LinearLayoutManager(this)
+        relatedRecyclerView.adapter = relatedAdapter
     }
 
-    private fun setupListeners() {
+    private fun setupWatchGesturesAndControls() {
+        WatchGestureHelper.attachVideoBoxGestures(
+            videoBox = watchVideoBox,
+            watchSheet = watchSheet,
+            isFullscreenProvider = { isFullscreen },
+            onSingleTap = {
+                if (videoControlsOverlay.visibility == View.VISIBLE) {
+                    hideVideoControls()
+                } else {
+                    showVideoControls(autoHide = true)
+                }
+            },
+            onSwipeDownMinimize = {
+                minimizeToFloatingPip()
+            }
+        )
+
+        WatchGestureHelper.makeDraggablePopup(
+            pipCard = floatingPipCard,
+            parentContainer = rootContainer,
+            onTapExpand = {
+                expandFromFloatingPip()
+            }
+        )
+
+        btnCollapseWatch.setOnClickListener {
+            if (isFullscreen) {
+                toggleFullscreen(false)
+            } else {
+                minimizeToFloatingPip()
+            }
+        }
+
+        btnTopAudioSwitch.setOnClickListener {
+            toggleAudioVideoMode()
+            scheduleAutoHideControls()
+        }
+
+        btnAudioModePill.setOnClickListener {
+            toggleAudioVideoMode()
+        }
+
+        btnWatchSettings.setOnClickListener { v ->
+            scheduleAutoHideControls()
+            val popup = PopupMenu(this, v)
+            popup.menu.add(0, 1, 0, "Speed: 1.0x (Normal)")
+            popup.menu.add(0, 2, 1, "Speed: 1.25x")
+            popup.menu.add(0, 3, 2, "Speed: 1.5x")
+            popup.menu.add(0, 4, 3, "Speed: 2.0x")
+            popup.setOnMenuItemClickListener { item ->
+                val speed = when (item.itemId) {
+                    2 -> 1.25f
+                    3 -> 1.5f
+                    4 -> 2.0f
+                    else -> 1.0f
+                }
+                mediaController?.setPlaybackSpeed(speed)
+                Toast.makeText(this, "Speed: ${speed}x", Toast.LENGTH_SHORT).show()
+                true
+            }
+            popup.show()
+        }
+
+        btnWatchPlayPause.setOnClickListener {
+            val c = mediaController ?: return@setOnClickListener
+            if (c.isPlaying) c.pause() else c.play()
+        }
+
+        btnWatchPrev.setOnClickListener {
+            scheduleAutoHideControls()
+            val c = mediaController ?: return@setOnClickListener
+            if (c.hasPreviousMediaItem()) {
+                c.seekToPreviousMediaItem()
+            } else {
+                c.seekTo(0L)
+            }
+        }
+
+        btnWatchNext.setOnClickListener {
+            scheduleAutoHideControls()
+            val c = mediaController ?: return@setOnClickListener
+            if (c.hasNextMediaItem()) {
+                c.seekToNextMediaItem()
+            } else {
+                playNextRelatedOnline()
+            }
+        }
+
+        watchSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val dur = mediaController?.duration ?: 0L
+                    tvTimeIndicator.text =
+                        "${OnlineApiClient.formatSeconds(progress / 1000L)} /${OnlineApiClient.formatSeconds(dur / 1000L)}"
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                isSeeking = true
+                uiHandler.removeCallbacks(autoHideRunnable)
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                isSeeking = false
+                mediaController?.seekTo((seekBar?.progress ?: 0).toLong())
+                scheduleAutoHideControls()
+            }
+        })
+
+        btnFullscreen.setOnClickListener {
+            toggleFullscreen(!isFullscreen)
+            scheduleAutoHideControls()
+        }
+
+        btnSubscribe.setOnClickListener {
+            isSubscribed = !isSubscribed
+            btnSubscribe.text = if (isSubscribed) "Subscribed" else "Subscribe"
+            btnSubscribe.alpha = if (isSubscribed) 0.75f else 1.0f
+        }
+
+        btnLikePill.setOnClickListener {
+            isLiked = !isLiked
+            tvLikeText.text = if (isLiked) "Liked" else "Like"
+        }
+
+        btnDislikePill.setOnClickListener {
+            isLiked = false
+            tvLikeText.text = "Like"
+        }
+
+        btnSharePill.setOnClickListener {
+            val item = currentPlayingItem ?: return@setOnClickListener
+            val shareText = if (item.isOnline) {
+                "${item.title}\nhttps://youtu.be/${item.id}"
+            } else {
+                item.title
+            }
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, shareText)
+            }
+            startActivity(Intent.createChooser(sendIntent, "Share"))
+        }
+
+        commentCard.setOnClickListener {
+            val input = EditText(this).apply { hint = "Comment lakho..." }
+            AlertDialog.Builder(this)
+                .setTitle("Comments")
+                .setView(input)
+                .setPositiveButton("Post") { _, _ ->
+                    if (input.text.isNotBlank()) {
+                        Toast.makeText(this, "Comment add thai gayi", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        btnPipPlayPause.setOnClickListener {
+            val c = mediaController ?: return@setOnClickListener
+            if (c.isPlaying) c.pause() else c.play()
+        }
+
+        btnPipClose.setOnClickListener {
+            closeFloatingPip()
+        }
+    }
+    private fun showVideoControls(autoHide: Boolean) {
+        uiHandler.removeCallbacks(autoHideRunnable)
+        videoControlsOverlay.animate().cancel()
+        videoControlsOverlay.alpha = 1f
+        videoControlsOverlay.visibility = View.VISIBLE
+        if (autoHide && mediaController?.isPlaying == true) {
+            scheduleAutoHideControls()
+        }
+    }
+
+    private fun hideVideoControls() {
+        uiHandler.removeCallbacks(autoHideRunnable)
+        videoControlsOverlay.animate()
+            .alpha(0f)
+            .setDuration(220L)
+            .withEndAction {
+                videoControlsOverlay.visibility = View.GONE
+                videoControlsOverlay.alpha = 1f
+            }
+            .start()
+    }
+
+    private fun scheduleAutoHideControls() {
+        uiHandler.removeCallbacks(autoHideRunnable)
+        uiHandler.postDelayed(autoHideRunnable, 3000L)
+    }
+
+    private fun openFullWatchScreen() {
+        isWatchExpanded = true
+        isFloatingPipVisible = false
+        floatingPipCard.visibility = View.GONE
+        watchSheet.visibility = View.VISIBLE
+        attachActivePlayerSurface()
+        applyAudioModeUi()
+        setDarkStatusBar(true)
+        showVideoControls(autoHide = true)
+    }
+
+    private fun minimizeToFloatingPip() {
+        if (isFullscreen) toggleFullscreen(false)
+        isWatchExpanded = false
+        isFloatingPipVisible = true
+        uiHandler.removeCallbacks(autoHideRunnable)
+
+        watchSheet.visibility = View.GONE
+        floatingPipCard.visibility = View.VISIBLE
+        attachActivePlayerSurface()
+        applyAudioModeUi()
+        setDarkStatusBar(false)
+
+        if (!pipInitializedPosition) {
+            floatingPipCard.post {
+                val margin = (14 * resources.displayMetrics.density)
+                val bottomOffset = bottomNav.height.takeIf { it > 0 } ?: (64 * resources.displayMetrics.density).toInt()
+                floatingPipCard.x = (rootContainer.width - floatingPipCard.width - margin).coerceAtLeast(0f)
+                floatingPipCard.y = (rootContainer.height - floatingPipCard.height - bottomOffset - margin).coerceAtLeast(0f)
+                pipInitializedPosition = true
+            }
+        }
+    }
+
+    private fun expandFromFloatingPip() {
+        openFullWatchScreen()
+    }
+
+    private fun closeFloatingPip() {
+        isFloatingPipVisible = false
+        isWatchExpanded = false
+        floatingPipCard.visibility = View.GONE
+        watchSheet.visibility = View.GONE
+        pipPlayerView.player = null
+        watchPlayerView.player = null
+        mediaController?.stop()
+        mediaController?.clearMediaItems()
+        setDarkStatusBar(false)
+    }
+
+    private fun attachActivePlayerSurface() {
+        val c = mediaController ?: return
+        if (isWatchExpanded) {
+            pipPlayerView.player = null
+            watchPlayerView.player = c
+        } else if (isFloatingPipVisible) {
+            watchPlayerView.player = null
+            pipPlayerView.player = c
+        }
+    }
+
+    private fun toggleFullscreen(enable: Boolean) {
+        isFullscreen = enable
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val params = watchVideoBox.layoutParams
+        if (enable) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            watchDetailsScroll.visibility = View.GONE
+            params.height = ViewGroup.LayoutParams.MATCH_PARENT
+            btnFullscreen.setImageResource(R.drawable.ic_fullscreen_exit)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            watchDetailsScroll.visibility = View.VISIBLE
+            params.height = (225 * resources.displayMetrics.density).toInt()
+            btnFullscreen.setImageResource(R.drawable.ic_fullscreen)
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+        watchVideoBox.layoutParams = params
+    }
+
+    private fun setDarkStatusBar(dark: Boolean) {
+        window.statusBarColor = if (dark) Color.parseColor("#0F0F0F") else Color.WHITE
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !dark
+    }
+
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    isFullscreen -> toggleFullscreen(false)
+                    isWatchExpanded -> minimizeToFloatingPip()
+                    etSearch.text.isNotEmpty() -> {
+                        etSearch.setText("")
+                        loadCurrentTab()
+                    }
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        })
+    }
+
+    private fun setupFeedListeners() {
         btnBack.setOnClickListener {
             if (etSearch.text.isNotEmpty()) {
                 etSearch.setText("")
                 hideKeyboard()
                 loadCurrentTab()
-            } else if (playerContainer.visibility == View.VISIBLE) {
-                isMinimized = true
-                playerContainer.visibility = View.GONE
-                miniPlayer.visibility = View.VISIBLE
             }
         }
 
@@ -275,33 +687,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         for (chip in chipViews) {
-            chip.setOnClickListener {
-                selectFilterChip(chip.text.toString())
-            }
-        }
-
-        btnModeToggle.setOnClickListener { toggleAudioVideoMode() }
-
-        btnMinimize.setOnClickListener {
-            isMinimized = true
-            playerContainer.visibility = View.GONE
-            miniPlayer.visibility = View.VISIBLE
-        }
-
-        miniTextArea.setOnClickListener {
-            isMinimized = false
-            miniPlayer.visibility = View.GONE
-            playerContainer.visibility = View.VISIBLE
-        }
-
-        btnMiniPlayPause.setOnClickListener {
-            val c = mediaController ?: return@setOnClickListener
-            if (c.isPlaying) c.pause() else c.play()
-        }
-
-        btnMiniNext.setOnClickListener {
-            val c = mediaController ?: return@setOnClickListener
-            if (c.hasNextMediaItem()) c.seekToNextMediaItem()
+            chip.setOnClickListener { selectFilterChip(chip.text.toString()) }
         }
 
         bottomNav.setOnItemSelectedListener { item ->
@@ -440,21 +826,41 @@ class MainActivity : AppCompatActivity() {
                     return@runOnUiThread
                 }
                 currentOnlineStream = stream
+                val resolvedItem = item.copy(
+                    title = stream.title.ifBlank { item.title },
+                    subtitle = stream.author.ifBlank { item.subtitle }
+                )
+                currentPlayingItem = resolvedItem
                 isAudioMode = audioOnly
                 val playUrl = if (audioOnly) (stream.audioUrl ?: stream.videoUrl) else (stream.videoUrl ?: stream.audioUrl)
                 if (playUrl == null) return@runOnUiThread
 
-                val mediaItem = buildMediaItem(playUrl, stream.title, stream.author, stream.thumbnailUrl)
-                startPlayback(listOf(mediaItem), 0, stream.title, stream.author, audioOnly)
+                val mediaItem = buildMediaItem(playUrl, resolvedItem.title, resolvedItem.subtitle, stream.thumbnailUrl)
+                startPlayback(listOf(mediaItem), 0, resolvedItem, audioOnly)
             }
+        }
+    }
+
+    private fun playNextRelatedOnline() {
+        val currentId = currentPlayingItem?.id ?: return
+        val idx = currentList.indexOfFirst { it.id == currentId }
+        val nextItem = when {
+            idx >= 0 && idx + 1 < currentList.size -> currentList[idx + 1]
+            currentList.isNotEmpty() -> currentList[0]
+            else -> null
+        } ?: return
+        if (nextItem.isOnline) {
+            playOnlineItem(nextItem, isAudioMode)
         }
     }
 
     private fun playDirectUrl(url: String) {
         currentOnlineStream = null
         val isAudio = url.endsWith(".mp3", true) || url.endsWith(".m4a", true)
+        val item = PlayItem("direct", "Direct Stream", url, "", 0L, "", "", null, url, true, isAudio)
+        currentPlayingItem = item
         val mediaItem = buildMediaItem(url, "Direct Stream", url, null)
-        startPlayback(listOf(mediaItem), 0, "Direct Stream", url, isAudio)
+        startPlayback(listOf(mediaItem), 0, item, isAudio)
     }
 
     private fun playOfflineQueue(items: List<PlayItem>, startIndex: Int, audioOnly: Boolean) {
@@ -463,14 +869,14 @@ class MainActivity : AppCompatActivity() {
         val mediaItems = items.mapNotNull { it.localUri?.let { uri -> buildMediaItem(uri, it.title, it.subtitle, null) } }
         if (mediaItems.isEmpty()) return
         val selected = items[startIndex]
-        startPlayback(mediaItems, startIndex, selected.title, selected.subtitle, audioOnly)
+        currentPlayingItem = selected
+        startPlayback(mediaItems, startIndex, selected, audioOnly)
     }
 
     private fun startPlayback(
         mediaItems: List<MediaItem>,
         startIndex: Int,
-        title: String,
-        subtitle: String,
+        item: PlayItem,
         audioOnly: Boolean
     ) {
         val controller = mediaController
@@ -482,18 +888,22 @@ class MainActivity : AppCompatActivity() {
         controller.prepare()
         controller.play()
 
-        tvNowTitle.text = title
-        tvNowSub.text = subtitle
-        tvMiniTitle.text = title
-        tvMiniSub.text = subtitle
-        btnMiniPlayPause.setImageResource(R.drawable.ic_pause)
+        tvWatchTitle.text = item.title
+        tvWatchChannel.text = item.subtitle
+        tvWatchAvatar.text = item.subtitle.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "P"
+        val meta = listOf(item.viewsText, item.uploadedText).filter { it.isNotBlank() }.joinToString("  •  ")
+        tvWatchMeta.text = if (meta.isNotEmpty()) "$meta  •  ...more" else "Ad-Free PlayTube  •  ...more"
+
+        isSubscribed = false
+        isLiked = false
+        btnSubscribe.text = "Subscribe"
+        btnSubscribe.alpha = 1.0f
+        tvLikeText.text = "Like"
+
+        relatedAdapter.submitList(currentList.filter { it.id != item.id })
 
         isAudioMode = audioOnly
-        applyAudioModeUi()
-
-        isMinimized = false
-        miniPlayer.visibility = View.GONE
-        playerContainer.visibility = View.VISIBLE
+        openFullWatchScreen()
     }
 
     private fun toggleAudioVideoMode() {
@@ -517,25 +927,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyAudioModeUi() {
         audioCoverOverlay.visibility = if (isAudioMode) View.VISIBLE else View.GONE
-        btnModeToggle.text = if (isAudioMode) "Video Mode" else "Audio Mode"
-    }
-
-    private fun syncPlayerBarState(controller: MediaController) {
-        if (controller.mediaItemCount > 0) {
-            val meta = controller.currentMediaItem?.mediaMetadata
-            tvNowTitle.text = meta?.title?.toString() ?: "Playing"
-            tvNowSub.text = meta?.artist?.toString() ?: ""
-            tvMiniTitle.text = tvNowTitle.text
-            tvMiniSub.text = tvNowSub.text
-            btnMiniPlayPause.setImageResource(if (controller.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-            if (isMinimized) {
-                playerContainer.visibility = View.GONE
-                miniPlayer.visibility = View.VISIBLE
-            } else {
-                miniPlayer.visibility = View.GONE
-                playerContainer.visibility = View.VISIBLE
-            }
-        }
+        ivPipAudioBg.visibility = if (isAudioMode) View.VISIBLE else View.GONE
+        btnTopAudioSwitch.text = if (isAudioMode) "Video" else "Audio"
+        tvAudioModePillText.text = if (isAudioMode) "Video Mode" else "Audio Mode"
     }
 
     private fun buildMediaItem(uri: String, title: String, artist: String, artworkUrl: String?): MediaItem {

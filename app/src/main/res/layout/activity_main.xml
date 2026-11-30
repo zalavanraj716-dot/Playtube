@@ -1,372 +1,687 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="#FFFFFF">
 
-    <!-- YouTube Style Top Search Bar -->
+    <!-- LAYER 1: Main Search / Home / Videos / Songs Feed -->
     <LinearLayout
+        android:id="@+id/mainFeedContainer"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="8dp"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
         android:background="#FFFFFF">
 
-        <ImageButton
-            android:id="@+id/btnBack"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_back"
-            android:contentDescription="Back" />
-
+        <!-- Top Search Bar -->
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:layout_marginHorizontal="6dp"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:background="@drawable/bg_search_pill"
-            android:paddingStart="14dp"
-            android:paddingEnd="6dp">
-
-            <EditText
-                android:id="@+id/etSearch"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="@null"
-                android:hint="Search YouTube video, song..."
-                android:textColor="#0F0F0F"
-                android:textColorHint="#606060"
-                android:textSize="15sp"
-                android:singleLine="true"
-                android:imeOptions="actionSearch" />
+            android:paddingHorizontal="8dp"
+            android:background="#FFFFFF">
 
             <ImageButton
-                android:id="@+id/btnClear"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:id="@+id/btnBack"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_clear"
-                android:visibility="gone"
-                android:contentDescription="Clear" />
+                android:src="@drawable/ic_back"
+                android:contentDescription="Back" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:layout_marginHorizontal="6dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:background="@drawable/bg_search_pill"
+                android:paddingStart="14dp"
+                android:paddingEnd="6dp">
+
+                <EditText
+                    android:id="@+id/etSearch"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:hint="Search YouTube video, song..."
+                    android:textColor="#0F0F0F"
+                    android:textColorHint="#606060"
+                    android:textSize="15sp"
+                    android:singleLine="true"
+                    android:imeOptions="actionSearch" />
+
+                <ImageButton
+                    android:id="@+id/btnClear"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:src="@drawable/ic_clear"
+                    android:visibility="gone"
+                    android:contentDescription="Clear" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnMic"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/bg_mic_circle"
+                android:src="@drawable/ic_mic"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                android:contentDescription="Voice Search" />
+
+            <ImageButton
+                android:id="@+id/btnMenu"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="2dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_more_vert"
+                android:contentDescription="Menu" />
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/btnMic"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:background="@drawable/bg_mic_circle"
-            android:src="@drawable/ic_mic"
-            android:padding="8dp"
-            android:scaleType="centerInside"
-            android:contentDescription="Voice Search" />
+        <!-- Filter Chips -->
+        <HorizontalScrollView
+            android:id="@+id/chipBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none"
+            android:paddingHorizontal="12dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="10dp"
+            android:background="#FFFFFF">
 
-        <ImageButton
-            android:id="@+id/btnMenu"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="2dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_more_vert"
-            android:contentDescription="Menu" />
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/chipAll"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip_selected"
+                    android:text="All"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/chipShorts"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip_unselected"
+                    android:text="Shorts"
+                    android:textColor="#0F0F0F"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/chipMusic"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip_unselected"
+                    android:text="Music"
+                    android:textColor="#0F0F0F"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/chipVideos"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip_unselected"
+                    android:text="Videos"
+                    android:textColor="#0F0F0F"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/chipLong"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:background="@drawable/bg_chip_unselected"
+                    android:text="Long"
+                    android:textColor="#0F0F0F"
+                    android:textSize="14sp" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <ProgressBar
+            android:id="@+id/progressBar"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:indeterminate="true"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="24dp"
+            android:gravity="center"
+            android:textColor="#606060"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recyclerView"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="#FFFFFF" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#EAEAEA" />
+
+        <com.google.android.material.bottomnavigation.BottomNavigationView
+            android:id="@+id/bottomNav"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#FFFFFF"
+            app:itemIconTint="#0F0F0F"
+            app:itemTextColor="#0F0F0F"
+            app:itemActiveIndicatorStyle="@null"
+            app:menu="@menu/bottom_nav_menu" />
     </LinearLayout>
 
-    <!-- Filter Chips Bar -->
-    <HorizontalScrollView
-        android:id="@+id/chipBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:scrollbars="none"
-        android:paddingHorizontal="12dp"
-        android:paddingTop="2dp"
-        android:paddingBottom="10dp"
-        android:background="#FFFFFF">
-
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/chipAll"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_chip_selected"
-                android:text="All"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/chipShorts"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_chip_unselected"
-                android:text="Shorts"
-                android:textColor="#0F0F0F"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/chipMusic"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_chip_unselected"
-                android:text="Music"
-                android:textColor="#0F0F0F"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/chipVideos"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_chip_unselected"
-                android:text="Videos"
-                android:textColor="#0F0F0F"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/chipLong"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:background="@drawable/bg_chip_unselected"
-                android:text="Long"
-                android:textColor="#0F0F0F"
-                android:textSize="14sp" />
-        </LinearLayout>
-    </HorizontalScrollView>
-
-    <!-- Expanded Video / Audio Player -->
+    <!-- LAYER 2: Full Watch Screen (Image 1 with Controls / Image 2 Clean Auto-Hide) -->
     <LinearLayout
-        android:id="@+id/playerContainer"
+        android:id="@+id/watchSheet"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:orientation="vertical"
-        android:background="#000000"
+        android:background="#0F0F0F"
+        android:clickable="true"
+        android:focusable="true"
         android:visibility="gone">
 
+        <!-- Video Box (Swipe down to minimize into Floating PiP) -->
         <FrameLayout
+            android:id="@+id/watchVideoBox"
             android:layout_width="match_parent"
-            android:layout_height="220dp">
+            android:layout_height="225dp"
+            android:background="#000000">
 
             <androidx.media3.ui.PlayerView
-                android:id="@+id/playerView"
+                android:id="@+id/watchPlayerView"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                app:show_buffering="when_playing"
-                app:use_controller="true" />
+                app:surface_type="texture_view"
+                app:use_controller="false"
+                app:resize_mode="fit" />
 
+            <!-- Audio Mode Cover -->
             <LinearLayout
                 android:id="@+id/audioCoverOverlay"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:orientation="vertical"
                 android:gravity="center"
-                android:background="#181828"
+                android:background="#161626"
                 android:padding="16dp"
                 android:visibility="gone">
 
                 <ImageView
-                    android:layout_width="96dp"
-                    android:layout_height="96dp"
+                    android:layout_width="76dp"
+                    android:layout_height="76dp"
                     android:src="@drawable/ic_music"
-                    android:background="#2A2A48"
-                    android:padding="20dp" />
+                    android:background="@drawable/bg_circle_scrim"
+                    android:padding="18dp" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
                     android:text="Background Audio Mode Chalu Che"
-                    android:textColor="#DDDDEE"
+                    android:textColor="#E0E0F0"
                     android:textSize="13sp" />
             </LinearLayout>
+
+            <!-- YouTube-Style Touch Controls Overlay (Auto-hides after 3s -> Image 2) -->
+            <RelativeLayout
+                android:id="@+id/videoControlsOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#55000000">
+
+                <!-- Top Left: Down Arrow to Floating Mini Player -->
+                <ImageButton
+                    android:id="@+id/btnCollapseWatch"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_alignParentStart="true"
+                    android:layout_alignParentTop="true"
+                    android:layout_margin="6dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:src="@drawable/ic_expand_more"
+                    android:contentDescription="Minimize" />
+
+                <!-- Top Right: Audio Switch + Settings -->
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentEnd="true"
+                    android:layout_alignParentTop="true"
+                    android:layout_margin="8dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:id="@+id/btnTopAudioSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:background="@drawable/bg_watch_pill"
+                        android:text="Audio"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <ImageButton
+                        android:id="@+id/btnWatchSettings"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_settings"
+                        android:contentDescription="Settings" />
+                </LinearLayout>
+
+                <!-- Center: Previous, Play/Pause, Next -->
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_centerInParent="true"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <ImageButton
+                        android:id="@+id/btnWatchPrev"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="@drawable/bg_circle_scrim"
+                        android:src="@drawable/ic_prev"
+                        android:contentDescription="Previous" />
+
+                    <ImageButton
+                        android:id="@+id/btnWatchPlayPause"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_marginHorizontal="28dp"
+                        android:background="@drawable/bg_circle_scrim"
+                        android:src="@drawable/ic_pause"
+                        android:contentDescription="Play or Pause" />
+
+                    <ImageButton
+                        android:id="@+id/btnWatchNext"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="@drawable/bg_circle_scrim"
+                        android:src="@drawable/ic_next"
+                        android:contentDescription="Next" />
+                </LinearLayout>
+
+                <!-- Bottom Edge: Red YouTube SeekBar -->
+                <SeekBar
+                    android:id="@+id/watchSeekBar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentBottom="true"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:maxHeight="3dp"
+                    android:minHeight="3dp"
+                    android:progressDrawable="@drawable/seekbar_youtube"
+                    android:thumbTint="#FF0000" />
+
+                <!-- Above SeekBar: Time Indicator (Left) + Fullscreen (Right) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_above="@id/watchSeekBar"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="12dp"
+                    android:paddingBottom="2dp">
+
+                    <TextView
+                        android:id="@+id/tvTimeIndicator"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="0:00 / 0:00"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <ImageButton
+                        android:id="@+id/btnFullscreen"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_fullscreen"
+                        android:contentDescription="Fullscreen" />
+                </LinearLayout>
+            </RelativeLayout>
         </FrameLayout>
 
-        <LinearLayout
+        <!-- Watch Details + Comments + Related Videos (Dark YouTube Style) -->
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/watchDetailsScroll"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="8dp"
-            android:background="#F8F8F8">
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="#0F0F0F">
 
             <LinearLayout
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tvNowTitle"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#0F0F0F"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
+                    android:orientation="vertical"
+                    android:padding="12dp">
 
-                <TextView
-                    android:id="@+id/tvNowSub"
+                    <TextView
+                        android:id="@+id/tvWatchTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="#FFFFFF"
+                        android:textSize="17sp"
+                        android:textStyle="bold"
+                        android:lineSpacingExtra="2dp"
+                        android:maxLines="2"
+                        android:ellipsize="end" />
+
+                    <TextView
+                        android:id="@+id/tvWatchMeta"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="#AAAAAA"
+                        android:textSize="12sp" />
+
+                    <!-- Channel Row -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            android:id="@+id/tvWatchAvatar"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:gravity="center"
+                            android:background="@drawable/bg_avatar_circle"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvWatchChannel"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginHorizontal="10dp"
+                            android:textColor="#FFFFFF"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+
+                        <TextView
+                            android:id="@+id/btnSubscribe"
+                            android:layout_width="wrap_content"
+                            android:layout_height="34dp"
+                            android:gravity="center"
+                            android:paddingHorizontal="16dp"
+                            android:background="@drawable/bg_subscribe_pill"
+                            android:text="Subscribe"
+                            android:textColor="#0F0F0F"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Action Pills Row -->
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:id="@+id/btnLikePill"
+                                android:layout_width="wrap_content"
+                                android:layout_height="34dp"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical"
+                                android:paddingHorizontal="14dp"
+                                android:layout_marginEnd="8dp"
+                                android:background="@drawable/bg_watch_pill">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:src="@drawable/ic_thumb_up" />
+
+                                <TextView
+                                    android:id="@+id/tvLikeText"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:text="Like"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="13sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:id="@+id/btnDislikePill"
+                                android:layout_width="wrap_content"
+                                android:layout_height="34dp"
+                                android:orientation="horizontal"
+                                android:gravity="center"
+                                android:paddingHorizontal="14dp"
+                                android:layout_marginEnd="8dp"
+                                android:background="@drawable/bg_watch_pill">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:src="@drawable/ic_thumb_down" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:id="@+id/btnSharePill"
+                                android:layout_width="wrap_content"
+                                android:layout_height="34dp"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical"
+                                android:paddingHorizontal="14dp"
+                                android:layout_marginEnd="8dp"
+                                android:background="@drawable/bg_watch_pill">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:src="@drawable/ic_share" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:text="Share"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="13sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:id="@+id/btnAudioModePill"
+                                android:layout_width="wrap_content"
+                                android:layout_height="34dp"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical"
+                                android:paddingHorizontal="14dp"
+                                android:background="@drawable/bg_watch_pill">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:src="@drawable/ic_music" />
+
+                                <TextView
+                                    android:id="@+id/tvAudioModePillText"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:text="Audio Mode"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="13sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </HorizontalScrollView>
+
+                    <!-- Comments Card -->
+                    <LinearLayout
+                        android:id="@+id/commentCard"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="vertical"
+                        android:padding="12dp"
+                        android:background="@drawable/bg_comment_card">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Comments"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical">
+
+                            <TextView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:gravity="center"
+                                android:background="@drawable/bg_avatar_circle"
+                                android:text="P"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:layout_marginStart="8dp"
+                                android:text="Tamara vicharo share karo..."
+                                android:textColor="#AAAAAA"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Related Videos Feed -->
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/relatedRecyclerView"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#606060"
-                    android:textSize="12sp"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
+                    android:nestedScrollingEnabled="false" />
             </LinearLayout>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnModeToggle"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:minWidth="0dp"
-                android:paddingHorizontal="10dp"
-                android:text="Audio Mode"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                app:backgroundTint="#0F0F0F" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnMinimize"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginStart="6dp"
-                android:minWidth="0dp"
-                android:paddingHorizontal="10dp"
-                android:text="Mini"
-                android:textColor="#0F0F0F"
-                android:textSize="12sp"
-                app:backgroundTint="#E5E5E5" />
-        </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
     </LinearLayout>
 
-    <ProgressBar
-        android:id="@+id/progressBar"
-        android:layout_width="match_parent"
-        android:layout_height="3dp"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:indeterminate="true"
-        android:visibility="gone" />
+    <!-- LAYER 3: Floating Draggable Popup Mini Video (Image 3 - Drag Anywhere!) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/floatingPipCard"
+        android:layout_width="192dp"
+        android:layout_height="110dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="#000000"
+        app:cardCornerRadius="14dp"
+        app:cardElevation="14dp"
+        app:strokeColor="#33FFFFFF"
+        app:strokeWidth="1dp">
 
-    <TextView
-        android:id="@+id/tvEmpty"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:padding="24dp"
-        android:gravity="center"
-        android:textColor="#606060"
-        android:textSize="14sp"
-        android:visibility="gone" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
 
-    <!-- Full-Width YouTube Video Feed -->
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/recyclerView"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="#FFFFFF" />
-
-    <!-- Mini Player Bar -->
-    <LinearLayout
-        android:id="@+id/miniPlayer"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="12dp"
-        android:background="#F5F5F5"
-        android:visibility="gone">
-
-        <ImageView
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:src="@drawable/ic_music"
-            android:tint="#E50914"
-            android:padding="4dp" />
-
-        <LinearLayout
-            android:id="@+id/miniTextArea"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="10dp"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/tvMiniTitle"
+            <androidx.media3.ui.PlayerView
+                android:id="@+id/pipPlayerView"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="#0F0F0F"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                android:maxLines="1"
-                android:ellipsize="end" />
+                android:layout_height="match_parent"
+                app:surface_type="texture_view"
+                app:use_controller="false"
+                app:resize_mode="zoom" />
 
-            <TextView
-                android:id="@+id/tvMiniSub"
+            <ImageView
+                android:id="@+id/ivPipAudioBg"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="#606060"
-                android:textSize="12sp"
-                android:maxLines="1"
-                android:ellipsize="end" />
-        </LinearLayout>
+                android:layout_height="match_parent"
+                android:background="#1A1A2E"
+                android:padding="32dp"
+                android:src="@drawable/ic_music"
+                android:visibility="gone" />
 
-        <ImageButton
-            android:id="@+id/btnMiniPlayPause"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_pause"
-            android:tint="#0F0F0F"
-            android:contentDescription="Play or Pause" />
+            <!-- Top-Left Circular Pause/Play Button (Image 3) -->
+            <ImageButton
+                android:id="@+id/btnPipPlayPause"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_gravity="top|start"
+                android:layout_margin="8dp"
+                android:background="@drawable/bg_circle_scrim"
+                android:src="@drawable/ic_pause"
+                android:contentDescription="Pause or Play" />
 
-        <ImageButton
-            android:id="@+id/btnMiniNext"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_next"
-            android:tint="#0F0F0F"
-            android:contentDescription="Next" />
-    </LinearLayout>
+            <!-- Top-Right Close Button (Image 3) -->
+            <ImageButton
+                android:id="@+id/btnPipClose"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="6dp"
+                android:background="@drawable/bg_circle_scrim"
+                android:src="@drawable/ic_clear_white"
+                android:contentDescription="Close Popup Video" />
+        </FrameLayout>
+    </com.google.android.material.card.MaterialCardView>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="#EAEAEA" />
-
-    <!-- Clean White Bottom Navigation -->
-    <com.google.android.material.bottomnavigation.BottomNavigationView
-        android:id="@+id/bottomNav"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#FFFFFF"
-        app:itemIconTint="#0F0F0F"
-        app:itemTextColor="#0F0F0F"
-        app:itemActiveIndicatorStyle="@null"
-        app:menu="@menu/bottom_nav_menu" />
-
-</LinearLayout>
+</FrameLayout>
