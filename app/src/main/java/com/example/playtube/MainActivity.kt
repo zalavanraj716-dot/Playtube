@@ -223,14 +223,49 @@ class MainActivity : AppCompatActivity() {
         override fun onPlayerError(error: PlaybackException) {
             videoBufferingSpinner.visibility = View.GONE
             if (isPlayingOnline) {
-                val prog = currentResolvedStreams?.progressiveUrl
+                val streams = currentResolvedStreams
                 val c = mediaController
                 val item = currentPlayingItem
-                if (!prog.isNullOrBlank() && c != null && item != null) {
-                    val pos = c.currentPosition.coerceAtLeast(0L)
-                    c.setMediaItem(buildMediaItem(prog, item.title, item.subtitle, item.thumbnailUrl), pos)
-                    c.prepare()
-                    c.play()
+                val curUri = c?.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                val pos = c?.currentPosition?.coerceAtLeast(0L) ?: 0L
+
+                if (c != null && item != null && streams != null) {
+                    val prog = streams.progressiveUrl
+                    val aud = streams.audioUrl
+                    if (!prog.isNullOrBlank() && curUri != prog) {
+                        c.setMediaItem(buildMediaItem(prog, item.title, item.subtitle, item.thumbnailUrl), pos)
+                        c.prepare()
+                        c.play()
+                        return
+                    }
+                    if (!aud.isNullOrBlank() && curUri != aud) {
+                        c.setMediaItem(buildMediaItem(aud, item.title, item.subtitle, item.thumbnailUrl), pos)
+                        c.prepare()
+                        c.play()
+                        return
+                    }
+                }
+
+                if (item != null && !item.id.isBlank()) {
+                    val retryReqId = ++resolveRequestId
+                    videoBufferingSpinner.visibility = View.VISIBLE
+                    ioExecutor.execute {
+                        val fresh = YouTubeStreamResolver.resolve(item.id)
+                        runOnUiThread {
+                            if (retryReqId != resolveRequestId) return@runOnUiThread
+                            videoBufferingSpinner.visibility = View.GONE
+                            if (fresh != null && fresh.hasPlayableStream) {
+                                currentResolvedStreams = fresh
+                                startExoPlaybackForResolvedStreams(fresh, item, pos)
+                            } else {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Playback error: ${error.errorCodeName}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
                     return
                 }
             }
@@ -884,6 +919,9 @@ class MainActivity : AppCompatActivity() {
         } else if (isFloatingPipVisible) {
             watchPlayerView.player = null
             pipPlayerView.player = c
+        } else {
+            pipPlayerView.player = null
+            watchPlayerView.player = c
         }
     }
 

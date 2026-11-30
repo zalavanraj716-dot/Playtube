@@ -26,6 +26,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -33,8 +34,14 @@ class PlaybackService : MediaSessionService() {
 
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(YouTubeStreamResolver.VR_USER_AGENT)
-            .setConnectTimeoutMs(12000)
-            .setReadTimeoutMs(15000)
+            .setDefaultRequestProperties(
+                mapOf(
+                    "Referer" to "https://www.youtube.com/",
+                    "Origin" to "https://www.youtube.com"
+                )
+            )
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
             .setAllowCrossProtocolRedirects(true)
 
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
@@ -56,8 +63,8 @@ class PlaybackService : MediaSessionService() {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                15_000,
-                50_000,
+                20_000,
+                60_000,
                 1_500,
                 3_000
             )
@@ -72,8 +79,11 @@ class PlaybackService : MediaSessionService() {
             .setMediaSourceFactory(mergingFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setHandleAudioBecomingNoisy(true)
             .build()
+
+        exoPlayer = player
 
         mediaSession = MediaSession.Builder(this, player)
             .setCallback(object : MediaSession.Callback {
@@ -99,6 +109,18 @@ class PlaybackService : MediaSessionService() {
                     }
                     return Futures.immediateFuture(updated)
                 }
+
+                override fun onPlaybackResumption(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo
+                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    val currentItem = player.currentMediaItem
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    val items = if (currentItem != null) listOf(currentItem) else emptyList()
+                    return Futures.immediateFuture(
+                        MediaSession.MediaItemsWithStartPosition(items, 0, pos)
+                    )
+                }
             })
             .build()
     }
@@ -107,11 +129,19 @@ class PlaybackService : MediaSessionService() {
         return mediaSession
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = exoPlayer
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            stopSelf()
+        }
+    }
+
     override fun onDestroy() {
         mediaSession?.run {
             player.release()
             release()
         }
+        exoPlayer = null
         mediaSession = null
         super.onDestroy()
     }
