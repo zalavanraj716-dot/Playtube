@@ -14,7 +14,6 @@
         android:orientation="vertical"
         android:background="#FFFFFF">
 
-        <!-- Top Search Bar -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="56dp"
@@ -85,7 +84,6 @@
                 android:contentDescription="Menu" />
         </LinearLayout>
 
-        <!-- Filter Chips -->
         <HorizontalScrollView
             android:id="@+id/chipBar"
             android:layout_width="match_parent"
@@ -204,7 +202,7 @@
             app:menu="@menu/bottom_nav_menu" />
     </LinearLayout>
 
-    <!-- LAYER 2: Full Watch Screen (Image 1 with Controls / Image 2 Clean Auto-Hide) -->
+    <!-- LAYER 2: Full Watch Screen -->
     <LinearLayout
         android:id="@+id/watchSheet"
         android:layout_width="match_parent"
@@ -215,13 +213,13 @@
         android:focusable="true"
         android:visibility="gone">
 
-        <!-- Video Box (Swipe down to minimize into Floating PiP) -->
         <FrameLayout
             android:id="@+id/watchVideoBox"
             android:layout_width="match_parent"
             android:layout_height="225dp"
             android:background="#000000">
 
+            <!-- Offline PlayerView -->
             <androidx.media3.ui.PlayerView
                 android:id="@+id/watchPlayerView"
                 android:layout_width="match_parent"
@@ -229,6 +227,14 @@
                 app:surface_type="texture_view"
                 app:use_controller="false"
                 app:resize_mode="fit" />
+
+            <!-- Online Ad-Free YouTube Video Container -->
+            <FrameLayout
+                android:id="@+id/youtubeWebContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#000000"
+                android:visibility="gone" />
 
             <!-- Audio Mode Cover -->
             <LinearLayout
@@ -257,14 +263,13 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- YouTube-Style Touch Controls Overlay (Auto-hides after 3s -> Image 2) -->
+            <!-- YouTube-Style Touch Controls (Auto-Hides after 3s) -->
             <RelativeLayout
                 android:id="@+id/videoControlsOverlay"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:background="#55000000">
 
-                <!-- Top Left: Down Arrow to Floating Mini Player -->
                 <ImageButton
                     android:id="@+id/btnCollapseWatch"
                     android:layout_width="42dp"
@@ -276,7 +281,6 @@
                     android:src="@drawable/ic_expand_more"
                     android:contentDescription="Minimize" />
 
-                <!-- Top Right: Audio Switch + Settings -->
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -308,7 +312,6 @@
                         android:contentDescription="Settings" />
                 </LinearLayout>
 
-                <!-- Center: Previous, Play/Pause, Next -->
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -342,7 +345,6 @@
                         android:contentDescription="Next" />
                 </LinearLayout>
 
-                <!-- Bottom Edge: Red YouTube SeekBar -->
                 <SeekBar
                     android:id="@+id/watchSeekBar"
                     android:layout_width="match_parent"
@@ -355,7 +357,6 @@
                     android:progressDrawable="@drawable/seekbar_youtube"
                     android:thumbTint="#FF0000" />
 
-                <!-- Above SeekBar: Time Indicator (Left) + Fullscreen (Right) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -386,7 +387,6 @@
             </RelativeLayout>
         </FrameLayout>
 
-        <!-- Watch Details + Comments + Related Videos (Dark YouTube Style) -->
         <androidx.core.widget.NestedScrollView
             android:id="@+id/watchDetailsScroll"
             android:layout_width="match_parent"
@@ -424,7 +424,6 @@
                         android:textColor="#AAAAAA"
                         android:textSize="12sp" />
 
-                    <!-- Channel Row -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -467,7 +466,6 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <!-- Action Pills Row -->
                     <HorizontalScrollView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -570,7 +568,6 @@
                         </LinearLayout>
                     </HorizontalScrollView>
 
-                    <!-- Comments Card -->
                     <LinearLayout
                         android:id="@+id/commentCard"
                         android:layout_width="match_parent"
@@ -617,7 +614,6 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Related Videos Feed -->
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/relatedRecyclerView"
                     android:layout_width="match_parent"
@@ -627,7 +623,7 @@
         </androidx.core.widget.NestedScrollView>
     </LinearLayout>
 
-    <!-- LAYER 3: Floating Draggable Popup Mini Video (Image 3 - Drag Anywhere!) -->
+    <!-- LAYER 3: Floating Draggable Popup Video (Drag Anywhere!) -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/floatingPipCard"
         android:layout_width="192dp"
@@ -651,6 +647,13 @@
                 app:use_controller="false"
                 app:resize_mode="zoom" />
 
+            <FrameLayout
+                android:id="@+id/pipWebHolder"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#000000"
+                android:visibility="gone" />
+
             <ImageView
                 android:id="@+id/ivPipAudioBg"
                 android:layout_width="match_parent"
@@ -660,7 +663,6 @@
                 android:src="@drawable/ic_music"
                 android:visibility="gone" />
 
-            <!-- Top-Left Circular Pause/Play Button (Image 3) -->
             <ImageButton
                 android:id="@+id/btnPipPlayPause"
                 android:layout_width="34dp"
@@ -671,7 +673,6 @@
                 android:src="@drawable/ic_pause"
                 android:contentDescription="Pause or Play" />
 
-            <!-- Top-Right Close Button (Image 3) -->
             <ImageButton
                 android:id="@+id/btnPipClose"
                 android:layout_width="30dp"

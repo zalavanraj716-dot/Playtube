@@ -74,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var watchSheet: LinearLayout
     private lateinit var watchVideoBox: FrameLayout
     private lateinit var watchPlayerView: PlayerView
+    private lateinit var youtubeWebContainer: FrameLayout
     private lateinit var audioCoverOverlay: LinearLayout
     private lateinit var videoControlsOverlay: RelativeLayout
     private lateinit var btnCollapseWatch: ImageButton
@@ -102,12 +103,14 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var floatingPipCard: MaterialCardView
     private lateinit var pipPlayerView: PlayerView
+    private lateinit var pipWebHolder: FrameLayout
     private lateinit var ivPipAudioBg: ImageView
     private lateinit var btnPipPlayPause: ImageButton
     private lateinit var btnPipClose: ImageButton
 
     private lateinit var adapter: MediaAdapter
     private lateinit var relatedAdapter: MediaAdapter
+    private lateinit var ytPlayer: YouTubeWebPlayer
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val uiHandler = Handler(Looper.getMainLooper())
 
@@ -120,11 +123,11 @@ class MainActivity : AppCompatActivity() {
     private var currentList: List<PlayItem> = emptyList()
     private var cachedVideos: List<PlayItem> = emptyList()
     private var cachedSongs: List<PlayItem> = emptyList()
-    private var currentOnlineStream: ResolvedStream? = null
-    private var currentCandidates: List<StreamCandidate> = emptyList()
-    private var currentCandidateIndex = 0
     private var currentPlayingItem: PlayItem? = null
 
+    private var isPlayingOnlineWeb = false
+    private var isWebVideoPlaying = false
+    private var onlineDurationMs = 0L
     private var isAudioMode = false
     private var isWatchExpanded = false
     private var isFloatingPipVisible = false
@@ -135,24 +138,19 @@ class MainActivity : AppCompatActivity() {
     private var pipInitializedPosition = false
 
     private val autoHideRunnable = Runnable {
-        if (mediaController?.isPlaying == true && !isSeeking) {
+        if (isAnyVideoPlaying() && !isSeeking) {
             hideVideoControls()
         }
     }
 
-    private val progressUpdateRunnable = object : Runnable {
+    private val offlineProgressRunnable = object : Runnable {
         override fun run() {
-            val c = mediaController
-            if (c != null && !isSeeking) {
-                val dur = c.duration.coerceAtLeast(0L)
-                val pos = c.currentPosition.coerceAtLeast(0L)
-                if (dur > 0L) {
-                    watchSeekBar.max = dur.toInt()
-                    watchSeekBar.progress = pos.toInt()
-                    tvTimeIndicator.text =
-                        "${OnlineApiClient.formatSeconds(pos / 1000L)} / ${OnlineApiClient.formatSeconds(dur / 1000L)}"
-                } else {
-                    tvTimeIndicator.text = "${OnlineApiClient.formatSeconds(pos / 1000L)} / 0:00"
+            if (!isPlayingOnlineWeb && !isSeeking) {
+                val c = mediaController
+                if (c != null) {
+                    val dur = c.duration.coerceAtLeast(0L)
+                    val pos = c.currentPosition.coerceAtLeast(0L)
+                    updateSeekbarAndTime(pos, dur)
                 }
             }
             uiHandler.postDelayed(this, 500L)
@@ -180,38 +178,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val playerListener = object : Player.Listener {
+    private val exoListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            val icon = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
-            btnWatchPlayPause.setImageResource(icon)
-            btnPipPlayPause.setImageResource(icon)
-            if (isPlaying) {
-                scheduleAutoHideControls()
-            } else {
-                uiHandler.removeCallbacks(autoHideRunnable)
-                showVideoControls(autoHide = false)
+            if (!isPlayingOnlineWeb) {
+                syncPlayPauseIcons(isPlaying)
             }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            val meta = mediaItem?.mediaMetadata ?: return
-            val title = meta.title?.toString() ?: "Playing"
-            val channel = meta.artist?.toString() ?: "PlayTube"
-            tvWatchTitle.text = title
-            tvWatchChannel.text = channel
-            tvWatchAvatar.text = channel.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "P"
+            if (!isPlayingOnlineWeb) {
+                val meta = mediaItem?.mediaMetadata ?: return
+                val title = meta.title?.toString() ?: "Playing"
+                val channel = meta.artist?.toString() ?: "PlayTube"
+                tvWatchTitle.text = title
+                tvWatchChannel.text = channel
+                tvWatchAvatar.text = channel.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "P"
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            if (currentCandidates.isNotEmpty() && currentCandidateIndex + 1 < currentCandidates.size) {
-                currentCandidateIndex++
-                playCandidateAt(currentCandidateIndex)
-            } else {
-                Toast.makeText(
-                    this@MainActivity,
-                    "Stream error (${error.errorCodeName}). Bijo video try karo.",
-                    Toast.LENGTH_SHORT
-                ).show()
+            if (!isPlayingOnlineWeb) {
+                Toast.makeText(this@MainActivity, "Offline file error: ${error.errorCodeName}", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -221,6 +208,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         bindViews()
+        setupYouTubeWebPlayer()
         setupRecyclers()
         setupWatchGesturesAndControls()
         setupFeedListeners()
@@ -236,22 +224,27 @@ class MainActivity : AppCompatActivity() {
         controllerFuture?.addListener({
             val controller = controllerFuture?.get() ?: return@addListener
             mediaController = controller
-            controller.addListener(playerListener)
+            controller.addListener(exoListener)
             attachActivePlayerSurface()
-            uiHandler.post(progressUpdateRunnable)
+            uiHandler.post(offlineProgressRunnable)
         }, ContextCompat.getMainExecutor(this))
     }
 
     override fun onStop() {
         super.onStop()
         uiHandler.removeCallbacks(autoHideRunnable)
-        uiHandler.removeCallbacks(progressUpdateRunnable)
-        mediaController?.removeListener(playerListener)
+        uiHandler.removeCallbacks(offlineProgressRunnable)
+        mediaController?.removeListener(exoListener)
         watchPlayerView.player = null
         pipPlayerView.player = null
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null
+    }
+
+    override fun onDestroy() {
+        ytPlayer.destroy()
+        super.onDestroy()
     }
 
     private fun bindViews() {
@@ -277,6 +270,7 @@ class MainActivity : AppCompatActivity() {
         watchSheet = findViewById(R.id.watchSheet)
         watchVideoBox = findViewById(R.id.watchVideoBox)
         watchPlayerView = findViewById(R.id.watchPlayerView)
+        youtubeWebContainer = findViewById(R.id.youtubeWebContainer)
         audioCoverOverlay = findViewById(R.id.audioCoverOverlay)
         videoControlsOverlay = findViewById(R.id.videoControlsOverlay)
         btnCollapseWatch = findViewById(R.id.btnCollapseWatch)
@@ -305,9 +299,47 @@ class MainActivity : AppCompatActivity() {
 
         floatingPipCard = findViewById(R.id.floatingPipCard)
         pipPlayerView = findViewById(R.id.pipPlayerView)
+        pipWebHolder = findViewById(R.id.pipWebHolder)
         ivPipAudioBg = findViewById(R.id.ivPipAudioBg)
         btnPipPlayPause = findViewById(R.id.btnPipPlayPause)
         btnPipClose = findViewById(R.id.btnPipClose)
+    }
+
+    private fun setupYouTubeWebPlayer() {
+        ytPlayer = YouTubeWebPlayer(this, object : YouTubeWebPlayer.Listener {
+            override fun onPlaybackStateChanged(isPlaying: Boolean) {
+                if (isPlayingOnlineWeb) {
+                    isWebVideoPlaying = isPlaying
+                    syncPlayPauseIcons(isPlaying)
+                }
+            }
+
+            override fun onProgressUpdate(positionMs: Long, durationMs: Long) {
+                if (isPlayingOnlineWeb && !isSeeking) {
+                    onlineDurationMs = durationMs
+                    updateSeekbarAndTime(positionMs, durationMs)
+                }
+            }
+
+            override fun onVideoMetadata(title: String, channel: String) {
+                if (isPlayingOnlineWeb) {
+                    val curTitle = tvWatchTitle.text?.toString() ?: ""
+                    if (curTitle.isBlank() || curTitle == "Loading...") {
+                        tvWatchTitle.text = title
+                    }
+                    if (channel.isNotBlank() && (tvWatchChannel.text.isNullOrBlank() || tvWatchChannel.text == "YouTube Link")) {
+                        tvWatchChannel.text = channel
+                        tvWatchAvatar.text = channel.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
+                    }
+                }
+            }
+
+            override fun onVideoEnded() {
+                if (isPlayingOnlineWeb) {
+                    playNextRelatedOnline()
+                }
+            }
+        })
     }
 
     private fun setupRecyclers() {
@@ -388,42 +420,44 @@ class MainActivity : AppCompatActivity() {
                     4 -> 2.0f
                     else -> 1.0f
                 }
-                mediaController?.setPlaybackSpeed(speed)
+                if (isPlayingOnlineWeb) {
+                    ytPlayer.setPlaybackSpeed(speed)
+                } else {
+                    mediaController?.setPlaybackSpeed(speed)
+                }
                 Toast.makeText(this, "Speed: ${speed}x", Toast.LENGTH_SHORT).show()
                 true
             }
             popup.show()
         }
 
-        btnWatchPlayPause.setOnClickListener {
-            val c = mediaController ?: return@setOnClickListener
-            if (c.isPlaying) c.pause() else c.play()
-        }
+        btnWatchPlayPause.setOnClickListener { togglePlayPause() }
+        btnPipPlayPause.setOnClickListener { togglePlayPause() }
 
         btnWatchPrev.setOnClickListener {
             scheduleAutoHideControls()
-            val c = mediaController ?: return@setOnClickListener
-            if (c.hasPreviousMediaItem()) {
-                c.seekToPreviousMediaItem()
+            if (isPlayingOnlineWeb) {
+                ytPlayer.seekTo(0L)
             } else {
-                c.seekTo(0L)
+                val c = mediaController ?: return@setOnClickListener
+                if (c.hasPreviousMediaItem()) c.seekToPreviousMediaItem() else c.seekTo(0L)
             }
         }
 
         btnWatchNext.setOnClickListener {
             scheduleAutoHideControls()
-            val c = mediaController ?: return@setOnClickListener
-            if (c.hasNextMediaItem()) {
-                c.seekToNextMediaItem()
-            } else {
+            if (isPlayingOnlineWeb) {
                 playNextRelatedOnline()
+            } else {
+                val c = mediaController ?: return@setOnClickListener
+                if (c.hasNextMediaItem()) c.seekToNextMediaItem()
             }
         }
 
         watchSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
-                    val dur = mediaController?.duration ?: 0L
+                    val dur = if (isPlayingOnlineWeb) onlineDurationMs else (mediaController?.duration ?: 0L)
                     tvTimeIndicator.text =
                         "${OnlineApiClient.formatSeconds(progress / 1000L)} / ${OnlineApiClient.formatSeconds(dur / 1000L)}"
                 }
@@ -436,7 +470,12 @@ class MainActivity : AppCompatActivity() {
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 isSeeking = false
-                mediaController?.seekTo((seekBar?.progress ?: 0).toLong())
+                val targetMs = (seekBar?.progress ?: 0).toLong()
+                if (isPlayingOnlineWeb) {
+                    ytPlayer.seekTo(targetMs)
+                } else {
+                    mediaController?.seekTo(targetMs)
+                }
                 scheduleAutoHideControls()
             }
         })
@@ -490,21 +529,58 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
 
-        btnPipPlayPause.setOnClickListener {
-            val c = mediaController ?: return@setOnClickListener
+        btnPipClose.setOnClickListener { closeFloatingPip() }
+    }
+    private fun isAnyVideoPlaying(): Boolean {
+        return if (isPlayingOnlineWeb) isWebVideoPlaying else (mediaController?.isPlaying == true)
+    }
+
+    private fun togglePlayPause() {
+        if (isPlayingOnlineWeb) {
+            if (isWebVideoPlaying) {
+                ytPlayer.pause()
+                isWebVideoPlaying = false
+                syncPlayPauseIcons(false)
+            } else {
+                ytPlayer.play()
+                isWebVideoPlaying = true
+                syncPlayPauseIcons(true)
+            }
+        } else {
+            val c = mediaController ?: return
             if (c.isPlaying) c.pause() else c.play()
         }
+    }
 
-        btnPipClose.setOnClickListener {
-            closeFloatingPip()
+    private fun syncPlayPauseIcons(isPlaying: Boolean) {
+        val icon = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+        btnWatchPlayPause.setImageResource(icon)
+        btnPipPlayPause.setImageResource(icon)
+        if (isPlaying) {
+            scheduleAutoHideControls()
+        } else {
+            uiHandler.removeCallbacks(autoHideRunnable)
+            showVideoControls(autoHide = false)
         }
     }
+
+    private fun updateSeekbarAndTime(posMs: Long, durMs: Long) {
+        if (durMs > 0L) {
+            watchSeekBar.max = durMs.toInt()
+            watchSeekBar.progress = posMs.toInt()
+            tvTimeIndicator.text =
+                "${OnlineApiClient.formatSeconds(posMs / 1000L)} / ${OnlineApiClient.formatSeconds(durMs / 1000L)}"
+        } else {
+            tvTimeIndicator.text = "${OnlineApiClient.formatSeconds(posMs / 1000L)} / 0:00"
+        }
+    }
+
     private fun showVideoControls(autoHide: Boolean) {
         uiHandler.removeCallbacks(autoHideRunnable)
         videoControlsOverlay.animate().cancel()
         videoControlsOverlay.alpha = 1f
         videoControlsOverlay.visibility = View.VISIBLE
-        if (autoHide && mediaController?.isPlaying == true) {
+        if (autoHide && isAnyVideoPlaying()) {
             scheduleAutoHideControls()
         }
     }
@@ -571,19 +647,46 @@ class MainActivity : AppCompatActivity() {
         watchSheet.visibility = View.GONE
         pipPlayerView.player = null
         watchPlayerView.player = null
+        ytPlayer.stopAndBlank()
+        isPlayingOnlineWeb = false
+        isWebVideoPlaying = false
+        stopOnlineBackgroundNotification()
         mediaController?.stop()
         mediaController?.clearMediaItems()
         setDarkStatusBar(false)
     }
 
     private fun attachActivePlayerSurface() {
-        val c = mediaController ?: return
-        if (isWatchExpanded) {
-            pipPlayerView.player = null
-            watchPlayerView.player = c
-        } else if (isFloatingPipVisible) {
+        if (isPlayingOnlineWeb) {
+            watchPlayerView.visibility = View.GONE
+            pipPlayerView.visibility = View.GONE
             watchPlayerView.player = null
-            pipPlayerView.player = c
+            pipPlayerView.player = null
+
+            if (isWatchExpanded) {
+                pipWebHolder.visibility = View.GONE
+                youtubeWebContainer.visibility = View.VISIBLE
+                ytPlayer.attachTo(youtubeWebContainer)
+            } else if (isFloatingPipVisible) {
+                youtubeWebContainer.visibility = View.GONE
+                pipWebHolder.visibility = View.VISIBLE
+                ytPlayer.attachTo(pipWebHolder)
+            }
+        } else {
+            youtubeWebContainer.visibility = View.GONE
+            pipWebHolder.visibility = View.GONE
+            val c = mediaController ?: return
+            if (isWatchExpanded) {
+                pipPlayerView.visibility = View.GONE
+                pipPlayerView.player = null
+                watchPlayerView.visibility = View.VISIBLE
+                watchPlayerView.player = c
+            } else if (isFloatingPipVisible) {
+                watchPlayerView.visibility = View.GONE
+                watchPlayerView.player = null
+                pipPlayerView.visibility = View.VISIBLE
+                pipPlayerView.player = c
+            }
         }
     }
 
@@ -737,16 +840,11 @@ class MainActivity : AppCompatActivity() {
                 loadCurrentTab()
                 return
             }
-            if (q.startsWith("http://") || q.startsWith("https://")) {
-                val vidId = OnlineApiClient.extractVideoId(q)
-                if (vidId != null) {
-                    val directItem = PlayItem(vidId, "Loading...", "YouTube Link", "", 0L, "", "", null, null, true, false)
-                    playOnlineItem(directItem, false)
-                    return
-                } else {
-                    playDirectUrl(q)
-                    return
-                }
+            val vidId = OnlineApiClient.extractVideoId(q)
+            if (vidId != null) {
+                val directItem = PlayItem(vidId, "Loading...", "YouTube Link", "", 0L, "", "", null, null, true, false)
+                playOnlineItem(directItem, false)
+                return
             }
             setLoading(true)
             ioExecutor.execute {
@@ -755,7 +853,7 @@ class MainActivity : AppCompatActivity() {
                     setLoading(false)
                     rawOnlineItems = results
                     if (results.isEmpty()) {
-                        showItems(emptyList(), "Koi online result nathi malyu. Fari try karo.")
+                        showItems(emptyList(), "Koi result nathi malyu. Internet check kari fari try karo.")
                     } else {
                         applyOnlineFilter()
                     }
@@ -780,7 +878,7 @@ class MainActivity : AppCompatActivity() {
                         setLoading(false)
                         rawOnlineItems = items
                         if (items.isEmpty()) {
-                            showItems(emptyList(), "Online feed load na thayu. Search bar ma naam lakho.")
+                            showItems(emptyList(), "Internet check karo ane Search bar ma naam lakho.")
                         } else {
                             applyOnlineFilter()
                         }
@@ -821,36 +919,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playOnlineItem(item: PlayItem, audioOnly: Boolean) {
-        setLoading(true)
-        ioExecutor.execute {
-            val stream = OnlineApiClient.resolveStream(this, item.id)
-            runOnUiThread {
-                setLoading(false)
-                if (stream == null || stream.candidates.isEmpty()) {
-                    Toast.makeText(this, "Stream load na thayu. Bijo video try karo.", Toast.LENGTH_LONG).show()
-                    return@runOnUiThread
-                }
-                currentOnlineStream = stream
-                currentCandidates = stream.candidates
-                currentCandidateIndex = 0
-                val resolvedItem = item.copy(
-                    title = stream.title.ifBlank { item.title },
-                    subtitle = stream.author.ifBlank { item.subtitle }
-                )
-                currentPlayingItem = resolvedItem
-                isAudioMode = audioOnly
-                playCandidateAt(0)
-            }
-        }
-    }
+        mediaController?.pause()
+        mediaController?.clearMediaItems()
 
-    private fun playCandidateAt(index: Int) {
-        val stream = currentOnlineStream ?: return
-        val item = currentPlayingItem ?: return
-        val candidate = currentCandidates.getOrNull(index) ?: return
-        val playUrl = if (isAudioMode) candidate.audioUrl else candidate.videoUrl
-        val mediaItem = buildMediaItem(playUrl, item.title, item.subtitle, stream.thumbnailUrl)
-        startPlayback(listOf(mediaItem), 0, item, isAudioMode)
+        isPlayingOnlineWeb = true
+        isWebVideoPlaying = true
+        onlineDurationMs = item.durationSec * 1000L
+        currentPlayingItem = item
+
+        populateWatchUi(item)
+        isAudioMode = audioOnly
+        openFullWatchScreen()
+
+        ytPlayer.loadVideo(item.id)
+        startOnlineBackgroundNotification(item.title, item.subtitle)
     }
 
     private fun playNextRelatedOnline() {
@@ -866,47 +948,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun playDirectUrl(url: String) {
-        currentOnlineStream = null
-        currentCandidates = emptyList()
-        val isAudio = url.endsWith(".mp3", true) || url.endsWith(".m4a", true)
-        val item = PlayItem("direct", "Direct Stream", url, "", 0L, "", "", null, url, true, isAudio)
-        currentPlayingItem = item
-        val mediaItem = buildMediaItem(url, "Direct Stream", url, null)
-        startPlayback(listOf(mediaItem), 0, item, isAudio)
-    }
-
     private fun playOfflineQueue(items: List<PlayItem>, startIndex: Int, audioOnly: Boolean) {
         if (items.isEmpty() || startIndex !in items.indices) return
-        currentOnlineStream = null
-        currentCandidates = emptyList()
-        val mediaItems = items.mapNotNull { it.localUri?.let { uri -> buildMediaItem(uri, it.title, it.subtitle, null) } }
-        if (mediaItems.isEmpty()) return
-        val selected = items[startIndex]
-        currentPlayingItem = selected
-        startPlayback(mediaItems, startIndex, selected, audioOnly)
-    }
-
-    private fun startPlayback(
-        mediaItems: List<MediaItem>,
-        startIndex: Int,
-        item: PlayItem,
-        audioOnly: Boolean
-    ) {
         val controller = mediaController
         if (controller == null) {
             Toast.makeText(this, "Player tayar thay che, fari tap karo", Toast.LENGTH_SHORT).show()
             return
         }
+
+        ytPlayer.stopAndBlank()
+        stopOnlineBackgroundNotification()
+        isPlayingOnlineWeb = false
+        isWebVideoPlaying = false
+
+        val mediaItems = items.mapNotNull { it.localUri?.let { uri -> buildMediaItem(uri, it.title, it.subtitle, null) } }
+        if (mediaItems.isEmpty()) return
+        val selected = items[startIndex]
+        currentPlayingItem = selected
+
         controller.setMediaItems(mediaItems, startIndex, 0L)
         controller.prepare()
         controller.play()
 
+        populateWatchUi(selected)
+        isAudioMode = audioOnly
+        openFullWatchScreen()
+    }
+
+    private fun populateWatchUi(item: PlayItem) {
         tvWatchTitle.text = item.title
         tvWatchChannel.text = item.subtitle
         tvWatchAvatar.text = item.subtitle.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "P"
         val meta = listOf(item.viewsText, item.uploadedText).filter { it.isNotBlank() }.joinToString("  •  ")
         tvWatchMeta.text = if (meta.isNotEmpty()) "$meta  •  ...more" else "Ad-Free PlayTube  •  ...more"
+
+        watchSeekBar.progress = 0
+        tvTimeIndicator.text = "0:00 / ${item.durationText.ifBlank { "0:00" }}"
 
         isSubscribed = false
         isLiked = false
@@ -915,27 +992,11 @@ class MainActivity : AppCompatActivity() {
         tvLikeText.text = "Like"
 
         relatedAdapter.submitList(currentList.filter { it.id != item.id })
-
-        isAudioMode = audioOnly
-        openFullWatchScreen()
     }
 
     private fun toggleAudioVideoMode() {
         isAudioMode = !isAudioMode
         applyAudioModeUi()
-
-        val stream = currentOnlineStream
-        val candidate = currentCandidates.getOrNull(currentCandidateIndex)
-        val controller = mediaController
-        if (stream != null && candidate != null && controller != null) {
-            val pos = controller.currentPosition
-            val wasPlaying = controller.isPlaying
-            val url = if (isAudioMode) candidate.audioUrl else candidate.videoUrl
-            val mediaItem = buildMediaItem(url, stream.title, stream.author, stream.thumbnailUrl)
-            controller.setMediaItem(mediaItem, pos)
-            controller.prepare()
-            controller.playWhenReady = wasPlaying
-        }
     }
 
     private fun applyAudioModeUi() {
@@ -943,6 +1004,28 @@ class MainActivity : AppCompatActivity() {
         ivPipAudioBg.visibility = if (isAudioMode) View.VISIBLE else View.GONE
         btnTopAudioSwitch.text = if (isAudioMode) "Video" else "Audio"
         tvAudioModePillText.text = if (isAudioMode) "Video Mode" else "Audio Mode"
+    }
+
+    private fun startOnlineBackgroundNotification(title: String, sub: String) {
+        try {
+            val intent = Intent(this, PlaybackService::class.java).apply {
+                action = PlaybackService.ACTION_ONLINE_NOTIFY
+                putExtra(PlaybackService.EXTRA_TITLE, title)
+                putExtra(PlaybackService.EXTRA_SUBTITLE, sub)
+            }
+            ContextCompat.startForegroundService(this, intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopOnlineBackgroundNotification() {
+        try {
+            val intent = Intent(this, PlaybackService::class.java).apply {
+                action = PlaybackService.ACTION_ONLINE_STOP
+            }
+            startService(intent)
+        } catch (_: Exception) {
+        }
     }
 
     private fun buildMediaItem(uri: String, title: String, artist: String, artworkUrl: String?): MediaItem {
@@ -964,17 +1047,17 @@ class MainActivity : AppCompatActivity() {
             setText(OnlineApiClient.getCustomServer(this@MainActivity))
         }
         AlertDialog.Builder(this)
-            .setTitle("Online Server URL (Optional)")
-            .setMessage("Piped ya Invidious server URL lakho (khali rakho to automatic multi-source vapershe):")
+            .setTitle("Backup Search Server (Optional)")
+            .setMessage("Khali rakho to automatic Direct YouTube Search vapershe:")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
                 OnlineApiClient.setCustomServer(this, input.text.toString())
-                Toast.makeText(this, "Server save thai gayu", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Save thai gayu", Toast.LENGTH_SHORT).show()
                 if (currentTab == R.id.nav_online) loadCurrentTab()
             }
             .setNeutralButton("Reset") { _, _ ->
                 OnlineApiClient.setCustomServer(this, "")
-                Toast.makeText(this, "Default servers reset thaya", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Reset thai gayu", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
             .show()

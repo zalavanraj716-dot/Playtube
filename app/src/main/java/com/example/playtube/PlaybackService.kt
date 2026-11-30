@@ -1,26 +1,33 @@
 package com.example.playtube
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
-import androidx.annotation.OptIn
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
 class PlaybackService : MediaSessionService() {
 
+    companion object {
+        const val ACTION_ONLINE_NOTIFY = "ACTION_ONLINE_NOTIFY"
+        const val ACTION_ONLINE_STOP = "ACTION_ONLINE_STOP"
+        const val EXTRA_TITLE = "EXTRA_TITLE"
+        const val EXTRA_SUBTITLE = "EXTRA_SUBTITLE"
+        private const val ONLINE_CHANNEL_ID = "playtube_online_bg"
+        private const val ONLINE_NOTIF_ID = 404
+    }
+
     private var mediaSession: MediaSession? = null
 
-    @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         val audioAttributes = AudioAttributes.Builder()
@@ -29,7 +36,6 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(SmartDataSourceFactory(this)))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -46,6 +52,63 @@ class PlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(pendingIntent)
+            .build()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_ONLINE_NOTIFY -> {
+                val title = intent.getStringExtra(EXTRA_TITLE) ?: "PlayTube"
+                val sub = intent.getStringExtra(EXTRA_SUBTITLE) ?: "Background Audio"
+                createOnlineChannel()
+                val notif = buildOnlineNotification(title, sub)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ServiceCompat.startForeground(
+                        this,
+                        ONLINE_NOTIF_ID,
+                        notif,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    )
+                } else {
+                    startForeground(ONLINE_NOTIF_ID, notif)
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_ONLINE_STOP -> {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                return START_NOT_STICKY
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun createOnlineChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(
+                ONLINE_CHANNEL_ID,
+                "PlayTube Background Audio",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+        }
+    }
+
+    private fun buildOnlineNotification(title: String, sub: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            this,
+            11,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, ONLINE_CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(sub)
+            .setSmallIcon(R.drawable.ic_music)
+            .setContentIntent(openPending)
+            .setOngoing(true)
             .build()
     }
 
@@ -67,40 +130,5 @@ class PlaybackService : MediaSessionService() {
             mediaSession = null
         }
         super.onDestroy()
-    }
-
-    @OptIn(UnstableApi::class)
-    private class SmartDataSourceFactory(
-        private val context: Context
-    ) : DataSource.Factory {
-
-        private val httpFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
-
-        override fun createDataSource(): DataSource {
-            val rawHttp = httpFactory.createDataSource()
-            val matchingHttp = object : DataSource by rawHttp {
-                override fun open(dataSpec: DataSpec): Long {
-                    val clientParam = dataSpec.uri.getQueryParameter("c") ?: ""
-                    val ua = when (clientParam.uppercase()) {
-                        "ANDROID_VR" ->
-                            "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip"
-                        "ANDROID_CREATOR" ->
-                            "com.google.android.apps.youtube.creator/23.47.101 (Linux; U; Android 14) gzip"
-                        "IOS" ->
-                            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
-                        "ANDROID" ->
-                            "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
-                        else ->
-                            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-                    }
-                    rawHttp.setRequestProperty("User-Agent", ua)
-                    return rawHttp.open(dataSpec)
-                }
-            }
-            return DefaultDataSource(context, matchingHttp)
-        }
     }
 }
