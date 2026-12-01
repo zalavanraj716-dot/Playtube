@@ -64,6 +64,13 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.card.MaterialCardView
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.ByteArrayInputStream
+import android.graphics.drawable.ColorDrawable
+import android.widget.ArrayAdapter
+import androidx.appcompat.widget.ListPopupWindow
+import org.json.JSONArray
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -150,6 +157,12 @@ class MainActivity : AppCompatActivity() {
     private var selectedPlaybackHeight = 0
 
     private val watchHistory = mutableListOf<PlayItem>()
+    private val searchHistory = mutableListOf<String>()
+    private val suggestionItems = mutableListOf<String>()
+    private var suggestionPopup: ListPopupWindow? = null
+    private var suggestionAdapter: ArrayAdapter<String>? = null
+    private var suggestionRunnable: Runnable? = null
+    private var suggestionRequestId = 0
     private val subscribedChannels = mutableSetOf<String>()
     private val likedVideos = mutableSetOf<String>()
     private val dislikedVideos = mutableSetOf<String>()
@@ -316,6 +329,8 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         uiHandler.removeCallbacks(autoHideRunnable)
         uiHandler.removeCallbacks(progressUpdateRunnable)
+        suggestionRunnable?.let { uiHandler.removeCallbacks(it) }
+        suggestionPopup?.dismiss()
         mediaController?.removeListener(exoListener)
         watchPlayerView.player = null
         pipPlayerView.player = null
@@ -817,12 +832,14 @@ class MainActivity : AppCompatActivity() {
         etSearch.requestFocus()
         val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showSoftInput(etSearch, InputMethodManager.SHOW_IMPLICIT)
+        if (currentTab == R.id.nav_online) scheduleSearchSuggestions(etSearch.text?.toString().orEmpty())
     }
 
     private fun closeSearchBarAndReloadIfNeeded() {
         hideKeyboard()
         val hadText = etSearch.text.isNotEmpty()
         etSearch.setText("")
+        suggestionPopup?.dismiss()
         searchTopBar.visibility = View.GONE
         homeTopBar.visibility = View.VISIBLE
         if (hadText) {
@@ -1008,6 +1025,11 @@ class MainActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 btnClear.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+                if (currentTab == R.id.nav_online && searchTopBar.visibility == View.VISIBLE) {
+                    scheduleSearchSuggestions(s?.toString().orEmpty())
+                } else {
+                    suggestionPopup?.dismiss()
+                }
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -1099,7 +1121,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runSearchAction() {
+        suggestionPopup?.dismiss()
         val q = etSearch.text.toString().trim()
+        if (q.isNotEmpty() && currentTab == R.id.nav_online) {
+            searchHistory.removeAll { it.equals(q, ignoreCase = true) }
+            searchHistory.add(0, q)
+            if (searchHistory.size > 10) searchHistory.removeAt(searchHistory.lastIndex)
+        }
         if (currentTab == R.id.nav_online) {
             if (q.isEmpty()) {
                 loadCurrentTab()
@@ -1561,6 +1589,129 @@ class MainActivity : AppCompatActivity() {
             .show(WindowInsetsCompat.Type.systemBars())
     }
 
+    private fun scheduleSearchSuggestions(rawQuery: String) {
+        suggestionRunnable?.let { uiHandler.removeCallbacks(it) }
+        val q = rawQuery.trim()
+        val reqId = ++suggestionRequestId
+
+        if (q.isEmpty()) {
+            val hist = searchHistory.take(6).map { "🕒  $it" }
+            if (hist.isEmpty()) {
+                suggestionPopup?.dismiss()
+            } else {
+                showSuggestionPopup(hist)
+            }
+            return
+        }
+
+        val r = Runnable {
+            ioExecutor.execute {
+                val results = fetchYouTubeSuggestions(q)
+                val matchingHist = searchHistory
+                    .filter { it.contains(q, ignoreCase = true) }
+                    .take(3)
+                val combined = mutableListOf<String>()
+                for (h in matchingHist) combined.add("🕒  $h")
+                for (s in results) {
+                    if (matchingHist.none { it.equals(s, ignoreCase = true) }) {
+                        combined.add("🔍  $s")
+                    }
+                    if (combined.size >= 8) break
+                }
+                runOnUiThread {
+                    if (reqId != suggestionRequestId || searchTopBar.visibility != View.VISIBLE) return@runOnUiThread
+                    if (combined.isEmpty()) {
+                        suggestionPopup?.dismiss()
+                    } else {
+                        showSuggestionPopup(combined)
+                    }
+                }
+            }
+        }
+        suggestionRunnable = r
+        uiHandler.postDelayed(r, 220L)
+    }
+
+    private fun fetchYouTubeSuggestions(query: String): List<String> {
+        var conn: HttpURLConnection? = null
+        return try {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val url = URL("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=gu&q=$encoded")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 3500
+                readTimeout = 3500
+                setRequestProperty("User-Agent", "Mozilla/5.0")
+            }
+            if (conn.responseCode !in 200..299) return emptyList()
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val arr = JSONArray(body)
+            val listArr = arr.optJSONArray(1) ?: return emptyList()
+            val out = mutableListOf<String>()
+            for (i in 0 until listArr.length()) {
+                val item = listArr.optString(i).trim()
+                if (item.isNotEmpty()) out.add(item)
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun showSuggestionPopup(items: List<String>) {
+        if (isFinishing || isDestroyed) return
+        suggestionItems.clear()
+        suggestionItems.addAll(items)
+
+        if (suggestionPopup == null) {
+            val adp = object : ArrayAdapter<String>(
+                this,
+                android.R.layout.simple_list_item_1,
+                suggestionItems
+            ) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val v = super.getView(position, convertView, parent) as TextView
+                    v.setTextColor(Color.WHITE)
+                    v.textSize = 15f
+                    v.setBackgroundColor(Color.parseColor("#181818"))
+                    val padH = (16 * resources.displayMetrics.density).toInt()
+                    val padV = (12 * resources.displayMetrics.density).toInt()
+                    v.setPadding(padH, padV, padH, padV)
+                    return v
+                }
+            }
+            suggestionAdapter = adp
+            suggestionPopup = ListPopupWindow(this).apply {
+                anchorView = searchTopBar
+                setAdapter(adp)
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+                isModal = false
+                inputMethodMode = ListPopupWindow.INPUT_METHOD_NEEDED
+                setBackgroundDrawable(ColorDrawable(Color.parseColor("#181818")))
+                setOnItemClickListener { _, _, position, _ ->
+                    val raw = suggestionItems.getOrNull(position) ?: return@setOnItemClickListener
+                    val clean = raw.removePrefix("🕒  ").removePrefix("🔍  ").trim()
+                    dismiss()
+                    etSearch.setText(clean)
+                    etSearch.setSelection(clean.length)
+                    hideKeyboard()
+                    runSearchAction()
+                }
+            }
+        } else {
+            suggestionAdapter?.notifyDataSetChanged()
+        }
+
+        suggestionPopup?.let { pop ->
+            if (!pop.isShowing) {
+                pop.show()
+            }
+        }
+    }
+
     private fun showWebFallback(videoId: String) {
         if (videoId.isBlank()) return
         videoBufferingSpinner.visibility = View.GONE
@@ -1581,15 +1732,20 @@ class MainActivity : AppCompatActivity() {
 
                 function applyCss() {
                     if (!document.head) return;
+                    var vp = document.querySelector('meta[name="viewport"]');
+                    if (vp) {
+                        vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+                    }
                     var style = document.getElementById('pt-clean-style');
                     if (!style) {
                         style = document.createElement('style');
                         style.id = 'pt-clean-style';
                         style.textContent =
-                            'html, body { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; }' +
-                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; height: 0 !important; }' +
-                            '#player-container-id, .player-container { top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; width: 100vw !important; height: 100vh !important; background: #000 !important; }' +
-                            '.html5-video-player, .html5-video-container, video.html5-main-video { width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; object-fit: contain !important; }' +
+                            'html, body, ytm-app, #app, .page-container, ytm-watch { margin: 0 !important; padding: 0 !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; background: #000 !important; overflow: hidden !important; }' +
+                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; height: 0 !important; max-height: 0 !important; }' +
+                            '#player-container-id, .player-container, .player-size, #player, .html5-video-player, .html5-video-container { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; min-width: 100% !important; min-height: 100% !important; margin: 0 !important; padding: 0 !important; z-index: 10 !important; background: #000 !important; }' +
+                            'video, video.html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; object-fit: contain !important; background: #000 !important; }' +
+                            '.player-controls-overlay, .player-controls-top, .player-controls-bottom, .player-controls-middle, .ytp-chrome-bottom { z-index: 50 !important; }' +
                             'dialog, [role="dialog"], [role="menu"], .bottom-sheet-container, ytm-bottom-sheet-renderer, .menu-container, .ytm-menu-popup-renderer, .yt-spec-bottom-sheet-layout, c3-overlay { z-index: 999999 !important; max-height: 96vh !important; overflow-y: auto !important; visibility: visible !important; pointer-events: auto !important; }';
                         document.head.appendChild(style);
                     }
@@ -1686,8 +1842,8 @@ class MainActivity : AppCompatActivity() {
             settings.mediaPlaybackRequiresUserGesture = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             settings.cacheMode = WebSettings.LOAD_DEFAULT
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = false
+            settings.loadWithOverviewMode = false
             settings.setSupportZoom(false)
             settings.userAgentString =
                 "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
