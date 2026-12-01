@@ -1494,32 +1494,46 @@ class MainActivity : AppCompatActivity() {
                     window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
                 } catch(e) {}
 
-                function applyCss() {
-                    if (!document.head) return;
-                    var style = document.getElementById('pt-clean-style');
-                    if (!style) {
-                        style = document.createElement('style');
-                        style.id = 'pt-clean-style';
-                        style.textContent =
-                            'html, body, ytm-app, #app { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; height: 100% !important; width: 100% !important; }' +
-                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button { display: none !important; visibility: hidden !important; height: 0 !important; max-height: 0 !important; }' +
-                            '#player-container-id, .player-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 99999 !important; background: #000 !important; }' +
-                            '#player, .html5-video-player { width: 100% !important; height: 100% !important; background: #000 !important; }' +
-                            'video.html5-main-video { width: 100% !important; height: 100% !important; object-fit: contain !important; }';
-                        document.head.appendChild(style);
+                function applyCssAndUnmute() {
+                    if (document.head) {
+                        var style = document.getElementById('pt-clean-style');
+                        if (!style) {
+                            style = document.createElement('style');
+                            style.id = 'pt-clean-style';
+                            style.textContent =
+                                'html, body, ytm-app, #app { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; height: 100% !important; width: 100% !important; }' +
+                                'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute { display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }' +
+                                '#player-container-id, .player-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 99999 !important; background: #000 !important; }' +
+                                '#player, .html5-video-player, .html5-video-container { position: relative !important; width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; background: #000 !important; }' +
+                                'video, video.html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; opacity: 1 !important; visibility: visible !important; }';
+                            document.head.appendChild(style);
+                        }
+                        document.documentElement.style.setProperty('--ytm-header-height', '0px');
                     }
-                    document.documentElement.style.setProperty('--ytm-header-height', '0px');
+
+                    var unmuteBtn = document.querySelector('.ytp-unmute');
+                    if (unmuteBtn) {
+                        try { unmuteBtn.click(); } catch(e) {}
+                    }
+                    var v = document.querySelector('video');
+                    if (v) {
+                        v.muted = false;
+                        v.volume = 1.0;
+                    }
                 }
-                applyCss();
-                setTimeout(applyCss, 500);
-                setTimeout(applyCss, 1500);
+
+                applyCssAndUnmute();
+                setTimeout(applyCssAndUnmute, 400);
+                setTimeout(applyCssAndUnmute, 1000);
                 setTimeout(function() {
-                    applyCss();
+                    applyCssAndUnmute();
                     var v = document.querySelector('video');
                     if (v && v.paused && v.currentTime < 1) {
+                        v.muted = false;
+                        v.volume = 1.0;
                         v.play().catch(function(){});
                     }
-                }, 1200);
+                }, 1600);
             })();
         """.trimIndent()
 
@@ -1532,7 +1546,6 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
