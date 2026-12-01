@@ -116,8 +116,8 @@ object YouTubeStreamResolver {
             val url = URL("$baseUrl/streams/$videoId")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 12_000
+                connectTimeout = 4_000
+                readTimeout = 5_000
                 setRequestProperty("User-Agent", WEB_USER_AGENT)
                 setRequestProperty("Accept", "application/json")
             }
@@ -246,8 +246,8 @@ object YouTubeStreamResolver {
             val url = URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 12_000
-                readTimeout = 15_000
+                connectTimeout = 5_000
+                readTimeout = 6_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("User-Agent", userAgent)

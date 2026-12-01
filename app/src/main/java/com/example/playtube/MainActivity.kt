@@ -20,6 +20,10 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -156,6 +160,8 @@ class MainActivity : AppCompatActivity() {
     private var isDescriptionExpanded = false
     private var pipInitializedPosition = false
     private var resolveRequestId = 0
+    private var hasRetriedOnlineError = false
+    private var fallbackWebView: WebView? = null
     private var currentVideoWidth = 0
     private var currentVideoHeight = 0
 
@@ -243,13 +249,13 @@ class MainActivity : AppCompatActivity() {
                     val prog = streams.progressiveUrl
                     val aud = streams.audioUrl
                     if (!prog.isNullOrBlank() && curUri != prog) {
-                        c.setMediaItem(buildMediaItem(prog, item.title, item.subtitle, item.thumbnailUrl), pos)
+                        c.setMediaItem(buildMediaItem(prog, item.title, item.subtitle, item.thumbnailUrl, userAgent = streams.userAgent), pos)
                         c.prepare()
                         c.play()
                         return
                     }
-                    if (!aud.isNullOrBlank() && curUri != aud) {
-                        c.setMediaItem(buildMediaItem(aud, item.title, item.subtitle, item.thumbnailUrl), pos)
+                    if (!aud.isNullOrBlank() && curUri != aud && isAudioMode) {
+                        c.setMediaItem(buildMediaItem(aud, item.title, item.subtitle, item.thumbnailUrl, userAgent = streams.userAgent), pos)
                         c.prepare()
                         c.play()
                         return
@@ -257,26 +263,11 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 if (item != null && !item.id.isBlank()) {
-                    val retryReqId = ++resolveRequestId
-                    videoBufferingSpinner.visibility = View.VISIBLE
-                    ioExecutor.execute {
-                        val fresh = YouTubeStreamResolver.resolve(item.id)
-                        runOnUiThread {
-                            if (retryReqId != resolveRequestId) return@runOnUiThread
-                            videoBufferingSpinner.visibility = View.GONE
-                            if (fresh != null && fresh.hasPlayableStream) {
-                                currentResolvedStreams = fresh
-                                startExoPlaybackForResolvedStreams(fresh, item, pos)
-                            } else {
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    "Playback error: ${error.errorCodeName}",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
+                    if (!hasRetriedOnlineError) {
+                        hasRetriedOnlineError = true
+                        showWebFallback(item.id)
+                        return
                     }
-                    return
                 }
             }
             Toast.makeText(this@MainActivity, "Playback error: ${error.errorCodeName}", Toast.LENGTH_SHORT).show()
@@ -934,6 +925,7 @@ class MainActivity : AppCompatActivity() {
         watchPlayerView.player = null
         isPlayingOnline = false
         currentResolvedStreams = null
+        hideWebFallback()
         mediaController?.stop()
         mediaController?.clearMediaItems()
     }
@@ -1190,6 +1182,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         val reqId = ++resolveRequestId
+        hasRetriedOnlineError = false
+        hideWebFallback()
         isPlayingOnline = true
         currentPlayingItem = item
         currentResolvedStreams = null
@@ -1210,7 +1204,7 @@ class MainActivity : AppCompatActivity() {
                 videoBufferingSpinner.visibility = View.GONE
 
                 if (streams == null || !streams.hasPlayableStream) {
-                    Toast.makeText(this, "Stream extract nathi thayu, internet check karo", Toast.LENGTH_SHORT).show()
+                    showWebFallback(item.id)
                     return@runOnUiThread
                 }
 
@@ -1251,7 +1245,8 @@ class MainActivity : AppCompatActivity() {
             streams.videoFormats.firstOrNull { it.height == selectedPlaybackHeight }
                 ?: streams.videoFormats.firstOrNull()
         } else {
-            streams.videoFormats.firstOrNull()
+            streams.videoFormats.firstOrNull { it.isInstantProgressive }
+                ?: streams.videoFormats.firstOrNull()
         }
 
         if (chosenFormat != null && !chosenFormat.isInstantProgressive &&
@@ -1307,6 +1302,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         resolveRequestId++
+        hasRetriedOnlineError = false
+        hideWebFallback()
         isPlayingOnline = false
         currentResolvedStreams = null
         videoBufferingSpinner.visibility = View.GONE
@@ -1477,4 +1474,55 @@ class MainActivity : AppCompatActivity() {
             permissionLauncher.launch(needed.toTypedArray())
         }
     }
+
+    private fun showWebFallback(videoId: String) {
+        if (videoId.isBlank()) return
+        videoBufferingSpinner.visibility = View.GONE
+        watchPlayerView.visibility = View.GONE
+        videoControlsOverlay.visibility = View.GONE
+        mediaController?.stop()
+
+        val wv = fallbackWebView ?: WebView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.BLACK)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            settings.userAgentString =
+                "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            webChromeClient = WebChromeClient()
+            webViewClient = WebViewClient()
+            watchVideoBox.addView(this)
+            fallbackWebView = this
+        }
+        wv.visibility = View.VISIBLE
+        wv.bringToFront()
+        val html = """
+            <!DOCTYPE html>
+            <html>
+            <body style="margin:0;padding:0;background:#000;overflow:hidden;">
+            <iframe width="100%" height="100%"
+              style="position:fixed;top:0;left:0;width:100%;height:100%;border:0;"
+              src="https://www.youtube.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&modestbranding=1"
+              allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+              allowfullscreen>
+            </iframe>
+            </body>
+            </html>
+        """.trimIndent()
+        wv.loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "utf-8", null)
+    }
+
+    private fun hideWebFallback() {
+        fallbackWebView?.let { wv ->
+            wv.loadUrl("about:blank")
+            wv.visibility = View.GONE
+        }
+        watchPlayerView.visibility = View.VISIBLE
+    }
+
 }
