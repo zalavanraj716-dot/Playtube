@@ -165,6 +165,8 @@ class MainActivity : AppCompatActivity() {
     private var resolveRequestId = 0
     private var hasRetriedOnlineError = false
     private var fallbackWebView: WebView? = null
+    private var customFullscreenView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var currentVideoWidth = 0
     private var currentVideoHeight = 0
 
@@ -289,6 +291,7 @@ class MainActivity : AppCompatActivity() {
         setupRecyclers()
         setupWatchGesturesAndControls()
         setupFeedListeners()
+        addHomeRefreshButton()
         setupBackNavigation()
         requestStartupPermissions()
         loadCurrentTab()
@@ -976,6 +979,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    customFullscreenView != null -> exitWebFullscreen()
                     isFullscreen -> toggleFullscreen(false)
                     isWatchExpanded -> minimizeToFloatingPip()
                     searchTopBar.visibility == View.VISIBLE -> closeSearchBarAndReloadIfNeeded()
@@ -1494,6 +1498,41 @@ class MainActivity : AppCompatActivity() {
             u.contains("adunit=")
     }
 
+    private fun addHomeRefreshButton() {
+        val density = resources.displayMetrics.density
+        val sizePx = (40 * density).toInt()
+        val refreshBtn = ImageButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
+                marginEnd = (4 * density).toInt()
+            }
+            setImageResource(android.R.drawable.ic_popup_sync)
+            setColorFilter(Color.WHITE)
+            background = null
+            contentDescription = "Refresh"
+            setOnClickListener {
+                Toast.makeText(this@MainActivity, "Refreshing...", Toast.LENGTH_SHORT).show()
+                if (etSearch.text.isNotBlank()) runSearchAction() else loadCurrentTab()
+            }
+        }
+        val insertIdx = (homeTopBar.childCount - 2).coerceAtLeast(0)
+        homeTopBar.addView(refreshBtn, insertIdx)
+    }
+
+    private fun exitWebFullscreen() {
+        customFullscreenView?.let { v ->
+            rootContainer.removeView(v)
+        }
+        customFullscreenView = null
+        try {
+            customViewCallback?.onCustomViewHidden()
+        } catch (_: Exception) {}
+        customViewCallback = null
+        isFullscreen = false
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        WindowCompat.getInsetsController(window, window.decorView)
+            .show(WindowInsetsCompat.Type.systemBars())
+    }
+
     private fun showWebFallback(videoId: String) {
         if (videoId.isBlank()) return
         videoBufferingSpinner.visibility = View.GONE
@@ -1519,11 +1558,11 @@ class MainActivity : AppCompatActivity() {
                         style = document.createElement('style');
                         style.id = 'pt-clean-style';
                         style.textContent =
-                            'html, body, ytm-app, #app { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; height: 100% !important; width: 100% !important; }' +
-                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }' +
-                            '#player-container-id, .player-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 10 !important; background: #000 !important; }' +
-                            '#player, .html5-video-player, .html5-video-container { width: 100% !important; height: 100% !important; background: #000 !important; }' +
-                            'video.html5-main-video { width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; object-fit: contain !important; }' +
+                            'html, body, ytm-app, #app, .page-container, ytm-watch { margin: 0 !important; padding: 0 !important; top: 0 !important; background: #000 !important; overflow: hidden !important; height: 100% !important; width: 100% !important; }' +
+                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; visibility: hidden !important; opacity: 0 !important; height: 0 !important; max-height: 0 !important; pointer-events: none !important; }' +
+                            '#player-container-id, .player-container, .player-size { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; transform: none !important; z-index: 10 !important; background: #000 !important; }' +
+                            '#player, .html5-video-player, .html5-video-container { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; padding: 0 !important; margin: 0 !important; background: #000 !important; }' +
+                            'video.html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; }' +
                             'dialog, [role="dialog"], [role="menu"], .bottom-sheet-container, ytm-bottom-sheet-renderer, .menu-container, .ytm-menu-popup-renderer, .yt-spec-bottom-sheet-layout, c3-overlay { z-index: 999999 !important; max-height: 96vh !important; overflow-y: auto !important; visibility: visible !important; pointer-events: auto !important; }';
                         document.head.appendChild(style);
                     }
@@ -1550,11 +1589,11 @@ class MainActivity : AppCompatActivity() {
 
                 var wasAd = false;
                 function handleAdsOnly() {
-                    attachSmoothSeekHook();
                     var player = document.querySelector('#movie_player, .html5-video-player');
-                    var v = document.querySelector('video');
                     var isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
+                    if (!isAd && !wasAd) return;
 
+                    var v = document.querySelector('video');
                     if (isAd) {
                         var skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[class*="skip-button"], button[class*="skip-ad"]');
                         if (skipBtn) {
@@ -1581,8 +1620,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 applyCss();
-                handleAdsOnly();
-                setTimeout(applyCss, 600);
+                setTimeout(applyCss, 500);
                 setTimeout(function() {
                     applyCss();
                     attachSmoothSeekHook();
@@ -1594,10 +1632,10 @@ class MainActivity : AppCompatActivity() {
                         v.volume = 1.0;
                         v.play().catch(function(){});
                     }
-                }, 1200);
+                }, 1100);
 
                 if (!window.__ptAdInterval) {
-                    window.__ptAdInterval = setInterval(handleAdsOnly, 800);
+                    window.__ptAdInterval = setInterval(handleAdsOnly, 1200);
                 }
             })();
         """.trimIndent()
@@ -1620,9 +1658,38 @@ class MainActivity : AppCompatActivity() {
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
+            settings.setSupportZoom(false)
             settings.userAgentString =
                 "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (view == null) return
+                    if (customFullscreenView != null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    customFullscreenView = view
+                    customViewCallback = callback
+                    isFullscreen = true
+                    view.setBackgroundColor(Color.BLACK)
+                    rootContainer.addView(
+                        view,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    view.bringToFront()
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    val ctrl = WindowCompat.getInsetsController(window, window.decorView)
+                    ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    ctrl.hide(WindowInsetsCompat.Type.systemBars())
+                }
+
+                override fun onHideCustomView() {
+                    exitWebFullscreen()
+                }
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView?,
