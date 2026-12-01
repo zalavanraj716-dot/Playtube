@@ -1481,75 +1481,37 @@ class MainActivity : AppCompatActivity() {
         videoBufferingSpinner.visibility = View.GONE
         watchPlayerView.visibility = View.GONE
         videoControlsOverlay.visibility = View.GONE
+        mediaController?.pause()
         mediaController?.stop()
+        mediaController?.clearMediaItems()
 
         val injectCleanPlayerJs = """
             (function() {
-                function cleanUi() {
+                function applyCss() {
+                    if (!document.head) return;
                     var style = document.getElementById('pt-clean-style');
                     if (!style) {
                         style = document.createElement('style');
                         style.id = 'pt-clean-style';
-                        style.innerHTML = `
-                            html, body {
-                                margin: 0 !important;
-                                padding: 0 !important;
-                                background: #000 !important;
-                                overflow: hidden !important;
-                                height: 100% !important;
-                                width: 100% !important;
-                            }
-                            ytm-mobile-topbar-renderer,
-                            .mobile-topbar-header,
-                            header,
-                            .watch-below-the-player,
-                            ytm-watch-flexy > *:not(.player-container):not(#player-container-id),
-                            ytm-single-column-watch-next-results-renderer,
-                            ytm-slim-video-metadata-section-renderer,
-                            ytm-item-section-renderer,
-                            ytm-app-banner,
-                            .ytm-autonav-bar,
-                            .open-app-button {
-                                display: none !important;
-                                visibility: hidden !important;
-                                height: 0 !important;
-                            }
-                            #player-container-id,
-                            .player-container,
-                            #player,
-                            .html5-video-player,
-                            .html5-video-container {
-                                position: fixed !important;
-                                top: 0 !important;
-                                left: 0 !important;
-                                width: 100vw !important;
-                                height: 100vh !important;
-                                max-width: 100vw !important;
-                                max-height: 100vh !important;
-                                padding: 0 !important;
-                                margin: 0 !important;
-                                z-index: 99999 !important;
-                                background: #000 !important;
-                            }
-                            video, video.html5-main-video {
-                                position: fixed !important;
-                                top: 0 !important;
-                                left: 0 !important;
-                                width: 100vw !important;
-                                height: 100vh !important;
-                                object-fit: contain !important;
-                                background: #000 !important;
-                            }
-                        `;
+                        style.textContent =
+                            'html, body, ytm-app, #app { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; height: 100% !important; width: 100% !important; }' +
+                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-chrome-top { display: none !important; visibility: hidden !important; height: 0 !important; max-height: 0 !important; }' +
+                            '#player-container-id, .player-container, #player, .html5-video-player, .html5-video-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 99999 !important; background: #000 !important; }' +
+                            'video, video.html5-main-video { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: contain !important; background: #000 !important; }';
                         document.head.appendChild(style);
                     }
+                    document.documentElement.style.setProperty('--ytm-header-height', '0px');
+                }
+                applyCss();
+                setTimeout(applyCss, 500);
+                setTimeout(applyCss, 1500);
+                setTimeout(function() {
+                    applyCss();
                     var v = document.querySelector('video');
-                    if (v && v.paused) {
+                    if (v && v.paused && v.currentTime < 1) {
                         v.play().catch(function(){});
                     }
-                }
-                cleanUi();
-                setInterval(cleanUi, 600);
+                }, 1200);
             })();
         """.trimIndent()
 
@@ -1558,11 +1520,13 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
             settings.userAgentString =
