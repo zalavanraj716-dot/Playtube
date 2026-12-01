@@ -351,6 +351,17 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    override fun onPause() {
+        super.onPause()
+        if (isPlayingOnline && fallbackWebView?.visibility == View.VISIBLE) {
+            fallbackWebView?.onResume()
+            fallbackWebView?.evaluateJavascript(
+                "(function(){window.__ptKeepPlaying=true;var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.muted=false;v.volume=1.0;v.play().catch(function(){});}})();",
+                null
+            )
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         uiHandler.removeCallbacks(autoHideRunnable)
@@ -1758,7 +1769,9 @@ class MainActivity : AppCompatActivity() {
                     Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
                     Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
                     document.addEventListener('visibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
+                    document.addEventListener('webkitvisibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
                     window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
+                    window.addEventListener('blur', function(e) { e.stopImmediatePropagation(); }, true);
                 } catch(e) {}
 
                 window.__ptUserWantPlayUntil = Date.now() + 2500;
@@ -1828,6 +1841,14 @@ class MainActivity : AppCompatActivity() {
                     var v = document.querySelector('video');
                     if (!v || v.__ptHooked) return;
                     v.__ptHooked = true;
+                    window.__ptKeepPlaying = true;
+                    var origPause = v.pause.bind(v);
+                    v.pause = function() {
+                        if (window.__ptKeepPlaying && document.hidden) {
+                            return;
+                        }
+                        return origPause();
+                    };
                     v.muted = false;
                     v.volume = 1.0;
                     try { v.playbackRate = 1.0; } catch(e) {}
