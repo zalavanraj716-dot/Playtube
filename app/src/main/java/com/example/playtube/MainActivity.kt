@@ -1522,58 +1522,72 @@ class MainActivity : AppCompatActivity() {
                             'html, body, ytm-app, #app { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; height: 100% !important; width: 100% !important; }' +
                             'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }' +
                             '#player-container-id, .player-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 10 !important; background: #000 !important; }' +
-                            '#player, .html5-video-player, .html5-video-container { position: relative !important; width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; background: #000 !important; }' +
-                            'video, video.html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; opacity: 1 !important; visibility: visible !important; z-index: 1 !important; }' +
-                            '.player-controls-overlay, .player-controls-top, .player-controls-bottom, .player-controls-middle, .ytp-chrome-bottom { z-index: 50 !important; pointer-events: auto !important; }' +
+                            '#player, .html5-video-player, .html5-video-container { width: 100% !important; height: 100% !important; background: #000 !important; }' +
+                            'video.html5-main-video { width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; object-fit: contain !important; }' +
                             'dialog, [role="dialog"], [role="menu"], .bottom-sheet-container, ytm-bottom-sheet-renderer, .menu-container, .ytm-menu-popup-renderer, .yt-spec-bottom-sheet-layout, c3-overlay { z-index: 999999 !important; max-height: 96vh !important; overflow-y: auto !important; visibility: visible !important; pointer-events: auto !important; }';
                         document.head.appendChild(style);
                     }
                     document.documentElement.style.setProperty('--ytm-header-height', '0px');
                 }
 
+                function attachSmoothSeekHook() {
+                    var v = document.querySelector('video');
+                    if (!v || v.__ptHooked) return;
+                    v.__ptHooked = true;
+                    v.muted = false;
+                    v.volume = 1.0;
+
+                    var wasPlayingBeforeSeek = false;
+                    v.addEventListener('seeking', function() {
+                        wasPlayingBeforeSeek = !v.paused;
+                    });
+                    v.addEventListener('seeked', function() {
+                        if (wasPlayingBeforeSeek && v.paused) {
+                            v.play().catch(function(){});
+                        }
+                    });
+                }
+
                 var wasAd = false;
-                function handleAdsAndSound() {
+                function handleAdsOnly() {
+                    attachSmoothSeekHook();
                     var player = document.querySelector('#movie_player, .html5-video-player');
                     var v = document.querySelector('video');
                     var isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
 
-                    var skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[class*="skip-button"], button[class*="skip-ad"]');
-                    if (skipBtn) {
-                        try { skipBtn.click(); } catch(e) {}
-                    }
-
-                    if (isAd && v) {
-                        wasAd = true;
-                        v.muted = true;
-                        try {
-                            if (isFinite(v.duration) && v.duration > 0.5) {
-                                v.currentTime = v.duration - 0.1;
-                            }
-                            v.playbackRate = 16.0;
-                        } catch(e) {}
-                    } else if (v) {
-                        if (wasAd) {
-                            wasAd = false;
-                            try { v.playbackRate = 1.0; } catch(e) {}
+                    if (isAd) {
+                        var skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[class*="skip-button"], button[class*="skip-ad"]');
+                        if (skipBtn) {
+                            try { skipBtn.click(); } catch(e) {}
                         }
-                        if (v.muted) {
+                        if (v) {
+                            wasAd = true;
+                            v.muted = true;
+                            try {
+                                if (isFinite(v.duration) && v.duration > 0.5) {
+                                    v.currentTime = v.duration - 0.1;
+                                }
+                                v.playbackRate = 16.0;
+                            } catch(e) {}
+                        }
+                    } else if (wasAd && v) {
+                        wasAd = false;
+                        try {
+                            v.playbackRate = 1.0;
                             v.muted = false;
                             v.volume = 1.0;
-                        }
-                    }
-
-                    var unmuteBtn = document.querySelector('.ytp-unmute');
-                    if (unmuteBtn) {
-                        try { unmuteBtn.click(); } catch(e) {}
+                        } catch(e) {}
                     }
                 }
 
                 applyCss();
-                handleAdsAndSound();
-                setTimeout(applyCss, 500);
+                handleAdsOnly();
+                setTimeout(applyCss, 600);
                 setTimeout(function() {
                     applyCss();
-                    handleAdsAndSound();
+                    attachSmoothSeekHook();
+                    var unmuteBtn = document.querySelector('.ytp-unmute');
+                    if (unmuteBtn) { try { unmuteBtn.click(); } catch(e) {} }
                     var v = document.querySelector('video');
                     if (v && v.paused && v.currentTime < 1) {
                         v.muted = false;
@@ -1583,7 +1597,7 @@ class MainActivity : AppCompatActivity() {
                 }, 1200);
 
                 if (!window.__ptAdInterval) {
-                    window.__ptAdInterval = setInterval(handleAdsAndSound, 350);
+                    window.__ptAdInterval = setInterval(handleAdsOnly, 800);
                 }
             })();
         """.trimIndent()
@@ -1597,6 +1611,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true

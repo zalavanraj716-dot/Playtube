@@ -73,8 +73,8 @@ class PlaybackService : MediaSessionService() {
             .setBufferDurationsMs(
                 20_000,
                 60_000,
-                1_500,
-                3_000
+                800,
+                1_500
             )
             .build()
 
