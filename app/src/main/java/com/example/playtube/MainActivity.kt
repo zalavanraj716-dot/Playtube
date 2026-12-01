@@ -340,6 +340,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (mediaController != null || controllerFuture != null) {
+            attachActivePlayerSurface()
+            uiHandler.post(progressUpdateRunnable)
+            return
+        }
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
         controllerFuture?.addListener({
@@ -368,12 +373,8 @@ class MainActivity : AppCompatActivity() {
         uiHandler.removeCallbacks(progressUpdateRunnable)
         suggestionRunnable?.let { uiHandler.removeCallbacks(it) }
         suggestionPopup?.dismiss()
-        mediaController?.removeListener(exoListener)
         watchPlayerView.player = null
         pipPlayerView.player = null
-        controllerFuture?.let { MediaController.releaseFuture(it) }
-        controllerFuture = null
-        mediaController = null
     }
 
     private fun applyExact16By9VideoBoxHeight() {
@@ -2101,6 +2102,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         WebPlaybackBridge.uiCommandHandler = null
+        mediaController?.removeListener(exoListener)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        mediaController = null
         super.onDestroy()
     }
 
