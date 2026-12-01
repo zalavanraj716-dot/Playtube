@@ -24,6 +24,7 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         const val EXTRA_AUDIO_URL = "playtube_extra_audio_url"
+        const val EXTRA_USER_AGENT = "playtube_extra_user_agent"
     }
 
     private var mediaSession: MediaSession? = null
@@ -50,10 +51,26 @@ class PlaybackService : MediaSessionService() {
 
         val mergingFactory = object : MediaSource.Factory by defaultFactory {
             override fun createMediaSource(mediaItem: MediaItem): MediaSource {
-                val primarySource = defaultFactory.createMediaSource(mediaItem)
+                val ua = mediaItem.mediaMetadata.extras?.getString(EXTRA_USER_AGENT)
+                    ?.takeIf { it.isNotBlank() } ?: YouTubeStreamResolver.VR_USER_AGENT
+                val itemHttpFactory = DefaultHttpDataSource.Factory()
+                    .setUserAgent(ua)
+                    .setDefaultRequestProperties(
+                        mapOf(
+                            "Referer" to "https://www.youtube.com/",
+                            "Origin" to "https://www.youtube.com"
+                        )
+                    )
+                    .setConnectTimeoutMs(15_000)
+                    .setReadTimeoutMs(20_000)
+                    .setAllowCrossProtocolRedirects(true)
+                val itemDataSourceFactory = DefaultDataSource.Factory(this@PlaybackService, itemHttpFactory)
+                val itemDefaultFactory = DefaultMediaSourceFactory(itemDataSourceFactory)
+
+                val primarySource = itemDefaultFactory.createMediaSource(mediaItem)
                 val extraAudio = mediaItem.mediaMetadata.extras?.getString(EXTRA_AUDIO_URL)
                 return if (!extraAudio.isNullOrBlank()) {
-                    val audioSource = ProgressiveMediaSource.Factory(httpFactory)
+                    val audioSource = ProgressiveMediaSource.Factory(itemHttpFactory)
                         .createMediaSource(MediaItem.fromUri(extraAudio))
                     MergingMediaSource(true, primarySource, audioSource)
                 } else {

@@ -47,6 +47,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
@@ -155,6 +156,8 @@ class MainActivity : AppCompatActivity() {
     private var isDescriptionExpanded = false
     private var pipInitializedPosition = false
     private var resolveRequestId = 0
+    private var currentVideoWidth = 0
+    private var currentVideoHeight = 0
 
     private val autoHideRunnable = Runnable {
         if (mediaController?.isPlaying == true && !isSeeking) {
@@ -196,6 +199,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val exoListener = object : Player.Listener {
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (videoSize.width > 0 && videoSize.height > 0) {
+                currentVideoWidth = videoSize.width
+                currentVideoHeight = videoSize.height
+            }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             syncPlayPauseIcons(isPlaying)
         }
@@ -429,6 +439,21 @@ class MainActivity : AppCompatActivity() {
             },
             onSwipeDownMinimize = {
                 minimizeToFloatingPip()
+            },
+            onDoubleTapLeft = {
+                val c = mediaController ?: return@attachVideoBoxGestures
+                val target = (c.currentPosition - 10_000L).coerceAtLeast(0L)
+                c.seekTo(target)
+                Toast.makeText(this, "⏪ 10s", Toast.LENGTH_SHORT).show()
+                showVideoControls(autoHide = true)
+            },
+            onDoubleTapRight = {
+                val c = mediaController ?: return@attachVideoBoxGestures
+                val dur = c.duration.coerceAtLeast(0L)
+                val target = if (dur > 0L) (c.currentPosition + 10_000L).coerceAtMost(dur) else c.currentPosition + 10_000L
+                c.seekTo(target)
+                Toast.makeText(this, "⏩ 10s", Toast.LENGTH_SHORT).show()
+                showVideoControls(autoHide = true)
             }
         )
 
@@ -932,7 +957,11 @@ class MainActivity : AppCompatActivity() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         val params = watchVideoBox.layoutParams
         if (enable) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            requestedOrientation = if (currentVideoHeight > currentVideoWidth && currentVideoWidth > 0) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
             watchDetailsScroll.visibility = View.GONE
             params.height = ViewGroup.LayoutParams.MATCH_PARENT
             btnFullscreen.setImageResource(R.drawable.ic_fullscreen_exit)
@@ -1212,7 +1241,7 @@ class MainActivity : AppCompatActivity() {
         val channel = streams.channel.ifBlank { item.subtitle }
 
         if (isAudioMode && !streams.audioUrl.isNullOrBlank()) {
-            c.setMediaItem(buildMediaItem(streams.audioUrl, title, channel, item.thumbnailUrl), resumePosMs)
+            c.setMediaItem(buildMediaItem(streams.audioUrl, title, channel, item.thumbnailUrl, userAgent = streams.userAgent), resumePosMs)
             c.prepare()
             c.play()
             return
@@ -1233,14 +1262,15 @@ class MainActivity : AppCompatActivity() {
                 title = title,
                 artist = channel,
                 artworkUrl = item.thumbnailUrl,
-                extraAudioUrl = chosenFormat.audioUrl
+                extraAudioUrl = chosenFormat.audioUrl,
+                userAgent = streams.userAgent
             )
             c.setMediaItem(mergedItem, resumePosMs)
             c.prepare()
             c.play()
         } else {
             val fallbackUrl = chosenFormat?.videoUrl ?: streams.progressiveUrl ?: streams.audioUrl ?: return
-            c.setMediaItem(buildMediaItem(fallbackUrl, title, channel, item.thumbnailUrl), resumePosMs)
+            c.setMediaItem(buildMediaItem(fallbackUrl, title, channel, item.thumbnailUrl, userAgent = streams.userAgent), resumePosMs)
             c.prepare()
             c.play()
         }
@@ -1344,11 +1374,15 @@ class MainActivity : AppCompatActivity() {
         title: String,
         artist: String,
         artworkUrl: String?,
-        extraAudioUrl: String? = null
+        extraAudioUrl: String? = null,
+        userAgent: String? = null
     ): MediaItem {
         val extras = Bundle().apply {
             if (!extraAudioUrl.isNullOrBlank()) {
                 putString(PlaybackService.EXTRA_AUDIO_URL, extraAudioUrl)
+            }
+            if (!userAgent.isNullOrBlank()) {
+                putString(PlaybackService.EXTRA_USER_AGENT, userAgent)
             }
         }
         val metaBuilder = MediaMetadata.Builder()

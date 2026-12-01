@@ -36,7 +36,8 @@ object YouTubeStreamResolver {
         val hdVideoUrl: String?,
         val audioUrl: String?,
         val videoFormats: List<FormatOption>,
-        val audioFormats: List<FormatOption>
+        val audioFormats: List<FormatOption>,
+        val userAgent: String = VR_USER_AGENT
     ) {
         val hasPlayableStream: Boolean
             get() = !progressiveUrl.isNullOrBlank() ||
@@ -60,7 +61,7 @@ object YouTubeStreamResolver {
             return vrResult
         }
 
-        return fetchFromPlayerApi(
+        val iosResult = fetchFromPlayerApi(
             videoId = videoId,
             clientName = "IOS",
             clientVersion = "20.10.4",
@@ -70,6 +71,21 @@ object YouTubeStreamResolver {
             osName = "iPhone",
             osVersion = "18.3.2.22D82",
             androidSdk = null
+        )
+        if (iosResult != null && iosResult.hasPlayableStream) {
+            return iosResult
+        }
+
+        return fetchFromPlayerApi(
+            videoId = videoId,
+            clientName = "ANDROID",
+            clientVersion = "19.29.37",
+            userAgent = "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip",
+            deviceMake = "Google",
+            deviceModel = "Pixel 8",
+            osName = "Android",
+            osVersion = "14",
+            androidSdk = 34
         )
     }
 
@@ -94,7 +110,7 @@ object YouTubeStreamResolver {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("User-Agent", userAgent)
-                setRequestProperty("X-YouTube-Client-Name", if (clientName == "ANDROID_VR") "28" else "5")
+                setRequestProperty("X-YouTube-Client-Name", when (clientName) { "ANDROID_VR" -> "28"; "IOS" -> "5"; else -> "3" })
                 setRequestProperty("X-YouTube-Client-Version", clientVersion)
             }
 
@@ -189,7 +205,8 @@ object YouTubeStreamResolver {
                 hdVideoUrl = hdVideoUrl,
                 audioUrl = audioUrl,
                 videoFormats = allVideoFormats.sortedByDescending { it.height },
-                audioFormats = audioChoices
+                audioFormats = audioChoices,
+                userAgent = userAgent
             )
         } catch (_: Exception) {
             null

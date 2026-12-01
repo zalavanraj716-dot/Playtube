@@ -1,6 +1,7 @@
 package com.example.playtube
 
 import android.annotation.SuppressLint
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -8,25 +9,42 @@ import kotlin.math.abs
 
 object WatchGestureHelper {
 
-    /**
-     * Video box par:
-     * - Single Tap -> Controls show / hide (Image 1 <-> Image 2)
-     * - Swipe Down -> Floating PiP video popup ma minimize (Image 3)
-     */
     @SuppressLint("ClickableViewAccessibility")
     fun attachVideoBoxGestures(
         videoBox: View,
         watchSheet: View,
         isFullscreenProvider: () -> Boolean,
         onSingleTap: () -> Unit,
-        onSwipeDownMinimize: () -> Unit
+        onSwipeDownMinimize: () -> Unit,
+        onDoubleTapLeft: () -> Unit = {},
+        onDoubleTapRight: () -> Unit = {}
     ) {
         val touchSlop = ViewConfiguration.get(videoBox.context).scaledTouchSlop
         var downX = 0f
         var downY = 0f
         var swipingDown = false
 
+        val gestureDetector = GestureDetector(
+            videoBox.context,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (!swipingDown) onSingleTap()
+                    return true
+                }
+
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (e.x < videoBox.width / 2f) {
+                        onDoubleTapLeft()
+                    } else {
+                        onDoubleTapRight()
+                    }
+                    return true
+                }
+            }
+        )
+
         videoBox.setOnTouchListener { _, event ->
+            gestureDetector.onTouchEvent(event)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
@@ -47,14 +65,10 @@ object WatchGestureHelper {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    val dx = event.rawX - downX
                     val dy = event.rawY - downY
                     watchSheet.animate().translationY(0f).alpha(1f).setDuration(150).start()
-
                     if (swipingDown && dy > 130f) {
                         onSwipeDownMinimize()
-                    } else if (!swipingDown && abs(dx) <= touchSlop && abs(dy) <= touchSlop) {
-                        onSingleTap()
                     }
                     swipingDown = false
                     true
@@ -69,10 +83,6 @@ object WatchGestureHelper {
         }
     }
 
-    /**
-     * Floating Popup Video ne screen par game tya drag kari ne mukva mate (Image 3)
-     * Ane tap karta fari full watch screen kholva mate
-     */
     @SuppressLint("ClickableViewAccessibility")
     fun makeDraggablePopup(
         pipCard: View,

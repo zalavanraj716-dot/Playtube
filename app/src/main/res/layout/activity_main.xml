@@ -93,7 +93,7 @@
                 android:layout_height="match_parent"
                 app:surface_type="texture_view"
                 app:use_controller="false"
-                app:resize_mode="fill" />
+                app:resize_mode="fit" />
 
             <ProgressBar android:id="@+id/videoBufferingSpinner" android:indeterminateTint="#FF0000" android:layout_gravity="center" android:layout_height="44dp" android:layout_width="44dp" android:visibility="gone"/>
 
@@ -242,7 +242,7 @@
                 android:layout_height="match_parent"
                 app:surface_type="texture_view"
                 app:use_controller="false"
-                app:resize_mode="fill" />
+                app:resize_mode="fit" />
 
             <ImageView android:background="#1A1A2E" android:id="@+id/ivPipAudioBg" android:layout_height="match_parent" android:layout_width="match_parent" android:padding="32dp" android:src="@drawable/ic_music" android:visibility="gone"/>
 
