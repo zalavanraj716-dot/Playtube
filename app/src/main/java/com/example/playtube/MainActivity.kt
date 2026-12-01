@@ -825,8 +825,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSeekbarAndTime(posMs: Long, durMs: Long) {
         if (durMs > 0L) {
-            watchSeekBar.max = durMs.toInt()
-            watchSeekBar.progress = posMs.toInt()
+            val safeDur = durMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val safePos = posMs.coerceIn(0L, safeDur.toLong()).toInt()
+            watchSeekBar.max = safeDur
+            watchSeekBar.progress = safePos
             tvTimeIndicator.text =
                 "${OnlineApiClient.formatSeconds(posMs / 1000L)} / ${OnlineApiClient.formatSeconds(durMs / 1000L)}"
         } else {

@@ -80,7 +80,7 @@ class PlaybackService : MediaSessionService() {
             .setMediaSourceFactory(mergingFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
