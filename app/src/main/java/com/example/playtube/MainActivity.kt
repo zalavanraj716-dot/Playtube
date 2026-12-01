@@ -1487,6 +1487,13 @@ class MainActivity : AppCompatActivity() {
 
         val injectCleanPlayerJs = """
             (function() {
+                try {
+                    Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
+                    Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
+                    document.addEventListener('visibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
+                    window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
+                } catch(e) {}
+
                 function applyCss() {
                     if (!document.head) return;
                     var style = document.getElementById('pt-clean-style');
@@ -1495,9 +1502,10 @@ class MainActivity : AppCompatActivity() {
                         style.id = 'pt-clean-style';
                         style.textContent =
                             'html, body, ytm-app, #app { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; height: 100% !important; width: 100% !important; }' +
-                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-chrome-top { display: none !important; visibility: hidden !important; height: 0 !important; max-height: 0 !important; }' +
-                            '#player-container-id, .player-container, #player, .html5-video-player, .html5-video-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 99999 !important; background: #000 !important; }' +
-                            'video, video.html5-main-video { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: contain !important; background: #000 !important; }';
+                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button { display: none !important; visibility: hidden !important; height: 0 !important; max-height: 0 !important; }' +
+                            '#player-container-id, .player-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 99999 !important; background: #000 !important; }' +
+                            '#player, .html5-video-player { width: 100% !important; height: 100% !important; background: #000 !important; }' +
+                            'video.html5-main-video { width: 100% !important; height: 100% !important; object-fit: contain !important; }';
                         document.head.appendChild(style);
                     }
                     document.documentElement.style.setProperty('--ytm-header-height', '0px');
@@ -1515,7 +1523,11 @@ class MainActivity : AppCompatActivity() {
             })();
         """.trimIndent()
 
-        val wv = fallbackWebView ?: WebView(this).apply {
+        val wv = fallbackWebView ?: object : WebView(this) {
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(View.VISIBLE)
+            }
+        }.apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
