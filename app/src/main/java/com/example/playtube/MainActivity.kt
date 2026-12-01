@@ -18,6 +18,7 @@ import android.os.Looper
 import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
@@ -292,6 +293,7 @@ class MainActivity : AppCompatActivity() {
         setupWatchGesturesAndControls()
         setupFeedListeners()
         addHomeRefreshButton()
+        setupPullToRefresh()
         setupBackNavigation()
         requestStartupPermissions()
         loadCurrentTab()
@@ -1518,6 +1520,32 @@ class MainActivity : AppCompatActivity() {
         homeTopBar.addView(refreshBtn, insertIdx)
     }
 
+    private fun setupPullToRefresh() {
+        var startY = 0f
+        var triggered = false
+        val thresholdPx = 140f * resources.displayMetrics.density
+        recyclerView.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startY = event.rawY
+                    triggered = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = event.rawY - startY
+                    if (!recyclerView.canScrollVertically(-1) && dy > thresholdPx && !triggered) {
+                        triggered = true
+                        Toast.makeText(this@MainActivity, "Refreshing...", Toast.LENGTH_SHORT).show()
+                        if (etSearch.text.isNotBlank()) runSearchAction() else loadCurrentTab()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    triggered = false
+                }
+            }
+            false
+        }
+    }
+
     private fun exitWebFullscreen() {
         customFullscreenView?.let { v ->
             rootContainer.removeView(v)
@@ -1558,15 +1586,15 @@ class MainActivity : AppCompatActivity() {
                         style = document.createElement('style');
                         style.id = 'pt-clean-style';
                         style.textContent =
-                            'html, body, ytm-app, #app, .page-container, ytm-watch { margin: 0 !important; padding: 0 !important; top: 0 !important; background: #000 !important; overflow: hidden !important; height: 100% !important; width: 100% !important; }' +
-                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; visibility: hidden !important; opacity: 0 !important; height: 0 !important; max-height: 0 !important; pointer-events: none !important; }' +
-                            '#player-container-id, .player-container, .player-size { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; transform: none !important; z-index: 10 !important; background: #000 !important; }' +
-                            '#player, .html5-video-player, .html5-video-container { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; padding: 0 !important; margin: 0 !important; background: #000 !important; }' +
-                            'video.html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; }' +
+                            'html, body { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; }' +
+                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; height: 0 !important; }' +
+                            '#player-container-id, .player-container { top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; width: 100vw !important; height: 100vh !important; background: #000 !important; }' +
+                            '.html5-video-player, .html5-video-container, video.html5-main-video { width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; object-fit: contain !important; }' +
                             'dialog, [role="dialog"], [role="menu"], .bottom-sheet-container, ytm-bottom-sheet-renderer, .menu-container, .ytm-menu-popup-renderer, .yt-spec-bottom-sheet-layout, c3-overlay { z-index: 999999 !important; max-height: 96vh !important; overflow-y: auto !important; visibility: visible !important; pointer-events: auto !important; }';
                         document.head.appendChild(style);
                     }
                     document.documentElement.style.setProperty('--ytm-header-height', '0px');
+                    window.scrollTo(0, 0);
                 }
 
                 function attachSmoothSeekHook() {
@@ -1649,8 +1677,10 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             setBackgroundColor(Color.BLACK)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
@@ -1725,8 +1755,10 @@ class MainActivity : AppCompatActivity() {
             watchVideoBox.addView(this)
             fallbackWebView = this
         }
+        wv.onResume()
         wv.visibility = View.VISIBLE
         wv.bringToFront()
+        wv.requestFocus()
         wv.loadUrl("https://m.youtube.com/watch?v=$videoId")
     }
 
