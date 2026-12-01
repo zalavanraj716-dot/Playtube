@@ -1715,11 +1715,16 @@ class MainActivity : AppCompatActivity() {
     private fun showWebFallback(videoId: String) {
         if (videoId.isBlank()) return
         videoBufferingSpinner.visibility = View.GONE
+        watchPlayerView.player = null
         watchPlayerView.visibility = View.GONE
         videoControlsOverlay.visibility = View.GONE
         mediaController?.pause()
         mediaController?.stop()
         mediaController?.clearMediaItems()
+
+        val gapPx = (4 * resources.displayMetrics.density).toInt()
+        watchVideoBox.setBackgroundColor(Color.parseColor("#121212"))
+        watchVideoBox.setPadding(gapPx, gapPx, gapPx, gapPx)
 
         val injectCleanPlayerJs = """
             (function() {
@@ -1733,9 +1738,13 @@ class MainActivity : AppCompatActivity() {
                 function applyCss() {
                     if (!document.head) return;
                     var vp = document.querySelector('meta[name="viewport"]');
-                    if (vp) {
-                        vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+                    if (!vp) {
+                        vp = document.createElement('meta');
+                        vp.name = 'viewport';
+                        document.head.appendChild(vp);
                     }
+                    vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+
                     var style = document.getElementById('pt-clean-style');
                     if (!style) {
                         style = document.createElement('style');
@@ -1743,9 +1752,10 @@ class MainActivity : AppCompatActivity() {
                         style.textContent =
                             'html, body, ytm-app, #app, .page-container, ytm-watch { margin: 0 !important; padding: 0 !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; background: #000 !important; overflow: hidden !important; }' +
                             'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; height: 0 !important; max-height: 0 !important; }' +
-                            '#player-container-id, .player-container, .player-size, #player, .html5-video-player, .html5-video-container { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; min-width: 100% !important; min-height: 100% !important; margin: 0 !important; padding: 0 !important; z-index: 10 !important; background: #000 !important; }' +
-                            'video, video.html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; object-fit: contain !important; background: #000 !important; }' +
-                            '.player-controls-overlay, .player-controls-top, .player-controls-bottom, .player-controls-middle, .ytp-chrome-bottom { z-index: 50 !important; }' +
+                            '#player-container-id, .player-container { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; z-index: 10 !important; background: #000 !important; }' +
+                            '#player, .html5-video-player, .html5-video-container { position: relative !important; width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; background: #000 !important; }' +
+                            'video, video.html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; background: #000 !important; z-index: 1 !important; }' +
+                            '.player-controls-overlay, .player-controls-top, .player-controls-bottom, .player-controls-middle, .ytp-chrome-bottom { z-index: 50 !important; pointer-events: auto !important; }' +
                             'dialog, [role="dialog"], [role="menu"], .bottom-sheet-container, ytm-bottom-sheet-renderer, .menu-container, .ytm-menu-popup-renderer, .yt-spec-bottom-sheet-layout, c3-overlay { z-index: 999999 !important; max-height: 96vh !important; overflow-y: auto !important; visibility: visible !important; pointer-events: auto !important; }';
                         document.head.appendChild(style);
                     }
@@ -1804,6 +1814,8 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 applyCss();
+                window.addEventListener('yt-navigate-finish', applyCss);
+                window.addEventListener('resize', applyCss);
                 setTimeout(applyCss, 500);
                 setTimeout(function() {
                     applyCss();
@@ -1833,6 +1845,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             setBackgroundColor(Color.BLACK)
             isFocusable = true
             isFocusableInTouchMode = true
@@ -1842,7 +1855,7 @@ class MainActivity : AppCompatActivity() {
             settings.mediaPlaybackRequiresUserGesture = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             settings.cacheMode = WebSettings.LOAD_DEFAULT
-            settings.useWideViewPort = false
+            settings.useWideViewPort = true
             settings.loadWithOverviewMode = false
             settings.setSupportZoom(false)
             settings.userAgentString =
@@ -1919,11 +1932,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun hideWebFallback() {
+        watchVideoBox.setPadding(0, 0, 0, 0)
+        watchVideoBox.setBackgroundColor(Color.BLACK)
         fallbackWebView?.let { wv ->
             wv.loadUrl("about:blank")
             wv.visibility = View.GONE
         }
         watchPlayerView.visibility = View.VISIBLE
+        attachActivePlayerSurface()
     }
 
 }
