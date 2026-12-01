@@ -21,6 +21,7 @@ import android.text.TextWatcher
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -307,6 +308,31 @@ class MainActivity : AppCompatActivity() {
         setupFeedListeners()
         addHomeRefreshButton()
         setupPullToRefresh()
+        WebPlaybackBridge.uiCommandHandler = object : WebPlaybackBridge.UiCommandHandler {
+            override fun onWebMediaCommand(command: String, seekPosMs: Long) {
+                runOnUiThread {
+                    when (command) {
+                        "PLAY" -> fallbackWebView?.evaluateJavascript(
+                            "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.volume=1.0;v.play().catch(function(){});}})();",
+                            null
+                        )
+                        "PAUSE" -> fallbackWebView?.evaluateJavascript(
+                            "(function(){var v=document.querySelector('video');if(v){v.pause();}})();",
+                            null
+                        )
+                        "NEXT" -> playNextRelatedOnline()
+                        "PREV" -> playPreviousRelatedOnline()
+                        "SEEK" -> {
+                            val sec = seekPosMs / 1000.0
+                            fallbackWebView?.evaluateJavascript(
+                                "(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=$sec;}})();",
+                                null
+                            )
+                        }
+                    }
+                }
+            }
+        }
         setupBackNavigation()
         requestStartupPermissions()
         loadCurrentTab()
@@ -1345,7 +1371,7 @@ class MainActivity : AppCompatActivity() {
         currentResolvedStreams = null
         videoBufferingSpinner.visibility = View.GONE
 
-        val mediaItems = items.mapNotNull { it.localUri?.let { uri -> buildMediaItem(uri, it.title, it.subtitle, null) } }
+        val mediaItems = items.mapNotNull { it.localUri?.let { uri -> buildMediaItem(uri, it.title, it.subtitle, it.thumbnailUrl) } }
         if (mediaItems.isEmpty()) return
         val selected = items[startIndex]
         currentPlayingItem = selected
@@ -1778,6 +1804,38 @@ class MainActivity : AppCompatActivity() {
                         if (wasPlayingBeforeSeek && v.paused) {
                             v.play().catch(function(){});
                         }
+                        if (window.AndroidBridge) {
+                            AndroidBridge.onState(!v.paused, Math.floor((v.currentTime||0)*1000), Math.floor((isFinite(v.duration)?v.duration:0)*1000));
+                        }
+                    });
+                    v.addEventListener('play', function() {
+                        if (window.AndroidBridge) {
+                            AndroidBridge.onState(true, Math.floor((v.currentTime||0)*1000), Math.floor((isFinite(v.duration)?v.duration:0)*1000));
+                        }
+                    });
+                    v.addEventListener('pause', function() {
+                        if (window.AndroidBridge) {
+                            AndroidBridge.onState(false, Math.floor((v.currentTime||0)*1000), Math.floor((isFinite(v.duration)?v.duration:0)*1000));
+                        }
+                    });
+                    v.addEventListener('loadedmetadata', function() {
+                        if (window.AndroidBridge) {
+                            AndroidBridge.onState(!v.paused, Math.floor((v.currentTime||0)*1000), Math.floor((isFinite(v.duration)?v.duration:0)*1000));
+                        }
+                    });
+                    v.addEventListener('timeupdate', function() {
+                        var now = Date.now();
+                        if (!v.__ptLastSync || now - v.__ptLastSync > 1200) {
+                            v.__ptLastSync = now;
+                            if (window.AndroidBridge) {
+                                AndroidBridge.onState(!v.paused, Math.floor((v.currentTime||0)*1000), Math.floor((isFinite(v.duration)?v.duration:0)*1000));
+                            }
+                        }
+                    });
+                    v.addEventListener('ended', function() {
+                        if (window.AndroidBridge) {
+                            AndroidBridge.onEnded();
+                        }
                     });
                 }
 
@@ -1921,6 +1979,19 @@ class MainActivity : AppCompatActivity() {
                     view?.evaluateJavascript(injectCleanPlayerJs, null)
                 }
             }
+            addJavascriptInterface(object {
+                @JavascriptInterface
+                fun onState(playing: Boolean, posMs: Long, durMs: Long) {
+                    WebPlaybackBridge.updatePlaybackState(playing, posMs, durMs)
+                }
+
+                @JavascriptInterface
+                fun onEnded() {
+                    runOnUiThread {
+                        if (isPlayingOnline) playNextRelatedOnline()
+                    }
+                }
+            }, "AndroidBridge")
             watchVideoBox.addView(this)
             fallbackWebView = this
         }
@@ -1928,10 +1999,22 @@ class MainActivity : AppCompatActivity() {
         wv.visibility = View.VISIBLE
         wv.bringToFront()
         wv.requestFocus()
+        val activeItem = currentPlayingItem
+        WebPlaybackBridge.startWebPlayback(
+            id = videoId,
+            videoTitle = activeItem?.title ?: tvWatchTitle.text?.toString().orEmpty(),
+            channelName = activeItem?.subtitle ?: tvWatchChannel.text?.toString().orEmpty(),
+            thumbUrl = activeItem?.thumbnailUrl,
+            durMs = (activeItem?.durationSec ?: 0L) * 1000L
+        )
+        try {
+            startService(Intent(this, PlaybackService::class.java))
+        } catch (_: Exception) {}
         wv.loadUrl("https://m.youtube.com/watch?v=$videoId")
     }
 
     private fun hideWebFallback() {
+        WebPlaybackBridge.stopWebPlayback()
         watchVideoBox.setPadding(0, 0, 0, 0)
         watchVideoBox.setBackgroundColor(Color.BLACK)
         fallbackWebView?.let { wv ->
@@ -1940,6 +2023,12 @@ class MainActivity : AppCompatActivity() {
         }
         watchPlayerView.visibility = View.VISIBLE
         attachActivePlayerSurface()
+    }
+
+
+    override fun onDestroy() {
+        WebPlaybackBridge.uiCommandHandler = null
+        super.onDestroy()
     }
 
 }
