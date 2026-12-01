@@ -23,6 +23,7 @@ import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -1482,6 +1483,76 @@ class MainActivity : AppCompatActivity() {
         videoControlsOverlay.visibility = View.GONE
         mediaController?.stop()
 
+        val injectCleanPlayerJs = """
+            (function() {
+                function cleanUi() {
+                    var style = document.getElementById('pt-clean-style');
+                    if (!style) {
+                        style = document.createElement('style');
+                        style.id = 'pt-clean-style';
+                        style.innerHTML = `
+                            html, body {
+                                margin: 0 !important;
+                                padding: 0 !important;
+                                background: #000 !important;
+                                overflow: hidden !important;
+                                height: 100% !important;
+                                width: 100% !important;
+                            }
+                            ytm-mobile-topbar-renderer,
+                            .mobile-topbar-header,
+                            header,
+                            .watch-below-the-player,
+                            ytm-watch-flexy > *:not(.player-container):not(#player-container-id),
+                            ytm-single-column-watch-next-results-renderer,
+                            ytm-slim-video-metadata-section-renderer,
+                            ytm-item-section-renderer,
+                            ytm-app-banner,
+                            .ytm-autonav-bar,
+                            .open-app-button {
+                                display: none !important;
+                                visibility: hidden !important;
+                                height: 0 !important;
+                            }
+                            #player-container-id,
+                            .player-container,
+                            #player,
+                            .html5-video-player,
+                            .html5-video-container {
+                                position: fixed !important;
+                                top: 0 !important;
+                                left: 0 !important;
+                                width: 100vw !important;
+                                height: 100vh !important;
+                                max-width: 100vw !important;
+                                max-height: 100vh !important;
+                                padding: 0 !important;
+                                margin: 0 !important;
+                                z-index: 99999 !important;
+                                background: #000 !important;
+                            }
+                            video, video.html5-main-video {
+                                position: fixed !important;
+                                top: 0 !important;
+                                left: 0 !important;
+                                width: 100vw !important;
+                                height: 100vh !important;
+                                object-fit: contain !important;
+                                background: #000 !important;
+                            }
+                        `;
+                        document.head.appendChild(style);
+                    }
+                    var v = document.querySelector('video');
+                    if (v && v.paused) {
+                        v.play().catch(function(){});
+                    }
+                }
+                cleanUi();
+                setInterval(cleanUi, 600);
+            })();
+        """.trimIndent()
+
         val wv = fallbackWebView ?: WebView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1492,29 +1563,34 @@ class MainActivity : AppCompatActivity() {
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
             settings.userAgentString =
-                "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
             webChromeClient = WebChromeClient()
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val u = request?.url?.toString().orEmpty()
+                    if (u.startsWith("intent://") || u.startsWith("vnd.youtube") || u.startsWith("market://")) {
+                        return true
+                    }
+                    return false
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    view?.evaluateJavascript(injectCleanPlayerJs, null)
+                }
+            }
             watchVideoBox.addView(this)
             fallbackWebView = this
         }
         wv.visibility = View.VISIBLE
         wv.bringToFront()
-        val html = """
-            <!DOCTYPE html>
-            <html>
-            <body style="margin:0;padding:0;background:#000;overflow:hidden;">
-            <iframe width="100%" height="100%"
-              style="position:fixed;top:0;left:0;width:100%;height:100%;border:0;"
-              src="https://www.youtube.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&modestbranding=1"
-              allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-              allowfullscreen>
-            </iframe>
-            </body>
-            </html>
-        """.trimIndent()
-        wv.loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "utf-8", null)
+        wv.loadUrl("https://m.youtube.com/watch?v=$videoId")
     }
 
     private fun hideWebFallback() {
