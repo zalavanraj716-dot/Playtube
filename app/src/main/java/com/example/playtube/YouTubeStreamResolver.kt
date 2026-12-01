@@ -10,6 +10,14 @@ object YouTubeStreamResolver {
 
     const val VR_USER_AGENT =
         "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L) gzip"
+    private const val WEB_USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    private val pipedInstances = listOf(
+        "https://pipedapi.kavin.rocks",
+        "https://api.piped.private.coffee",
+        "https://pipedapi.adminforge.de"
+    )
 
     data class FormatOption(
         val label: String,
@@ -46,91 +54,230 @@ object YouTubeStreamResolver {
     }
 
     fun resolve(videoId: String): ResolvedStreams? {
+        // 1. Try TVHTML5_SIMPLY_EMBEDDED_PLAYER (most reliable without PO token)
+        val tvResult = fetchFromPlayerApi(
+            videoId = videoId,
+            clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+            clientId = "85",
+            clientVersion = "2.0",
+            userAgent = WEB_USER_AGENT,
+            deviceMake = null,
+            deviceModel = null,
+            osName = null,
+            osVersion = null,
+            androidSdk = null,
+            isEmbedded = true
+        )
+        if (tvResult != null && tvResult.hasPlayableStream) return tvResult
+
+        // 2. Try ANDROID_VR
         val vrResult = fetchFromPlayerApi(
             videoId = videoId,
             clientName = "ANDROID_VR",
+            clientId = "28",
             clientVersion = "1.65.10",
             userAgent = VR_USER_AGENT,
             deviceMake = "Oculus",
             deviceModel = "Quest 3",
             osName = "Android",
             osVersion = "12L",
-            androidSdk = 32
+            androidSdk = 32,
+            isEmbedded = false
         )
-        if (vrResult != null && vrResult.hasPlayableStream) {
-            return vrResult
-        }
+        if (vrResult != null && vrResult.hasPlayableStream) return vrResult
 
+        // 3. Try IOS
         val iosResult = fetchFromPlayerApi(
             videoId = videoId,
             clientName = "IOS",
+            clientId = "5",
             clientVersion = "20.10.4",
             userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
             deviceMake = "Apple",
             deviceModel = "iPhone16,2",
             osName = "iPhone",
             osVersion = "18.3.2.22D82",
-            androidSdk = null
+            androidSdk = null,
+            isEmbedded = false
         )
-        if (iosResult != null && iosResult.hasPlayableStream) {
-            return iosResult
-        }
+        if (iosResult != null && iosResult.hasPlayableStream) return iosResult
 
-        return fetchFromPlayerApi(
-            videoId = videoId,
-            clientName = "ANDROID",
-            clientVersion = "19.29.37",
-            userAgent = "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip",
-            deviceMake = "Google",
-            deviceModel = "Pixel 8",
-            osName = "Android",
-            osVersion = "14",
-            androidSdk = 34
-        )
+        // 4. Fallback to Piped public instances
+        for (base in pipedInstances) {
+            val piped = fetchFromPiped(base, videoId)
+            if (piped != null && piped.hasPlayableStream) return piped
+        }
+        return null
+    }
+
+    private fun fetchFromPiped(baseUrl: String, videoId: String): ResolvedStreams? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val url = URL("$baseUrl/streams/$videoId")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10_000
+                readTimeout = 12_000
+                setRequestProperty("User-Agent", WEB_USER_AGENT)
+                setRequestProperty("Accept", "application/json")
+            }
+            if (conn.responseCode !in 200..299) return null
+            val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val json = JSONObject(raw)
+
+            val title = json.optString("title").orEmpty()
+            val channel = json.optString("uploader").orEmpty()
+            val description = json.optString("description").orEmpty()
+            val viewsText = formatViewCount(json.optLong("views", 0L).toString())
+
+            val audioStreams = json.optJSONArray("audioStreams")
+            val videoStreams = json.optJSONArray("videoStreams")
+
+            val audioChoices = mutableListOf<FormatOption>()
+            if (audioStreams != null) {
+                for (i in 0 until audioStreams.length()) {
+                    val a = audioStreams.optJSONObject(i) ?: continue
+                    val aUrl = a.optString("url")
+                    if (aUrl.isBlank()) continue
+                    val bitrate = a.optInt("bitrate", 128000)
+                    val kbps = (bitrate / 1000).coerceAtLeast(64)
+                    audioChoices.add(
+                        FormatOption(
+                            label = "Audio (${kbps}kbps)",
+                            tag = "Instant",
+                            height = 0,
+                            bitrate = bitrate,
+                            sizeBytes = a.optLong("contentLength", 0L),
+                            videoUrl = null,
+                            audioUrl = aUrl,
+                            isInstantProgressive = true,
+                            isAudioOnly = true
+                        )
+                    )
+                }
+            }
+            val bestAudio = audioChoices.maxByOrNull { it.bitrate }
+            val bestAudioUrl = bestAudio?.audioUrl
+
+            var progressiveUrl: String? = null
+            var bestProgHeight = -1
+            val videoChoices = mutableListOf<FormatOption>()
+
+            if (videoStreams != null) {
+                for (i in 0 until videoStreams.length()) {
+                    val v = videoStreams.optJSONObject(i) ?: continue
+                    val vUrl = v.optString("url")
+                    if (vUrl.isBlank()) continue
+                    val h = v.optInt("height", 0)
+                    val videoOnly = v.optBoolean("videoOnly", true)
+                    val bitrate = v.optInt("bitrate", 0)
+                    if (!videoOnly) {
+                        if (h > bestProgHeight) {
+                            bestProgHeight = h
+                            progressiveUrl = vUrl
+                        }
+                        videoChoices.add(
+                            FormatOption(
+                                label = "${if (h > 0) h else 360}p MP4",
+                                tag = "Instant",
+                                height = if (h > 0) h else 360,
+                                bitrate = bitrate,
+                                sizeBytes = v.optLong("contentLength", 0L),
+                                videoUrl = vUrl,
+                                audioUrl = null,
+                                isInstantProgressive = true,
+                                isAudioOnly = false
+                            )
+                        )
+                    } else if (!bestAudioUrl.isNullOrBlank() && h in 144..1080) {
+                        videoChoices.add(
+                            FormatOption(
+                                label = "${h}p HD",
+                                tag = "HD Mux",
+                                height = h,
+                                bitrate = bitrate,
+                                sizeBytes = v.optLong("contentLength", 0L) + (bestAudio?.sizeBytes ?: 0L),
+                                videoUrl = vUrl,
+                                audioUrl = bestAudioUrl,
+                                isInstantProgressive = false,
+                                isAudioOnly = false
+                            )
+                        )
+                    }
+                }
+            }
+
+            val sortedVideos = videoChoices.sortedByDescending { it.height }.distinctBy { it.height }
+            ResolvedStreams(
+                videoId = videoId,
+                title = title,
+                channel = channel,
+                description = description,
+                viewsText = viewsText,
+                progressiveUrl = progressiveUrl,
+                hdVideoUrl = sortedVideos.firstOrNull { !it.isInstantProgressive }?.videoUrl,
+                audioUrl = bestAudioUrl,
+                videoFormats = sortedVideos,
+                audioFormats = audioChoices.sortedByDescending { it.bitrate }.distinctBy { it.label },
+                userAgent = WEB_USER_AGENT
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     private fun fetchFromPlayerApi(
         videoId: String,
         clientName: String,
+        clientId: String,
         clientVersion: String,
         userAgent: String,
-        deviceMake: String,
-        deviceModel: String,
-        osName: String,
-        osVersion: String,
-        androidSdk: Int?
+        deviceMake: String?,
+        deviceModel: String?,
+        osName: String?,
+        osVersion: String?,
+        androidSdk: Int?,
+        isEmbedded: Boolean
     ): ResolvedStreams? {
         var conn: HttpURLConnection? = null
         return try {
             val url = URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 12000
-                readTimeout = 15000
+                connectTimeout = 12_000
+                readTimeout = 15_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("User-Agent", userAgent)
-                setRequestProperty("X-YouTube-Client-Name", when (clientName) { "ANDROID_VR" -> "28"; "IOS" -> "5"; else -> "3" })
+                setRequestProperty("X-YouTube-Client-Name", clientId)
                 setRequestProperty("X-YouTube-Client-Version", clientVersion)
             }
 
             val clientObj = JSONObject().apply {
                 put("clientName", clientName)
                 put("clientVersion", clientVersion)
-                put("deviceMake", deviceMake)
-                put("deviceModel", deviceModel)
                 put("userAgent", userAgent)
-                put("osName", osName)
-                put("osVersion", osVersion)
                 put("hl", "en")
                 put("gl", "IN")
-                if (androidSdk != null) {
-                    put("androidSdkVersion", androidSdk)
-                }
+                if (deviceMake != null) put("deviceMake", deviceMake)
+                if (deviceModel != null) put("deviceModel", deviceModel)
+                if (osName != null) put("osName", osName)
+                if (osVersion != null) put("osVersion", osVersion)
+                if (androidSdk != null) put("androidSdkVersion", androidSdk)
+            }
+
+            val contextObj = JSONObject().put("client", clientObj)
+            if (isEmbedded) {
+                contextObj.put(
+                    "thirdParty",
+                    JSONObject().put("embedUrl", "https://www.youtube.com/")
+                )
             }
 
             val body = JSONObject().apply {
-                put("context", JSONObject().put("client", clientObj))
+                put("context", contextObj)
                 put("videoId", videoId)
                 put("contentCheckOk", true)
                 put("racyCheckOk", true)
@@ -173,11 +320,6 @@ object YouTubeStreamResolver {
             val hdVideoUrl = adaptiveVideos.firstOrNull()?.videoUrl
 
             val allVideoFormats = mutableListOf<FormatOption>()
-            for (v in adaptiveVideos) {
-                if (v.height > progHeight || progressiveUrl.isNullOrBlank()) {
-                    allVideoFormats.add(v)
-                }
-            }
             if (!progressiveUrl.isNullOrBlank()) {
                 val h = if (progHeight > 0) progHeight else 360
                 allVideoFormats.add(
@@ -193,6 +335,11 @@ object YouTubeStreamResolver {
                         isAudioOnly = false
                     )
                 )
+            }
+            for (v in adaptiveVideos) {
+                if (v.height > progHeight || progressiveUrl.isNullOrBlank()) {
+                    allVideoFormats.add(v)
+                }
             }
 
             ResolvedStreams(

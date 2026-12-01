@@ -36,12 +36,7 @@ class PlaybackService : MediaSessionService() {
 
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(YouTubeStreamResolver.VR_USER_AGENT)
-            .setDefaultRequestProperties(
-                mapOf(
-                    "Referer" to "https://www.youtube.com/",
-                    "Origin" to "https://www.youtube.com"
-                )
-            )
+            .setDefaultRequestProperties(mapOf("Accept" to "*/*"))
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
             .setAllowCrossProtocolRedirects(true)
@@ -55,12 +50,7 @@ class PlaybackService : MediaSessionService() {
                     ?.takeIf { it.isNotBlank() } ?: YouTubeStreamResolver.VR_USER_AGENT
                 val itemHttpFactory = DefaultHttpDataSource.Factory()
                     .setUserAgent(ua)
-                    .setDefaultRequestProperties(
-                        mapOf(
-                            "Referer" to "https://www.youtube.com/",
-                            "Origin" to "https://www.youtube.com"
-                        )
-                    )
+                    .setDefaultRequestProperties(mapOf("Accept" to "*/*"))
                     .setConnectTimeoutMs(15_000)
                     .setReadTimeoutMs(20_000)
                     .setAllowCrossProtocolRedirects(true)
