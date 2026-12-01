@@ -24,6 +24,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebViewClient
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -61,6 +62,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.card.MaterialCardView
 import com.google.common.util.concurrent.ListenableFuture
+import java.io.ByteArrayInputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -1476,6 +1478,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isAdUrl(url: String): Boolean {
+        val u = url.lowercase(Locale.US)
+        return u.contains("doubleclick.net") ||
+            u.contains("googlesyndication.com") ||
+            u.contains("googleadservices.com") ||
+            u.contains("adservice.google.") ||
+            u.contains("/pagead/") ||
+            u.contains("/ptracking") ||
+            u.contains("/api/stats/ads") ||
+            u.contains("/youtubei/v1/ad_break") ||
+            u.contains("/get_midroll_info") ||
+            u.contains("adformat=") ||
+            u.contains("&ad_type=") ||
+            u.contains("adunit=")
+    }
+
     private fun showWebFallback(videoId: String) {
         if (videoId.isBlank()) return
         videoBufferingSpinner.visibility = View.GONE
@@ -1494,46 +1512,79 @@ class MainActivity : AppCompatActivity() {
                     window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
                 } catch(e) {}
 
-                function applyCssAndUnmute() {
-                    if (document.head) {
-                        var style = document.getElementById('pt-clean-style');
-                        if (!style) {
-                            style = document.createElement('style');
-                            style.id = 'pt-clean-style';
-                            style.textContent =
-                                'html, body, ytm-app, #app { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; height: 100% !important; width: 100% !important; }' +
-                                'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute { display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }' +
-                                '#player-container-id, .player-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 99999 !important; background: #000 !important; }' +
-                                '#player, .html5-video-player, .html5-video-container { position: relative !important; width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; background: #000 !important; }' +
-                                'video, video.html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; opacity: 1 !important; visibility: visible !important; }';
-                            document.head.appendChild(style);
+                function applyCss() {
+                    if (!document.head) return;
+                    var style = document.getElementById('pt-clean-style');
+                    if (!style) {
+                        style = document.createElement('style');
+                        style.id = 'pt-clean-style';
+                        style.textContent =
+                            'html, body, ytm-app, #app { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; height: 100% !important; width: 100% !important; }' +
+                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }' +
+                            '#player-container-id, .player-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 10 !important; background: #000 !important; }' +
+                            '#player, .html5-video-player, .html5-video-container { position: relative !important; width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; background: #000 !important; }' +
+                            'video, video.html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; opacity: 1 !important; visibility: visible !important; z-index: 1 !important; }' +
+                            '.player-controls-overlay, .player-controls-top, .player-controls-bottom, .player-controls-middle, .ytp-chrome-bottom { z-index: 50 !important; pointer-events: auto !important; }' +
+                            'dialog, [role="dialog"], [role="menu"], .bottom-sheet-container, ytm-bottom-sheet-renderer, .menu-container, .ytm-menu-popup-renderer, .yt-spec-bottom-sheet-layout, c3-overlay { z-index: 999999 !important; max-height: 96vh !important; overflow-y: auto !important; visibility: visible !important; pointer-events: auto !important; }';
+                        document.head.appendChild(style);
+                    }
+                    document.documentElement.style.setProperty('--ytm-header-height', '0px');
+                }
+
+                var wasAd = false;
+                function handleAdsAndSound() {
+                    var player = document.querySelector('#movie_player, .html5-video-player');
+                    var v = document.querySelector('video');
+                    var isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
+
+                    var skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[class*="skip-button"], button[class*="skip-ad"]');
+                    if (skipBtn) {
+                        try { skipBtn.click(); } catch(e) {}
+                    }
+
+                    if (isAd && v) {
+                        wasAd = true;
+                        v.muted = true;
+                        try {
+                            if (isFinite(v.duration) && v.duration > 0.5) {
+                                v.currentTime = v.duration - 0.1;
+                            }
+                            v.playbackRate = 16.0;
+                        } catch(e) {}
+                    } else if (v) {
+                        if (wasAd) {
+                            wasAd = false;
+                            try { v.playbackRate = 1.0; } catch(e) {}
                         }
-                        document.documentElement.style.setProperty('--ytm-header-height', '0px');
+                        if (v.muted) {
+                            v.muted = false;
+                            v.volume = 1.0;
+                        }
                     }
 
                     var unmuteBtn = document.querySelector('.ytp-unmute');
                     if (unmuteBtn) {
                         try { unmuteBtn.click(); } catch(e) {}
                     }
-                    var v = document.querySelector('video');
-                    if (v) {
-                        v.muted = false;
-                        v.volume = 1.0;
-                    }
                 }
 
-                applyCssAndUnmute();
-                setTimeout(applyCssAndUnmute, 400);
-                setTimeout(applyCssAndUnmute, 1000);
+                applyCss();
+                handleAdsAndSound();
+                setTimeout(applyCss, 500);
                 setTimeout(function() {
-                    applyCssAndUnmute();
+                    applyCss();
+                    handleAdsAndSound();
                     var v = document.querySelector('video');
                     if (v && v.paused && v.currentTime < 1) {
                         v.muted = false;
                         v.volume = 1.0;
                         v.play().catch(function(){});
                     }
-                }, 1600);
+                }, 1200);
+
+                if (!window.__ptAdInterval) {
+                    window.__ptAdInterval = setInterval(handleAdsAndSound, 350);
+                }
             })();
         """.trimIndent()
 
@@ -1558,6 +1609,21 @@ class MainActivity : AppCompatActivity() {
                 "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val reqUrl = request?.url?.toString().orEmpty()
+                    if (reqUrl.isNotBlank() && isAdUrl(reqUrl)) {
+                        return WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 override fun shouldOverrideUrlLoading(
                     view: WebView?,
                     request: WebResourceRequest?
