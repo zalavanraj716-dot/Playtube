@@ -1624,6 +1624,19 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         WindowCompat.getInsetsController(window, window.decorView)
             .show(WindowInsetsCompat.Type.systemBars())
+
+        fallbackWebView?.let { wv ->
+            wv.visibility = View.VISIBLE
+            wv.onResume()
+            wv.requestLayout()
+            wv.invalidate()
+            wv.postDelayed({
+                wv.evaluateJavascript(
+                    "(function(){window.__ptResumeAfterRotate=Date.now()+2000;window.dispatchEvent(new Event('resize'));var v=document.querySelector('video');if(v&&!v.ended){try{v.playbackRate=1.0;v.muted=false;v.volume=1.0;}catch(e){}if(v.paused){v.play().catch(function(){});}else{try{v.currentTime=v.currentTime;}catch(e){}}}})();",
+                    null
+                )
+            }, 250L)
+        }
     }
 
     private fun scheduleSearchSuggestions(rawQuery: String) {
@@ -1774,7 +1787,7 @@ class MainActivity : AppCompatActivity() {
                     window.addEventListener('blur', function(e) { e.stopImmediatePropagation(); }, true);
                 } catch(e) {}
 
-                window.__ptUserWantPlayUntil = Date.now() + 2500;
+                window.__ptResumeAfterRotate = Date.now() + 2000;
 
                 function applyCss() {
                     if (!document.head) return;
@@ -1809,11 +1822,11 @@ class MainActivity : AppCompatActivity() {
                     var isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
                     if (isAd) return;
                     var v = document.querySelector('video');
-                    if (v) {
+                    if (v && !v.ended) {
                         try { v.playbackRate = 1.0; } catch(e) {}
                         v.muted = false;
                         v.volume = 1.0;
-                        if (v.paused && !v.ended) {
+                        if (v.paused) {
                             if (player && typeof player.playVideo === 'function') {
                                 try { player.playVideo(); } catch(e) {}
                             }
@@ -1822,33 +1835,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                if (!window.__ptTapHooked) {
-                    window.__ptTapHooked = true;
-                    document.addEventListener('touchstart', function() {
-                        var v = document.querySelector('video');
-                        if (!v) return;
-                        if (v.paused) {
-                            window.__ptUserWantPlayUntil = Date.now() + 2500;
-                            setTimeout(forcePlayMainVideo, 80);
-                            setTimeout(forcePlayMainVideo, 300);
-                        } else {
-                            window.__ptUserWantPlayUntil = 0;
-                        }
-                    }, true);
-                }
-
                 function attachSmoothSeekHook() {
                     var v = document.querySelector('video');
                     if (!v || v.__ptHooked) return;
                     v.__ptHooked = true;
-                    window.__ptKeepPlaying = true;
-                    var origPause = v.pause.bind(v);
-                    v.pause = function() {
-                        if (window.__ptKeepPlaying && document.hidden) {
-                            return;
-                        }
-                        return origPause();
-                    };
                     v.muted = false;
                     v.volume = 1.0;
                     try { v.playbackRate = 1.0; } catch(e) {}
@@ -1874,8 +1864,8 @@ class MainActivity : AppCompatActivity() {
                     v.addEventListener('pause', function() {
                         var player = document.querySelector('#movie_player, .html5-video-player');
                         var isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
-                        if (!isAd && !v.ended && Date.now() < (window.__ptUserWantPlayUntil || 0)) {
-                            setTimeout(forcePlayMainVideo, 60);
+                        if (!isAd && !v.ended && Date.now() < (window.__ptResumeAfterRotate || 0)) {
+                            setTimeout(forcePlayMainVideo, 120);
                             return;
                         }
                         if (window.AndroidBridge) {
@@ -1884,7 +1874,7 @@ class MainActivity : AppCompatActivity() {
                     });
                     v.addEventListener('loadedmetadata', function() {
                         try { v.playbackRate = 1.0; } catch(e) {}
-                        if (Date.now() < (window.__ptUserWantPlayUntil || 0)) {
+                        if (Date.now() < (window.__ptResumeAfterRotate || 0)) {
                             forcePlayMainVideo();
                         }
                         if (window.AndroidBridge) {
@@ -1904,7 +1894,7 @@ class MainActivity : AppCompatActivity() {
                         var player = document.querySelector('#movie_player, .html5-video-player');
                         var isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
                         if (isAd) {
-                            window.__ptUserWantPlayUntil = Date.now() + 2500;
+                            window.__ptResumeAfterRotate = Date.now() + 2000;
                             setTimeout(forcePlayMainVideo, 150);
                             return;
                         }
@@ -1923,7 +1913,7 @@ class MainActivity : AppCompatActivity() {
 
                     if (isAd) {
                         wasAd = true;
-                        window.__ptUserWantPlayUntil = Date.now() + 3000;
+                        window.__ptResumeAfterRotate = Date.now() + 2500;
                         var skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[class*="skip-button"], button[class*="skip-ad"]');
                         if (skipBtn) {
                             try { skipBtn.click(); } catch(e) {}
@@ -1940,9 +1930,8 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         if (wasAd) {
                             wasAd = false;
-                            window.__ptUserWantPlayUntil = Date.now() + 2500;
-                            setTimeout(forcePlayMainVideo, 100);
-                            setTimeout(forcePlayMainVideo, 450);
+                            window.__ptResumeAfterRotate = Date.now() + 2000;
+                            setTimeout(forcePlayMainVideo, 120);
                         }
                         if (v && v.playbackRate !== 1.0) {
                             try { v.playbackRate = 1.0; } catch(e) {}
@@ -1951,12 +1940,18 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 applyCss();
-                window.addEventListener('yt-navigate-finish', function() {
-                    window.__ptUserWantPlayUntil = Date.now() + 2500;
-                    applyCss();
-                    setTimeout(forcePlayMainVideo, 400);
-                });
-                window.addEventListener('resize', applyCss);
+                if (!window.__ptFsHooked) {
+                    window.__ptFsHooked = true;
+                    document.addEventListener('fullscreenchange', function() {
+                        if (!document.fullscreenElement) {
+                            window.__ptResumeAfterRotate = Date.now() + 1800;
+                            setTimeout(applyCss, 150);
+                            setTimeout(forcePlayMainVideo, 250);
+                        }
+                    });
+                    window.addEventListener('resize', applyCss);
+                }
+
                 setTimeout(applyCss, 500);
                 setTimeout(function() {
                     applyCss();
@@ -1967,7 +1962,7 @@ class MainActivity : AppCompatActivity() {
                 }, 1000);
 
                 if (!window.__ptAdInterval) {
-                    window.__ptAdInterval = setInterval(handleAdsOnly, 700);
+                    window.__ptAdInterval = setInterval(handleAdsOnly, 750);
                 }
             })();
         """.trimIndent()
@@ -1981,7 +1976,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            setLayerType(View.LAYER_TYPE_NONE, null)
             setBackgroundColor(Color.BLACK)
             isFocusable = true
             isFocusableInTouchMode = true
