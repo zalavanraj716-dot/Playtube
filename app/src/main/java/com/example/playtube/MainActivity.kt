@@ -178,6 +178,8 @@ class MainActivity : AppCompatActivity() {
     private var isDescriptionExpanded = false
     private var pipInitializedPosition = false
     private var resolveRequestId = 0
+    private var refreshFeedIndex = 0
+    private val refreshTopics = listOf("new gujarati song 2026 official video", "new hindi song 2026 official video", "latest bollywood romantic songs 2026", "gujarati dj remix song 2026", "hindi lofi love songs 2026", "rakesh barot new song 2026", "gaman santhal new song 2026", "arijit singh new songs 2026", "gujarati love mashup song 2026", "superhit hindi songs 2026 video")
     private var hasRetriedOnlineError = false
     private var fallbackWebView: WebView? = null
     private var customFullscreenView: View? = null

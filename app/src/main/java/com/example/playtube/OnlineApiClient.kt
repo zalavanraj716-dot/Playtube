@@ -12,6 +12,19 @@ import java.net.URLEncoder
 import java.util.Locale
 
 object OnlineApiClient {
+    private val falatuKeywords = listOf(
+        "#shorts", "shorts", "status", "whatsapp status", "vlog", "daily vlog",
+        "news", "breaking news", "live news", "podcast", "interview", "reaction",
+        "prank", "comedy", "funny", "roast", "gameplay", "free fire", "bgmi",
+        "minecraft", "unboxing", "review", "tutorial", "how to", "trailer", "teaser"
+    )
+
+    private fun isFalatuVideo(title: String, durationSec: Long): Boolean {
+        val t = title.lowercase()
+        if (durationSec in 1L..75L) return true
+        return falatuKeywords.any { t.contains(it) }
+    }
+
 
     private const val PREFS = "playtube_prefs"
     private const val KEY_CUSTOM_SERVER = "custom_server"
