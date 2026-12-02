@@ -1775,9 +1775,10 @@ class MainActivity : AppCompatActivity() {
         mediaController?.stop()
         mediaController?.clearMediaItems()
 
-        val gapPx = (4 * resources.displayMetrics.density).toInt()
-        watchVideoBox.setBackgroundColor(Color.parseColor("#121212"))
-        watchVideoBox.setPadding(gapPx, gapPx, gapPx, gapPx)
+        destroyFallbackWebView()
+
+        watchVideoBox.setPadding(0, 0, 0, 0)
+        watchVideoBox.setBackgroundColor(Color.BLACK)
 
         val injectCleanPlayerJs = """
             (function() {
@@ -1790,34 +1791,33 @@ class MainActivity : AppCompatActivity() {
                     window.addEventListener('blur', function(e) { e.stopImmediatePropagation(); }, true);
                 } catch(e) {}
 
-                window.__ptResumeAfterRotate = Date.now() + 2000;
+                window.__ptResumeAfterRotate = Date.now() + 2500;
 
                 function applyCss() {
                     if (!document.head) return;
-                    var vp = document.querySelector('meta[name="viewport"]');
-                    if (!vp) {
-                        vp = document.createElement('meta');
-                        vp.name = 'viewport';
-                        document.head.appendChild(vp);
-                    }
-                    vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
-
                     var style = document.getElementById('pt-clean-style');
                     if (!style) {
                         style = document.createElement('style');
                         style.id = 'pt-clean-style';
                         style.textContent =
-                            'html, body, ytm-app, #app, .page-container, ytm-watch { margin: 0 !important; padding: 0 !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; background: #000 !important; overflow: hidden !important; }' +
-                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; height: 0 !important; max-height: 0 !important; }' +
-                            '#player-container-id, .player-container, .player-size { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; z-index: 10 !important; background: #000 !important; }' +
-                            '#player, .html5-video-player, .html5-video-container { position: relative !important; width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; background: #000 !important; }' +
-                            'video, video.html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; background: #000 !important; z-index: 1 !important; }' +
-                            '.player-controls-overlay, .player-controls-top, .player-controls-bottom, .player-controls-middle, .ytp-chrome-bottom { z-index: 50 !important; pointer-events: auto !important; }' +
+                            'html, body { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; }' +
+                            'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; height: 0 !important; }' +
+                            '#player-container-id { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; z-index: 10 !important; background: #000 !important; }' +
+                            '#player, .html5-video-player { width: 100% !important; height: 100% !important; }' +
+                            'video.html5-main-video { width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; object-fit: contain !important; opacity: 1 !important; visibility: visible !important; transform: translateZ(0) !important; }' +
                             'dialog, [role="dialog"], [role="menu"], .bottom-sheet-container, ytm-bottom-sheet-renderer, .menu-container, .ytm-menu-popup-renderer, .yt-spec-bottom-sheet-layout, c3-overlay { z-index: 999999 !important; max-height: 96vh !important; overflow-y: auto !important; visibility: visible !important; pointer-events: auto !important; }';
                         document.head.appendChild(style);
                     }
                     document.documentElement.style.setProperty('--ytm-header-height', '0px');
                     window.scrollTo(0, 0);
+                }
+
+                function forceRepaintVideo(v) {
+                    if (!v) return;
+                    try {
+                        v.style.opacity = '0.999';
+                        setTimeout(function() { v.style.opacity = '1'; }, 50);
+                    } catch(e) {}
                 }
 
                 function forcePlayMainVideo() {
@@ -1829,6 +1829,7 @@ class MainActivity : AppCompatActivity() {
                         try { v.playbackRate = 1.0; } catch(e) {}
                         v.muted = false;
                         v.volume = 1.0;
+                        forceRepaintVideo(v);
                         if (v.paused) {
                             if (player && typeof player.playVideo === 'function') {
                                 try { player.playVideo(); } catch(e) {}
@@ -1851,6 +1852,7 @@ class MainActivity : AppCompatActivity() {
                         wasPlayingBeforeSeek = !v.paused;
                     });
                     v.addEventListener('seeked', function() {
+                        forceRepaintVideo(v);
                         if (wasPlayingBeforeSeek && v.paused) {
                             v.play().catch(function(){});
                         }
@@ -1860,6 +1862,7 @@ class MainActivity : AppCompatActivity() {
                     });
                     v.addEventListener('play', function() {
                         try { v.playbackRate = 1.0; } catch(e) {}
+                        forceRepaintVideo(v);
                         if (window.AndroidBridge) {
                             AndroidBridge.onState(true, Math.floor((v.currentTime||0)*1000), Math.floor((isFinite(v.duration)?v.duration:0)*1000));
                         }
@@ -1877,6 +1880,7 @@ class MainActivity : AppCompatActivity() {
                     });
                     v.addEventListener('loadedmetadata', function() {
                         try { v.playbackRate = 1.0; } catch(e) {}
+                        forceRepaintVideo(v);
                         if (Date.now() < (window.__ptResumeAfterRotate || 0)) {
                             forcePlayMainVideo();
                         }
@@ -1955,7 +1959,7 @@ class MainActivity : AppCompatActivity() {
                     window.addEventListener('resize', applyCss);
                 }
 
-                setTimeout(applyCss, 500);
+                setTimeout(applyCss, 400);
                 setTimeout(function() {
                     applyCss();
                     attachSmoothSeekHook();
@@ -1970,7 +1974,7 @@ class MainActivity : AppCompatActivity() {
             })();
         """.trimIndent()
 
-        val wv = fallbackWebView ?: object : WebView(this) {
+        val wv = object : WebView(this) {
             override fun onWindowVisibilityChanged(visibility: Int) {
                 super.onWindowVisibilityChanged(View.VISIBLE)
             }
@@ -1990,7 +1994,7 @@ class MainActivity : AppCompatActivity() {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.useWideViewPort = true
-            settings.loadWithOverviewMode = false
+            settings.loadWithOverviewMode = true
             settings.setSupportZoom(false)
             settings.userAgentString =
                 "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
