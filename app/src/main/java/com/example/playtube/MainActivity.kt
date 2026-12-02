@@ -1765,6 +1765,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun destroyFallbackWebView() {
+        fallbackWebView?.let { wv ->
+            try {
+                wv.stopLoading()
+                wv.loadUrl("about:blank")
+                wv.onPause()
+                watchVideoBox.removeView(wv)
+                wv.destroy()
+            } catch (_: Exception) {}
+        }
+        fallbackWebView = null
+    }
+
     private fun showWebFallback(videoId: String) {
         if (videoId.isBlank()) return
         videoBufferingSpinner.visibility = View.GONE
