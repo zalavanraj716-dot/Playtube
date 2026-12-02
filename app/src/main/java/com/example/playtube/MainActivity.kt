@@ -1557,15 +1557,7 @@ class MainActivity : AppCompatActivity() {
         return u.contains("doubleclick.net") ||
             u.contains("googlesyndication.com") ||
             u.contains("googleadservices.com") ||
-            u.contains("adservice.google.") ||
-            u.contains("/pagead/") ||
-            u.contains("/ptracking") ||
-            u.contains("/api/stats/ads") ||
-            u.contains("/youtubei/v1/ad_break") ||
-            u.contains("/get_midroll_info") ||
-            u.contains("adformat=") ||
-            u.contains("&ad_type=") ||
-            u.contains("adunit=")
+            u.contains("adservice.google.")
     }
 
     private fun addHomeRefreshButton() {
@@ -1982,7 +1974,14 @@ class MainActivity : AppCompatActivity() {
                 }, 1000);
 
                 if (!window.__ptAdInterval) {
-                    window.__ptAdInterval = setInterval(handleAdsOnly, 750);
+                    window.__ptAdInterval = setInterval(function() {
+                        handleAdsOnly();
+                        var err = document.querySelector('.ytp-error, .ytm-player-error-message-renderer');
+                        if (err && err.offsetParent !== null && !window.__ptRetried) {
+                            window.__ptRetried = true;
+                            location.reload();
+                        }
+                    }, 750);
                 }
             })();
         """.trimIndent()
