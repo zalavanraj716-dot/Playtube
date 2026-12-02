@@ -6,6 +6,7 @@ import android.app.DownloadManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -356,6 +357,19 @@ class MainActivity : AppCompatActivity() {
             attachActivePlayerSurface()
             uiHandler.post(progressUpdateRunnable)
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (isPlayingOnline && fallbackWebView?.visibility == View.VISIBLE) {
+            fallbackWebView?.onResume()
+            fallbackWebView?.postDelayed({
+                fallbackWebView?.evaluateJavascript(
+                    "(function(){window.__ptResumeAfterRotate=Date.now()+2500;var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.muted=false;v.volume=1.0;v.play().catch(function(){});}})();",
+                    null
+                )
+            }, 250L)
+        }
     }
 
     override fun onPause() {
@@ -1623,14 +1637,9 @@ class MainActivity : AppCompatActivity() {
         fallbackWebView?.let { wv ->
             wv.visibility = View.VISIBLE
             wv.onResume()
-            wv.requestLayout()
-            wv.invalidate()
-            wv.postDelayed({
-                wv.evaluateJavascript(
-                    "(function(){window.__ptResumeAfterRotate=Date.now()+2000;window.dispatchEvent(new Event('resize'));var v=document.querySelector('video');if(v&&!v.ended){try{v.playbackRate=1.0;v.muted=false;v.volume=1.0;}catch(e){}if(v.paused){v.play().catch(function(){});}else{try{v.currentTime=v.currentTime;}catch(e){}}}})();",
-                    null
-                )
-            }, 250L)
+            val resumeJs = "(function(){window.__ptResumeAfterRotate=Date.now()+3000;var v=document.querySelector('video');if(v&&!v.ended){try{v.playbackRate=1.0;v.muted=false;v.volume=1.0;}catch(e){}if(v.paused){v.play().catch(function(){});}}})();"
+            wv.postDelayed({ wv.evaluateJavascript(resumeJs, null) }, 180L)
+            wv.postDelayed({ wv.evaluateJavascript(resumeJs, null) }, 600L)
         }
     }
 
@@ -1782,8 +1791,10 @@ class MainActivity : AppCompatActivity() {
 
         destroyFallbackWebView()
 
-        watchVideoBox.setPadding(0, 0, 0, 0)
-        watchVideoBox.setBackgroundColor(Color.BLACK)
+        // ~1mm (4dp) clean gap around the video player
+        val gapPx = (4 * resources.displayMetrics.density).toInt()
+        watchVideoBox.setBackgroundColor(Color.parseColor("#141414"))
+        watchVideoBox.setPadding(gapPx, gapPx, gapPx, gapPx)
 
         val injectCleanPlayerJs = """
             (function() {
@@ -1807,22 +1818,13 @@ class MainActivity : AppCompatActivity() {
                         style.textContent =
                             'html, body { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; }' +
                             'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, ytm-pivot-bar-renderer, .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer, ytm-app-banner, .ytm-autonav-bar, .open-app-button, .ytp-unmute, button.ytp-unmute, .video-ads, .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-player-overlay, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer { display: none !important; height: 0 !important; }' +
-                            '#player-container-id { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; z-index: 10 !important; background: #000 !important; }' +
-                            '#player, .html5-video-player { width: 100% !important; height: 100% !important; }' +
-                            'video.html5-main-video { width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; object-fit: contain !important; opacity: 1 !important; visibility: visible !important; transform: translateZ(0) !important; }' +
+                            'ytm-app, .page-container, ytm-watch { margin-top: 0 !important; padding-top: 0 !important; }' +
+                            '#player-container-id { top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }' +
                             'dialog, [role="dialog"], [role="menu"], .bottom-sheet-container, ytm-bottom-sheet-renderer, .menu-container, .ytm-menu-popup-renderer, .yt-spec-bottom-sheet-layout, c3-overlay { z-index: 999999 !important; max-height: 96vh !important; overflow-y: auto !important; visibility: visible !important; pointer-events: auto !important; }';
                         document.head.appendChild(style);
                     }
                     document.documentElement.style.setProperty('--ytm-header-height', '0px');
                     window.scrollTo(0, 0);
-                }
-
-                function forceRepaintVideo(v) {
-                    if (!v) return;
-                    try {
-                        v.style.opacity = '0.999';
-                        setTimeout(function() { v.style.opacity = '1'; }, 50);
-                    } catch(e) {}
                 }
 
                 function forcePlayMainVideo() {
@@ -1834,7 +1836,6 @@ class MainActivity : AppCompatActivity() {
                         try { v.playbackRate = 1.0; } catch(e) {}
                         v.muted = false;
                         v.volume = 1.0;
-                        forceRepaintVideo(v);
                         if (v.paused) {
                             if (player && typeof player.playVideo === 'function') {
                                 try { player.playVideo(); } catch(e) {}
@@ -1857,7 +1858,6 @@ class MainActivity : AppCompatActivity() {
                         wasPlayingBeforeSeek = !v.paused;
                     });
                     v.addEventListener('seeked', function() {
-                        forceRepaintVideo(v);
                         if (wasPlayingBeforeSeek && v.paused) {
                             v.play().catch(function(){});
                         }
@@ -1867,7 +1867,6 @@ class MainActivity : AppCompatActivity() {
                     });
                     v.addEventListener('play', function() {
                         try { v.playbackRate = 1.0; } catch(e) {}
-                        forceRepaintVideo(v);
                         if (window.AndroidBridge) {
                             AndroidBridge.onState(true, Math.floor((v.currentTime||0)*1000), Math.floor((isFinite(v.duration)?v.duration:0)*1000));
                         }
@@ -1885,7 +1884,6 @@ class MainActivity : AppCompatActivity() {
                     });
                     v.addEventListener('loadedmetadata', function() {
                         try { v.playbackRate = 1.0; } catch(e) {}
-                        forceRepaintVideo(v);
                         if (Date.now() < (window.__ptResumeAfterRotate || 0)) {
                             forcePlayMainVideo();
                         }
@@ -1956,9 +1954,10 @@ class MainActivity : AppCompatActivity() {
                     window.__ptFsHooked = true;
                     document.addEventListener('fullscreenchange', function() {
                         if (!document.fullscreenElement) {
-                            window.__ptResumeAfterRotate = Date.now() + 1800;
+                            window.__ptResumeAfterRotate = Date.now() + 2500;
                             setTimeout(applyCss, 150);
                             setTimeout(forcePlayMainVideo, 250);
+                            setTimeout(forcePlayMainVideo, 700);
                         }
                     });
                     window.addEventListener('resize', applyCss);
@@ -1995,7 +1994,6 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setLayerType(View.LAYER_TYPE_NONE, null)
             setBackgroundColor(Color.BLACK)
             isFocusable = true
             isFocusableInTouchMode = true
