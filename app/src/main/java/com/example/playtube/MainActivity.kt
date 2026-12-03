@@ -113,6 +113,7 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (playing) {
                             startBackgroundService()
+                            CookieManager.getInstance().flush()
                         }
                     }
                 }
@@ -173,7 +174,13 @@ class MainActivity : AppCompatActivity() {
                     request: WebResourceRequest?
                 ): Boolean {
                     val u = request?.url?.toString().orEmpty()
-                    return u.startsWith("intent://") || u.startsWith("vnd.youtube") || u.startsWith("market://")
+                    val lower = u.lowercase(Locale.US)
+                    // Block Google Account Login & Open-in-App intents
+                    return lower.startsWith("intent://") ||
+                        lower.startsWith("vnd.youtube") ||
+                        lower.startsWith("market://") ||
+                        lower.contains("accounts.google.com") ||
+                        lower.contains("/servicelogin")
                 }
 
                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -181,7 +188,7 @@ class MainActivity : AppCompatActivity() {
                     if (!url.isNullOrBlank()) {
                         currentUrl = url
                         updateSwipeRefreshEnabled(webView.scrollY)
-                        applyAccountVisibilityJs()
+                        view?.evaluateJavascript(buildSyncRouteJs(), null)
                     }
                 }
 
@@ -202,7 +209,8 @@ class MainActivity : AppCompatActivity() {
                     swipeRefresh.isRefreshing = false
                     updateSwipeRefreshEnabled(webView.scrollY)
                     view?.evaluateJavascript(buildYouTubeEnhanceJs(), null)
-                    applyAccountVisibilityJs()
+                    view?.evaluateJavascript(buildSyncRouteJs(), null)
+                    CookieManager.getInstance().flush()
                 }
             }
         }
@@ -255,6 +263,11 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("https://m.youtube.com/")
     }
 
+    override fun onPause() {
+        super.onPause()
+        CookieManager.getInstance().flush()
+    }
+
     private fun isHomeUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val clean = url.substringBefore("#").substringBefore("?").trimEnd('/')
@@ -263,38 +276,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSwipeRefreshEnabled(scrollY: Int) {
         swipeRefresh.isEnabled = (isHomeUrl(currentUrl) && scrollY == 0 && customFullscreenView == null)
-    }
-
-    private fun isSignedInToYouTube(): Boolean {
-        val cookies = CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty()
-        return cookies.contains("SAPISID=") || cookies.contains("__Secure-3PAPISID=")
-    }
-
-    private fun applyAccountVisibilityJs() {
-        val hideAccount = isSignedInToYouTube()
-        val js = if (hideAccount) {
-            """
-            (function(){
-                if (!document.head) return;
-                var s = document.getElementById('pt-hide-account');
-                if (!s) {
-                    s = document.createElement('style');
-                    s.id = 'pt-hide-account';
-                    s.textContent =
-                        'ytm-topbar-menu-button-renderer, button[aria-label*="Account"], button[aria-label*="account"], a[href*="accounts.google.com"], ytm-pivot-bar-item-renderer:last-child { display: none !important; }';
-                    document.head.appendChild(s);
-                }
-            })();
-            """.trimIndent()
-        } else {
-            """
-            (function(){
-                var s = document.getElementById('pt-hide-account');
-                if (s) s.remove();
-            })();
-            """.trimIndent()
-        }
-        webView.evaluateJavascript(js, null)
     }
 
     private fun startBackgroundService() {
@@ -323,6 +304,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun isAdOrTrackerUrl(url: String): Boolean {
         val u = url.lowercase(Locale.US)
+        // Block third-party ad networks only; keep watchtime/playback cookies working for recommendations
         return u.contains("doubleclick.net") ||
             u.contains("googlesyndication.com") ||
             u.contains("googleadservices.com") ||
@@ -330,10 +312,20 @@ class MainActivity : AppCompatActivity() {
             u.contains("google-analytics.com") ||
             u.contains("googletagmanager.com") ||
             u.contains("play.google.com/log") ||
-            u.contains("/youtubei/v1/log_event") ||
-            u.contains("/pagead/") ||
-            u.contains("/api/stats/ads")
+            u.contains("/pagead/adview") ||
+            u.contains("/pagead/conversion")
     }
+
+    private fun buildSyncRouteJs(): String = """
+        (function() {
+            var isWatch = location.pathname.indexOf('/watch') === 0;
+            if (isWatch) {
+                document.documentElement.classList.add('pt-watch-page');
+            } else {
+                document.documentElement.classList.remove('pt-watch-page');
+            }
+        })();
+    """.trimIndent()
 
     private fun buildYouTubeEnhanceJs(): String = """
         (function() {
@@ -349,7 +341,7 @@ class MainActivity : AppCompatActivity() {
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
             } catch(e) {}
 
-            // 2. Strip ads directly from YouTube player JSON (fetch hook)
+            // 2. Strip ads ONLY from /youtubei/v1/player (fast, no delay on /next)
             function stripAds(obj) {
                 if (!obj || typeof obj !== 'object') return obj;
                 try {
@@ -368,10 +360,9 @@ class MainActivity : AppCompatActivity() {
             if (origFetch) {
                 window.fetch = function() {
                     var url = (arguments[0] && arguments[0].url) ? arguments[0].url : String(arguments[0] || '');
-                    return origFetch.apply(this, arguments).then(function(res) {
-                        if (url.indexOf('/youtubei/v1/player') !== -1 || url.indexOf('/youtubei/v1/next') !== -1) {
-                            var clone = res.clone();
-                            return clone.json().then(function(data) {
+                    if (url.indexOf('/youtubei/v1/player') !== -1) {
+                        return origFetch.apply(this, arguments).then(function(res) {
+                            return res.clone().json().then(function(data) {
                                 stripAds(data);
                                 return new Response(JSON.stringify(data), {
                                     status: res.status,
@@ -379,30 +370,70 @@ class MainActivity : AppCompatActivity() {
                                     headers: res.headers
                                 });
                             }).catch(function() { return res; });
-                        }
-                        return res;
-                    });
+                        });
+                    }
+                    return origFetch.apply(this, arguments);
                 };
             }
 
-            // 3. Hide ad banners & promoted cards
-            function injectAdCss() {
-                if (!document.head || document.getElementById('pt-ad-css')) return;
+            // 3. Hide top bar on Watch page, hide "You/તમે" tab, hide Sign-In / Open App / Ads everywhere
+            function injectCleanCss() {
+                if (!document.head || document.getElementById('pt-clean-css')) return;
                 var style = document.createElement('style');
-                style.id = 'pt-ad-css';
+                style.id = 'pt-clean-css';
                 style.textContent =
-                    'ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module, ytm-app-banner, .open-app-button, ad-slot-renderer { display: none !important; }';
+                    'html.pt-watch-page ytm-mobile-topbar-renderer, html.pt-watch-page .mobile-topbar-header, html.pt-watch-page header { display: none !important; height: 0 !important; }' +
+                    'html.pt-watch-page ytm-app, html.pt-watch-page .page-container { padding-top: 0 !important; margin-top: 0 !important; }' +
+                    'ytm-pivot-bar-item-renderer:last-child { display: none !important; }' +
+                    'ytm-topbar-menu-button-renderer, ytm-app-banner, .open-app-button, a[href*="accounts.google.com"], button[aria-label*="Sign in"], button[aria-label*="Account"], ytm-upsell-dialog-renderer, ytm-mealbar-promo-renderer { display: none !important; }' +
+                    'ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module { display: none !important; }';
                 document.head.appendChild(style);
             }
-            injectAdCss();
+            injectCleanCss();
 
-            // 4. Fast fallback ad-skipper + Notification sync
+            function syncRouteClass() {
+                if (location.pathname.indexOf('/watch') === 0) {
+                    document.documentElement.classList.add('pt-watch-page');
+                } else {
+                    document.documentElement.classList.remove('pt-watch-page');
+                }
+            }
+            syncRouteClass();
+
+            // 4. Instant direct video play hook
+            function hookVideoElement(v) {
+                if (!v || v.__ptFastHook) return;
+                v.__ptFastHook = true;
+                v.addEventListener('loadedmetadata', function() {
+                    var p = document.querySelector('#movie_player, .html5-video-player');
+                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
+                    if (!isAd && v.paused && !v.ended) {
+                        v.muted = false;
+                        v.volume = 1.0;
+                        v.play().catch(function(){});
+                    }
+                });
+                v.addEventListener('canplay', function() {
+                    var p = document.querySelector('#movie_player, .html5-video-player');
+                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
+                    if (!isAd && !v.__ptAutoStarted && v.paused && !v.ended) {
+                        v.__ptAutoStarted = true;
+                        v.muted = false;
+                        v.volume = 1.0;
+                        v.play().catch(function(){});
+                    }
+                });
+            }
+
+            // 5. Fast ad-skipper + Notification sync
             var wasAd = false;
             setInterval(function() {
-                injectAdCss();
+                injectCleanCss();
+                syncRouteClass();
                 var player = document.querySelector('#movie_player, .html5-video-player');
                 var isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
                 var v = document.querySelector('video');
+                if (v) hookVideoElement(v);
 
                 if (isAd) {
                     wasAd = true;
@@ -415,8 +446,8 @@ class MainActivity : AppCompatActivity() {
                             v.playbackRate = 16.0;
                         } catch(e) {}
                     }
-                } else {
-                    if (wasAd && v) {
+                } else if (v) {
+                    if (wasAd) {
                         wasAd = false;
                         try {
                             v.playbackRate = 1.0;
@@ -424,7 +455,7 @@ class MainActivity : AppCompatActivity() {
                             v.volume = 1.0;
                             if (v.paused && !v.ended) v.play().catch(function(){});
                         } catch(e) {}
-                    } else if (v && v.playbackRate !== 1.0) {
+                    } else if (v.playbackRate !== 1.0) {
                         try { v.playbackRate = 1.0; } catch(e) {}
                     }
                 }
@@ -441,12 +472,13 @@ class MainActivity : AppCompatActivity() {
                         PlayTubeBridge.onVideoState(title || 'PlayTube', ch || 'YouTube', playing);
                     }
                 }
-            }, 300);
+            }, 350);
         })();
     """.trimIndent()
 
     override fun onDestroy() {
         PlayBridge.commandListener = null
+        CookieManager.getInstance().flush()
         super.onDestroy()
     }
 }
