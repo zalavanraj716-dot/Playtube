@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
 
     private var customFullscreenView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var currentUrl: String = "https://m.youtube.com/"
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,7 +103,7 @@ class MainActivity : AppCompatActivity() {
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
             setOnScrollChangeListener { _, _, scrollY, _, _ ->
-                swipeRefresh.isEnabled = (scrollY == 0 && customFullscreenView == null)
+                updateSwipeRefreshEnabled(scrollY)
             }
 
             addJavascriptInterface(object {
@@ -175,22 +176,44 @@ class MainActivity : AppCompatActivity() {
                     return u.startsWith("intent://") || u.startsWith("vnd.youtube") || u.startsWith("market://")
                 }
 
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    if (!url.isNullOrBlank()) {
+                        currentUrl = url
+                        updateSwipeRefreshEnabled(webView.scrollY)
+                        applyAccountVisibilityJs()
+                    }
+                }
+
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     super.onPageStarted(view, url, favicon)
+                    if (!url.isNullOrBlank()) {
+                        currentUrl = url
+                        updateSwipeRefreshEnabled(webView.scrollY)
+                    }
                     view?.evaluateJavascript(buildYouTubeEnhanceJs(), null)
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    if (!url.isNullOrBlank()) {
+                        currentUrl = url
+                    }
                     swipeRefresh.isRefreshing = false
+                    updateSwipeRefreshEnabled(webView.scrollY)
                     view?.evaluateJavascript(buildYouTubeEnhanceJs(), null)
+                    applyAccountVisibilityJs()
                 }
             }
         }
 
         swipeRefresh.addView(webView)
         swipeRefresh.setOnRefreshListener {
-            webView.reload()
+            if (isHomeUrl(currentUrl)) {
+                webView.reload()
+            } else {
+                swipeRefresh.isRefreshing = false
+            }
         }
 
         rootContainer.addView(swipeRefresh)
@@ -232,6 +255,48 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("https://m.youtube.com/")
     }
 
+    private fun isHomeUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val clean = url.substringBefore("#").substringBefore("?").trimEnd('/')
+        return clean == "https://m.youtube.com" || clean == "https://www.youtube.com"
+    }
+
+    private fun updateSwipeRefreshEnabled(scrollY: Int) {
+        swipeRefresh.isEnabled = (isHomeUrl(currentUrl) && scrollY == 0 && customFullscreenView == null)
+    }
+
+    private fun isSignedInToYouTube(): Boolean {
+        val cookies = CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty()
+        return cookies.contains("SAPISID=") || cookies.contains("__Secure-3PAPISID=")
+    }
+
+    private fun applyAccountVisibilityJs() {
+        val hideAccount = isSignedInToYouTube()
+        val js = if (hideAccount) {
+            """
+            (function(){
+                if (!document.head) return;
+                var s = document.getElementById('pt-hide-account');
+                if (!s) {
+                    s = document.createElement('style');
+                    s.id = 'pt-hide-account';
+                    s.textContent =
+                        'ytm-topbar-menu-button-renderer, button[aria-label*="Account"], button[aria-label*="account"], a[href*="accounts.google.com"], ytm-pivot-bar-item-renderer:last-child { display: none !important; }';
+                    document.head.appendChild(s);
+                }
+            })();
+            """.trimIndent()
+        } else {
+            """
+            (function(){
+                var s = document.getElementById('pt-hide-account');
+                if (s) s.remove();
+            })();
+            """.trimIndent()
+        }
+        webView.evaluateJavascript(js, null)
+    }
+
     private fun startBackgroundService() {
         try {
             val i = Intent(this, BackgroundPlayService::class.java)
@@ -253,7 +318,7 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         WindowCompat.getInsetsController(window, window.decorView)
             .show(WindowInsetsCompat.Type.systemBars())
-        swipeRefresh.isEnabled = (webView.scrollY == 0)
+        updateSwipeRefreshEnabled(webView.scrollY)
     }
 
     private fun isAdOrTrackerUrl(url: String): Boolean {
