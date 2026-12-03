@@ -11,12 +11,26 @@ android {
         applicationId "com.example.playtube"
         minSdk 23
         targetSdk 34
-        versionCode 3
-        versionName "3.0"
+        versionCode (100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1))
+        versionName "4.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+    }
+
+    signingConfigs {
+        debug {
+            storeFile file('playtube.keystore')
+            storeType 'PKCS12'
+            storePassword 'playtube'
+            keyAlias 'playtube'
+            keyPassword 'playtube'
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
+            signingConfig signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

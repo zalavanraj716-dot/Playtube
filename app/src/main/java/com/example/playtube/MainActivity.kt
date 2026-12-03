@@ -2,22 +2,17 @@ package com.example.playtube
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.PendingIntent
-import android.app.PictureInPictureParams
-import android.app.RemoteAction
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.drawable.Icon
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
-import android.util.Rational
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -29,8 +24,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
-import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -43,32 +39,25 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
-    companion object {
-        private const val ACTION_PIP_PREV = "com.example.playtube.PIP_PREV"
-        private const val ACTION_PIP_PLAY_PAUSE = "com.example.playtube.PIP_PLAY_PAUSE"
-        private const val ACTION_PIP_NEXT = "com.example.playtube.PIP_NEXT"
-    }
-
     private lateinit var rootContainer: FrameLayout
     private lateinit var swipeRefresh: SwipeRefreshLayout
-    private lateinit var webView: WebView
+    private lateinit var browseWebView: WebView
+
+    private lateinit var playerContainer: FrameLayout
+    private lateinit var playerWebView: WebView
+    private lateinit var popupControlsBar: LinearLayout
+    private lateinit var btnPopupPlayPause: TextView
 
     private var customFullscreenView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
-    private var currentUrl: String = "https://m.youtube.com/"
-    private var isInPipMode: Boolean = false
 
-    private val pipReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                ACTION_PIP_PREV -> executeMediaCommand("PREV", 0L)
-                ACTION_PIP_PLAY_PAUSE -> executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
-                ACTION_PIP_NEXT -> executeMediaCommand("NEXT", 0L)
-            }
-        }
-    }
+    private var browseUrl: String = "https://m.youtube.com/"
+    private var isPlayerVisible: Boolean = false
+    private var isPopupMode: Boolean = false
 
-    @SuppressLint("SetJavaScriptEnabled")
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -76,20 +65,9 @@ class MainActivity : AppCompatActivity() {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
             ) {
-                ActivityCompat.requestPermissions(
-                    this,
-                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    101
-                )
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
             }
         }
-
-        val pipFilter = IntentFilter().apply {
-            addAction(ACTION_PIP_PREV)
-            addAction(ACTION_PIP_PLAY_PAUSE)
-            addAction(ACTION_PIP_NEXT)
-        }
-        ContextCompat.registerReceiver(this, pipReceiver, pipFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         window.statusBarColor = Color.parseColor("#0F0F0F")
         window.navigationBarColor = Color.parseColor("#0F0F0F")
@@ -102,6 +80,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        // 1. Home / Browse WebView (with Pull-to-Refresh ONLY on Home)
         swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -111,7 +90,272 @@ class MainActivity : AppCompatActivity() {
             setProgressBackgroundColorSchemeColor(Color.parseColor("#202020"))
         }
 
-        webView = object : WebView(this) {
+        browseWebView = createConfiguredWebView().apply {
+            setOnScrollChangeListener { _, _, scrollY, _, _ ->
+                updateSwipeRefreshEnabled(scrollY)
+            }
+            addJavascriptInterface(object {
+                @JavascriptInterface
+                fun openVideo(url: String) {
+                    runOnUiThread { openVideoInPlayer(url) }
+                }
+            }, "BrowseBridge")
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    val u = request?.url?.toString().orEmpty()
+                    if (isAdOrTrackerUrl(u)) return emptyResponse()
+                    return super.shouldInterceptRequest(view, request)
+                }
+
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val u = request?.url?.toString().orEmpty()
+                    if (isBlockedUrl(u)) return true
+                    if (u.contains("/watch")) {
+                        openVideoInPlayer(u)
+                        return true
+                    }
+                    return false
+                }
+
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    if (!url.isNullOrBlank()) {
+                        if (url.contains("/watch")) {
+                            openVideoInPlayer(url)
+                            if (view?.canGoBack() == true) view.goBack()
+                            return
+                        }
+                        browseUrl = url
+                        updateSwipeRefreshEnabled(browseWebView.scrollY)
+                    }
+                }
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    if (!url.isNullOrBlank()) browseUrl = url
+                    view?.evaluateJavascript(buildBrowseJs(), null)
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (!url.isNullOrBlank()) browseUrl = url
+                    swipeRefresh.isRefreshing = false
+                    updateSwipeRefreshEnabled(browseWebView.scrollY)
+                    view?.evaluateJavascript(buildBrowseJs(), null)
+                }
+            }
+        }
+
+        swipeRefresh.addView(browseWebView)
+        swipeRefresh.setOnRefreshListener {
+            if (isHomeUrl(browseUrl)) browseWebView.reload() else swipeRefresh.isRefreshing = false
+        }
+        rootContainer.addView(swipeRefresh)
+
+        // 2. Player Container (Full Watch Mode <-> Movable In-App Popup Mode)
+        playerContainer = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.BLACK)
+            elevation = dp(12).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        playerWebView = createConfiguredWebView().apply {
+            addJavascriptInterface(object {
+                @JavascriptInterface
+                fun onVideoState(
+                    videoId: String,
+                    title: String,
+                    channel: String,
+                    playing: Boolean,
+                    posMs: Long,
+                    durMs: Long
+                ) {
+                    PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
+                    runOnUiThread {
+                        btnPopupPlayPause.text = if (playing) "⏸" else "▶"
+                        if (playing) {
+                            startBackgroundService()
+                            CookieManager.getInstance().flush()
+                        }
+                    }
+                }
+            }, "PlayTubeBridge")
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (view == null) return
+                    if (customFullscreenView != null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    customFullscreenView = view
+                    customViewCallback = callback
+                    view.setBackgroundColor(Color.BLACK)
+                    rootContainer.addView(
+                        view,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    view.bringToFront()
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        hide(WindowInsetsCompat.Type.systemBars())
+                    }
+                }
+
+                override fun onHideCustomView() {
+                    exitFullscreen()
+                }
+            }
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    val u = request?.url?.toString().orEmpty()
+                    if (isAdOrTrackerUrl(u)) return emptyResponse()
+                    return super.shouldInterceptRequest(view, request)
+                }
+
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val u = request?.url?.toString().orEmpty()
+                    return isBlockedUrl(u)
+                }
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    view?.evaluateJavascript(buildPlayerJs(), null)
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    view?.evaluateJavascript(buildPlayerJs(), null)
+                    CookieManager.getInstance().flush()
+                }
+            }
+
+            // Swipe down on the top video area to minimize into In-App Popup
+            var downY = 0f
+            var downX = 0f
+            var trackSwipe = false
+            setOnTouchListener { _, ev ->
+                if (!isPopupMode && customFullscreenView == null) {
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downY = ev.rawY
+                            downX = ev.rawX
+                            trackSwipe = ev.y < dp(260)
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            if (trackSwipe) {
+                                val dy = ev.rawY - downY
+                                val dx = kotlin.math.abs(ev.rawX - downX)
+                                if (dy > dp(90) && dy > dx * 1.5f) {
+                                    trackSwipe = false
+                                    enterInAppPopup()
+                                    return@setOnTouchListener true
+                                }
+                            }
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> trackSwipe = false
+                    }
+                }
+                false
+            }
+        }
+        playerContainer.addView(playerWebView)
+
+        // Popup Floating Control Bar (Drag to move + Play/Pause + Expand + Close)
+        popupControlsBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#CC141414"))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(36),
+                Gravity.TOP
+            )
+        }
+
+        val dragHint = TextView(this).apply {
+            text = "⠿ Move"
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        popupControlsBar.addView(dragHint)
+
+        fun makePopupBtn(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(10), dp(2), dp(10), dp(2))
+            setOnClickListener { onClick() }
+        }
+
+        btnPopupPlayPause = makePopupBtn("⏸") {
+            executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
+        }
+        val btnExpand = makePopupBtn("⛶") { expandFromPopup() }
+        val btnClose = makePopupBtn("✕") { closePlayer() }
+
+        popupControlsBar.addView(btnPopupPlayPause)
+        popupControlsBar.addView(btnExpand)
+        popupControlsBar.addView(btnClose)
+
+        // Drag listener on Popup Bar to move popup anywhere on screen
+        var dX = 0f
+        var dY = 0f
+        popupControlsBar.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dX = playerContainer.x - ev.rawX
+                    dY = playerContainer.y - ev.rawY
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val newX = (ev.rawX + dX).coerceIn(0f, (rootContainer.width - playerContainer.width).toFloat().coerceAtLeast(0f))
+                    val newY = (ev.rawY + dY).coerceIn(0f, (rootContainer.height - playerContainer.height).toFloat().coerceAtLeast(0f))
+                    playerContainer.x = newX
+                    playerContainer.y = newY
+                }
+            }
+            true
+        }
+
+        playerContainer.addView(popupControlsBar)
+        rootContainer.addView(playerContainer)
+        setContentView(rootContainer)
+
+        PlayBridge.commandListener = { cmd, argMs ->
+            runOnUiThread { executeMediaCommand(cmd, argMs) }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    customFullscreenView != null -> exitFullscreen()
+                    isPlayerVisible && !isPopupMode -> enterInAppPopup()
+                    browseWebView.canGoBack() -> browseWebView.goBack()
+                    else -> moveTaskToBack(true)
+                }
+            }
+        })
+
+        browseWebView.loadUrl("https://m.youtube.com/")
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createConfiguredWebView(): WebView {
+        return object : WebView(this) {
             override fun onWindowVisibilityChanged(visibility: Int) {
                 super.onWindowVisibilityChanged(View.VISIBLE)
             }
@@ -135,268 +379,100 @@ class MainActivity : AppCompatActivity() {
 
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-
-            setOnScrollChangeListener { _, _, scrollY, _, _ ->
-                updateSwipeRefreshEnabled(scrollY)
-            }
-
-            addJavascriptInterface(object {
-                @JavascriptInterface
-                fun onVideoState(
-                    videoId: String,
-                    title: String,
-                    channel: String,
-                    playing: Boolean,
-                    posMs: Long,
-                    durMs: Long
-                ) {
-                    PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
-                    runOnUiThread {
-                        if (playing) {
-                            startBackgroundService()
-                            CookieManager.getInstance().flush()
-                        }
-                    }
-                }
-            }, "PlayTubeBridge")
-
-            webChromeClient = object : WebChromeClient() {
-                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                    if (view == null) return
-                    if (customFullscreenView != null) {
-                        callback?.onCustomViewHidden()
-                        return
-                    }
-                    customFullscreenView = view
-                    customViewCallback = callback
-                    swipeRefresh.isEnabled = false
-                    view.setBackgroundColor(Color.BLACK)
-                    rootContainer.addView(
-                        view,
-                        FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                    )
-                    view.bringToFront()
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    WindowCompat.getInsetsController(window, window.decorView).apply {
-                        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                        hide(WindowInsetsCompat.Type.systemBars())
-                    }
-                }
-
-                override fun onHideCustomView() {
-                    exitFullscreen()
-                }
-            }
-
-            webViewClient = object : WebViewClient() {
-                override fun shouldInterceptRequest(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): WebResourceResponse? {
-                    val u = request?.url?.toString().orEmpty()
-                    if (isAdOrTrackerUrl(u)) {
-                        return WebResourceResponse(
-                            "text/plain",
-                            "utf-8",
-                            204,
-                            "No Content",
-                            emptyMap(),
-                            ByteArrayInputStream(ByteArray(0))
-                        )
-                    }
-                    return super.shouldInterceptRequest(view, request)
-                }
-
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): Boolean {
-                    val u = request?.url?.toString().orEmpty()
-                    val lower = u.lowercase(Locale.US)
-                    return lower.startsWith("intent://") ||
-                        lower.startsWith("vnd.youtube") ||
-                        lower.startsWith("market://") ||
-                        lower.contains("accounts.google.com") ||
-                        lower.contains("/servicelogin")
-                }
-
-                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                    super.doUpdateVisitedHistory(view, url, isReload)
-                    if (!url.isNullOrBlank()) {
-                        currentUrl = url
-                        updateSwipeRefreshEnabled(webView.scrollY)
-                        view?.evaluateJavascript(buildSyncRouteJs(), null)
-                    }
-                }
-
-                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    super.onPageStarted(view, url, favicon)
-                    if (!url.isNullOrBlank()) {
-                        currentUrl = url
-                        updateSwipeRefreshEnabled(webView.scrollY)
-                    }
-                    view?.evaluateJavascript(buildYouTubeEnhanceJs(), null)
-                }
-
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    if (!url.isNullOrBlank()) {
-                        currentUrl = url
-                    }
-                    swipeRefresh.isRefreshing = false
-                    updateSwipeRefreshEnabled(webView.scrollY)
-                    view?.evaluateJavascript(buildYouTubeEnhanceJs(), null)
-                    view?.evaluateJavascript(buildSyncRouteJs(), null)
-                    CookieManager.getInstance().flush()
-                }
-            }
         }
+    }
 
-        swipeRefresh.addView(webView)
-        swipeRefresh.setOnRefreshListener {
-            if (isHomeUrl(currentUrl)) {
-                webView.reload()
-            } else {
-                swipeRefresh.isRefreshing = false
-            }
+    private fun openVideoInPlayer(url: String) {
+        val fullUrl = if (url.startsWith("http")) url else "https://m.youtube.com$url"
+        isPlayerVisible = true
+        expandFromPopup()
+        playerContainer.visibility = View.VISIBLE
+        playerContainer.bringToFront()
+        playerWebView.onResume()
+        playerWebView.loadUrl(fullUrl)
+    }
+
+    private fun enterInAppPopup() {
+        if (!isPlayerVisible) return
+        isPopupMode = true
+        val popW = dp(240)
+        val popH = dp(172)
+        val lp = FrameLayout.LayoutParams(popW, popH)
+        playerContainer.layoutParams = lp
+        playerContainer.x = (rootContainer.width - popW - dp(12)).toFloat().coerceAtLeast(0f)
+        playerContainer.y = (rootContainer.height - popH - dp(72)).toFloat().coerceAtLeast(0f)
+        playerContainer.background = GradientDrawable().apply {
+            setColor(Color.BLACK)
+            setStroke(dp(2), Color.WHITE)
+            cornerRadius = dp(10).toFloat()
         }
+        playerContainer.setPadding(dp(2), dp(2), dp(2), dp(2))
+        (playerWebView.layoutParams as FrameLayout.LayoutParams).topMargin = dp(36)
+        playerWebView.requestLayout()
+        popupControlsBar.visibility = View.VISIBLE
+        popupControlsBar.bringToFront()
+        playerWebView.evaluateJavascript("document.documentElement.classList.add('pt-popup-mode');", null)
+        updateSwipeRefreshEnabled(browseWebView.scrollY)
+    }
 
-        rootContainer.addView(swipeRefresh)
-        setContentView(rootContainer)
+    private fun expandFromPopup() {
+        isPopupMode = false
+        popupControlsBar.visibility = View.GONE
+        playerContainer.x = 0f
+        playerContainer.y = 0f
+        playerContainer.setPadding(0, 0, 0, 0)
+        playerContainer.setBackgroundColor(Color.BLACK)
+        playerContainer.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        (playerWebView.layoutParams as FrameLayout.LayoutParams).topMargin = 0
+        playerWebView.requestLayout()
+        playerWebView.evaluateJavascript("document.documentElement.classList.remove('pt-popup-mode');window.scrollTo(0,0);", null)
+        updateSwipeRefreshEnabled(browseWebView.scrollY)
+    }
 
-        PlayBridge.commandListener = { cmd, argMs ->
-            runOnUiThread { executeMediaCommand(cmd, argMs) }
-        }
-
-        PlayBridge.pipUpdater = {
-            runOnUiThread {
-                if (isInPipMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    try {
-                        setPictureInPictureParams(buildPipParams())
-                    } catch (_: Exception) {}
-                }
-            }
-        }
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                when {
-                    customFullscreenView != null -> exitFullscreen()
-                    isWatchUrl(currentUrl) && PlayBridge.isPlaying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
-                        enterVideoPip()
-                    }
-                    webView.canGoBack() -> webView.goBack()
-                    else -> moveTaskToBack(true)
-                }
-            }
-        })
-
-        webView.loadUrl("https://m.youtube.com/")
+    private fun closePlayer() {
+        isPlayerVisible = false
+        isPopupMode = false
+        popupControlsBar.visibility = View.GONE
+        playerContainer.visibility = View.GONE
+        playerWebView.loadUrl("about:blank")
+        PlayBridge.update("", "PlayTube", "YouTube", false, 0L, 0L)
+        updateSwipeRefreshEnabled(browseWebView.scrollY)
     }
 
     private fun executeMediaCommand(cmd: String, argMs: Long) {
         when (cmd) {
-            "PLAY" -> webView.evaluateJavascript(
-                "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play().catch(function(){});}})();",
+            "PLAY" -> playerWebView.evaluateJavascript(
+                "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.volume=1.0;v.play().catch(function(){});}})();",
                 null
             )
-            "PAUSE" -> webView.evaluateJavascript(
+            "PAUSE" -> playerWebView.evaluateJavascript(
                 "(function(){var v=document.querySelector('video');if(v){v.pause();}})();",
                 null
             )
-            "NEXT" -> webView.evaluateJavascript(
+            "NEXT" -> playerWebView.evaluateJavascript(
                 "(function(){var b=document.querySelector('.ytp-next-button, button[aria-label*=\"Next\"]');if(b){b.click();}else{var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=v.duration-0.5;}}})();",
                 null
             )
-            "PREV" -> webView.evaluateJavascript(
+            "PREV" -> playerWebView.evaluateJavascript(
                 "(function(){var b=document.querySelector('.ytp-prev-button, button[aria-label*=\"Previous\"]');if(b){b.click();}else{var v=document.querySelector('video');if(v){v.currentTime=0;}}})();",
                 null
             )
             "SEEK" -> {
                 val sec = argMs / 1000.0
-                webView.evaluateJavascript(
+                playerWebView.evaluateJavascript(
                     "(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=$sec;}})();",
                     null
                 )
             }
-            "FWD" -> webView.evaluateJavascript(
+            "FWD" -> playerWebView.evaluateJavascript(
                 "(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=Math.min(v.duration,v.currentTime+10);}})();",
                 null
             )
-            "REW" -> webView.evaluateJavascript(
+            "REW" -> playerWebView.evaluateJavascript(
                 "(function(){var v=document.querySelector('video');if(v){v.currentTime=Math.max(0,v.currentTime-10);}})();",
-                null
-            )
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.O)
-    private fun buildPipParams(): PictureInPictureParams {
-        val prevPi = PendingIntent.getBroadcast(
-            this, 201, Intent(ACTION_PIP_PREV).setPackage(packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val playPausePi = PendingIntent.getBroadcast(
-            this, 202, Intent(ACTION_PIP_PLAY_PAUSE).setPackage(packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val nextPi = PendingIntent.getBroadcast(
-            this, 203, Intent(ACTION_PIP_NEXT).setPackage(packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val playPauseIcon = if (PlayBridge.isPlaying) {
-            android.R.drawable.ic_media_pause
-        } else {
-            android.R.drawable.ic_media_play
-        }
-        val playPauseTitle = if (PlayBridge.isPlaying) "Pause" else "Play"
-
-        val actions = listOf(
-            RemoteAction(Icon.createWithResource(this, android.R.drawable.ic_media_previous), "Prev", "Previous", prevPi),
-            RemoteAction(Icon.createWithResource(this, playPauseIcon), playPauseTitle, playPauseTitle, playPausePi),
-            RemoteAction(Icon.createWithResource(this, android.R.drawable.ic_media_next), "Next", "Next", nextPi)
-        )
-
-        return PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
-            .setActions(actions)
-            .build()
-    }
-
-    @RequiresApi(Build.VERSION_CODES.O)
-    private fun enterVideoPip() {
-        try {
-            webView.evaluateJavascript("document.documentElement.classList.add('pt-pip-mode');", null)
-            enterPictureInPictureMode(buildPipParams())
-        } catch (_: Exception) {}
-    }
-
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (isWatchUrl(currentUrl) && PlayBridge.isPlaying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            enterVideoPip()
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration
-    ) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        isInPipMode = isInPictureInPictureMode
-        updateSwipeRefreshEnabled(webView.scrollY)
-        if (isInPictureInPictureMode) {
-            webView.evaluateJavascript(
-                "(function(){document.documentElement.classList.add('pt-pip-mode');var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.play().catch(function(){});}})();",
-                null
-            )
-        } else {
-            webView.evaluateJavascript(
-                "(function(){document.documentElement.classList.remove('pt-pip-mode');window.scrollTo(0,0);})();",
                 null
             )
         }
@@ -413,14 +489,9 @@ class MainActivity : AppCompatActivity() {
         return clean == "https://m.youtube.com" || clean == "https://www.youtube.com"
     }
 
-    private fun isWatchUrl(url: String?): Boolean {
-        if (url.isNullOrBlank()) return false
-        return url.contains("/watch")
-    }
-
     private fun updateSwipeRefreshEnabled(scrollY: Int) {
-        swipeRefresh.isEnabled =
-            (isHomeUrl(currentUrl) && scrollY == 0 && customFullscreenView == null && !isInPipMode)
+        val browsingVisible = !isPlayerVisible || isPopupMode
+        swipeRefresh.isEnabled = (browsingVisible && isHomeUrl(browseUrl) && scrollY == 0 && customFullscreenView == null)
     }
 
     private fun startBackgroundService() {
@@ -437,14 +508,21 @@ class MainActivity : AppCompatActivity() {
     private fun exitFullscreen() {
         customFullscreenView?.let { rootContainer.removeView(it) }
         customFullscreenView = null
-        try {
-            customViewCallback?.onCustomViewHidden()
-        } catch (_: Exception) {}
+        try { customViewCallback?.onCustomViewHidden() } catch (_: Exception) {}
         customViewCallback = null
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         WindowCompat.getInsetsController(window, window.decorView)
             .show(WindowInsetsCompat.Type.systemBars())
-        updateSwipeRefreshEnabled(webView.scrollY)
+    }
+
+    private fun emptyResponse(): WebResourceResponse = WebResourceResponse(
+        "text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0))
+    )
+
+    private fun isBlockedUrl(url: String): Boolean {
+        val u = url.lowercase(Locale.US)
+        return u.startsWith("intent://") || u.startsWith("vnd.youtube") ||
+            u.startsWith("market://") || u.contains("accounts.google.com") || u.contains("/servicelogin")
     }
 
     private fun isAdOrTrackerUrl(url: String): Boolean {
@@ -456,27 +534,42 @@ class MainActivity : AppCompatActivity() {
             u.contains("google-analytics.com") ||
             u.contains("googletagmanager.com") ||
             u.contains("play.google.com/log") ||
-            u.contains("/pagead/adview") ||
-            u.contains("/pagead/conversion")
+            u.contains("/youtubei/v1/log_event") ||
+            u.contains("/pagead/") ||
+            u.contains("/api/stats/ads")
     }
 
-    private fun buildSyncRouteJs(): String = """
+    private fun buildBrowseJs(): String = """
         (function() {
-            var isWatch = location.pathname.indexOf('/watch') === 0;
-            if (isWatch) {
-                document.documentElement.classList.add('pt-watch-page');
-                document.documentElement.style.setProperty('--ytm-header-height', '0px');
-            } else {
-                document.documentElement.classList.remove('pt-watch-page');
-                document.documentElement.style.removeProperty('--ytm-header-height');
+            if (window.__ptBrowseHooked) return;
+            window.__ptBrowseHooked = true;
+
+            function injectCss() {
+                if (!document.head || document.getElementById('pt-browse-css')) return;
+                var s = document.createElement('style');
+                s.id = 'pt-browse-css';
+                s.textContent =
+                    'ytm-pivot-bar-item-renderer:last-child, ytm-topbar-menu-button-renderer, ytm-app-banner, .open-app-button, a[href*="accounts.google.com"], ytm-upsell-dialog-renderer, ytm-mealbar-promo-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-ad-slot-renderer, ad-slot-renderer { display: none !important; }';
+                document.head.appendChild(s);
             }
+            injectCss();
+            setInterval(injectCss, 1000);
+
+            document.addEventListener('click', function(e) {
+                var a = e.target && e.target.closest ? e.target.closest('a[href*="/watch"]') : null;
+                if (a && a.getAttribute('href') && window.BrowseBridge) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    BrowseBridge.openVideo(a.getAttribute('href'));
+                }
+            }, true);
         })();
     """.trimIndent()
 
-    private fun buildYouTubeEnhanceJs(): String = """
+    private fun buildPlayerJs(): String = """
         (function() {
-            if (window.__ptInjected) return;
-            window.__ptInjected = true;
+            if (window.__ptPlayerHooked) return;
+            window.__ptPlayerHooked = true;
 
             try {
                 Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
@@ -486,19 +579,18 @@ class MainActivity : AppCompatActivity() {
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
             } catch(e) {}
 
+            // 10x Faster Ad Strip from Player JSON
             function stripAds(obj) {
                 if (!obj || typeof obj !== 'object') return obj;
                 try {
                     if (obj.adPlacements) obj.adPlacements = [];
                     if (obj.playerAds) obj.playerAds = [];
                     if (obj.adSlots) obj.adSlots = [];
+                    if (obj.adBreakHeartbeatParams) delete obj.adBreakHeartbeatParams;
                 } catch(e) {}
                 return obj;
             }
-
-            if (window.ytInitialPlayerResponse) {
-                stripAds(window.ytInitialPlayerResponse);
-            }
+            if (window.ytInitialPlayerResponse) stripAds(window.ytInitialPlayerResponse);
 
             var origFetch = window.fetch;
             if (origFetch) {
@@ -508,11 +600,7 @@ class MainActivity : AppCompatActivity() {
                         return origFetch.apply(this, arguments).then(function(res) {
                             return res.clone().json().then(function(data) {
                                 stripAds(data);
-                                return new Response(JSON.stringify(data), {
-                                    status: res.status,
-                                    statusText: res.statusText,
-                                    headers: res.headers
-                                });
+                                return new Response(JSON.stringify(data), { status: res.status, statusText: res.statusText, headers: res.headers });
                             }).catch(function() { return res; });
                         });
                     }
@@ -520,87 +608,34 @@ class MainActivity : AppCompatActivity() {
                 };
             }
 
-            function injectCleanCss() {
-                if (!document.head || document.getElementById('pt-clean-css')) return;
-                var style = document.createElement('style');
-                style.id = 'pt-clean-css';
-                style.textContent =
-                    'html.pt-watch-page { --ytm-header-height: 0px !important; }' +
-                    'html.pt-watch-page ytm-mobile-topbar-renderer, html.pt-watch-page .mobile-topbar-header, html.pt-watch-page header, html.pt-watch-page .sticky-player-spacer { display: none !important; height: 0 !important; min-height: 0 !important; }' +
-                    'html.pt-watch-page body, html.pt-watch-page ytm-app, html.pt-watch-page .page-container, html.pt-watch-page ytm-watch, html.pt-watch-page #player-container-id, html.pt-watch-page .player-container { top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }' +
-                    'html.pt-pip-mode body, html.pt-pip-mode ytm-app { overflow: hidden !important; background: #000 !important; }' +
-                    'html.pt-pip-mode .watch-below-the-player, html.pt-pip-mode ytm-single-column-watch-next-results-renderer, html.pt-pip-mode ytm-pivot-bar-renderer, html.pt-pip-mode ytm-mobile-topbar-renderer { display: none !important; }' +
-                    'html.pt-pip-mode #player-container-id { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 9999 !important; background: #000 !important; }' +
-                    'html.pt-pip-mode #player, html.pt-pip-mode .html5-video-player, html.pt-pip-mode video { width: 100% !important; height: 100% !important; object-fit: contain !important; }' +
-                    'ytm-pivot-bar-item-renderer:last-child { display: none !important; }' +
-                    'ytm-topbar-menu-button-renderer, ytm-app-banner, .open-app-button, a[href*="accounts.google.com"], button[aria-label*="Sign in"], button[aria-label*="Account"], ytm-upsell-dialog-renderer, ytm-mealbar-promo-renderer { display: none !important; }' +
-                    'ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module { display: none !important; }';
-                document.head.appendChild(style);
+            function injectCss() {
+                if (!document.head || document.getElementById('pt-player-css')) return;
+                var s = document.createElement('style');
+                s.id = 'pt-player-css';
+                s.textContent =
+                    'html { --ytm-header-height: 0px !important; }' +
+                    'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, .sticky-player-spacer, ytm-pivot-bar-renderer, ytm-app-banner, .open-app-button, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module { display: none !important; height: 0 !important; }' +
+                    'body, ytm-app, .page-container, ytm-watch, #player-container-id, .player-container { top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }' +
+                    'html.pt-popup-mode body, html.pt-popup-mode ytm-app { overflow: hidden !important; background: #000 !important; }' +
+                    'html.pt-popup-mode .watch-below-the-player, html.pt-popup-mode ytm-single-column-watch-next-results-renderer { display: none !important; }' +
+                    'html.pt-popup-mode #player-container-id { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 9999 !important; background: #000 !important; }' +
+                    'html.pt-popup-mode #player, html.pt-popup-mode .html5-video-player, html.pt-popup-mode video { width: 100% !important; height: 100% !important; object-fit: contain !important; }';
+                document.head.appendChild(s);
             }
-            injectCleanCss();
-
-            function syncRouteClass() {
-                if (location.pathname.indexOf('/watch') === 0) {
-                    document.documentElement.classList.add('pt-watch-page');
-                    document.documentElement.style.setProperty('--ytm-header-height', '0px');
-                } else {
-                    document.documentElement.classList.remove('pt-watch-page');
-                    document.documentElement.style.removeProperty('--ytm-header-height');
-                }
-            }
-            syncRouteClass();
-
-            function getCurrentVideoId() {
-                try {
-                    var u = new URL(location.href);
-                    return u.searchParams.get('v') || '';
-                } catch(e) { return ''; }
-            }
-
-            function hookVideoElement(v) {
-                if (!v || v.__ptFastHook) return;
-                v.__ptFastHook = true;
-                v.addEventListener('loadedmetadata', function() {
-                    var p = document.querySelector('#movie_player, .html5-video-player');
-                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
-                    if (!isAd && v.paused && !v.ended) {
-                        v.muted = false;
-                        v.volume = 1.0;
-                        v.play().catch(function(){});
-                    }
-                });
-                v.addEventListener('canplay', function() {
-                    var p = document.querySelector('#movie_player, .html5-video-player');
-                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
-                    if (!isAd && !v.__ptAutoStarted && v.paused && !v.ended) {
-                        v.__ptAutoStarted = true;
-                        v.muted = false;
-                        v.volume = 1.0;
-                        v.play().catch(function(){});
-                    }
-                });
-            }
+            injectCss();
 
             var wasAd = false;
-            var lastSyncTime = 0;
-            setInterval(function() {
-                injectCleanCss();
-                syncRouteClass();
-                var player = document.querySelector('#movie_player, .html5-video-player');
-                var isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
+            function instantAdKillAndPlay() {
+                var p = document.querySelector('#movie_player, .html5-video-player');
+                var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
                 var v = document.querySelector('video');
-                if (v) hookVideoElement(v);
-
                 if (isAd) {
                     wasAd = true;
                     var skip = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[class*="skip"]');
                     if (skip) try { skip.click(); } catch(e) {}
-                    if (v && isFinite(v.duration) && v.duration > 0.5) {
+                    if (v && isFinite(v.duration) && v.duration > 0.2) {
                         v.muted = true;
-                        try {
-                            if (v.currentTime < v.duration - 0.3) v.currentTime = v.duration - 0.1;
-                            v.playbackRate = 16.0;
-                        } catch(e) {}
+                        try { v.currentTime = v.duration; v.playbackRate = 16.0; } catch(e) {}
                     }
                 } else if (v) {
                     if (wasAd) {
@@ -615,33 +650,63 @@ class MainActivity : AppCompatActivity() {
                         try { v.playbackRate = 1.0; } catch(e) {}
                     }
                 }
+            }
 
-                if (v && window.PlayTubeBridge) {
-                    var vid = getCurrentVideoId();
-                    var titleEl = document.querySelector('h2.slim-video-information-title, .slim-video-information-title, h1');
-                    var chEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .yt-core-attributed-string');
-                    var title = titleEl ? titleEl.innerText.trim() : document.title.replace(' - YouTube', '').trim();
-                    var ch = chEl ? chEl.innerText.trim() : 'YouTube';
-                    var playing = !v.paused && !v.ended;
-                    var posMs = Math.floor((v.currentTime || 0) * 1000);
-                    var durMs = Math.floor((isFinite(v.duration) ? v.duration : 0) * 1000);
-                    var now = Date.now();
-                    if (window.__ptLastVid !== vid || window.__ptLastTitle !== title || window.__ptLastPlaying !== playing || (now - lastSyncTime > 1500)) {
-                        window.__ptLastVid = vid;
-                        window.__ptLastTitle = title;
-                        window.__ptLastPlaying = playing;
-                        lastSyncTime = now;
-                        PlayTubeBridge.onVideoState(vid, title || 'PlayTube', ch || 'YouTube', playing, posMs, durMs);
+            // Instant 0ms MutationObserver for Ads
+            try {
+                var obs = new MutationObserver(instantAdKillAndPlay);
+                obs.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['class'] });
+            } catch(e) {}
+
+            function hookVideo(v) {
+                if (!v || v.__ptFast) return;
+                v.__ptFast = true;
+                ['loadedmetadata', 'loadeddata', 'canplay'].forEach(function(evName) {
+                    v.addEventListener(evName, function() {
+                        var p = document.querySelector('#movie_player, .html5-video-player');
+                        var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
+                        if (!isAd && !v.__ptStarted && v.paused && !v.ended) {
+                            v.__ptStarted = true;
+                            v.muted = false;
+                            v.volume = 1.0;
+                            v.play().catch(function(){});
+                        }
+                    });
+                });
+            }
+
+            var lastSync = 0;
+            setInterval(function() {
+                injectCss();
+                instantAdKillAndPlay();
+                var v = document.querySelector('video');
+                if (v) {
+                    hookVideo(v);
+                    if (window.PlayTubeBridge) {
+                        var vid = '';
+                        try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
+                        var tEl = document.querySelector('h2.slim-video-information-title, .slim-video-information-title, h1');
+                        var cEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .yt-core-attributed-string');
+                        var title = tEl ? tEl.innerText.trim() : document.title.replace(' - YouTube', '').trim();
+                        var ch = cEl ? cEl.innerText.trim() : 'YouTube';
+                        var playing = !v.paused && !v.ended;
+                        var posMs = Math.floor((v.currentTime || 0) * 1000);
+                        var durMs = Math.floor((isFinite(v.duration) ? v.duration : 0) * 1000);
+                        var now = Date.now();
+                        if (window.__ptLastVid !== vid || window.__ptLastPlaying !== playing || (now - lastSync > 1200)) {
+                            window.__ptLastVid = vid;
+                            window.__ptLastPlaying = playing;
+                            lastSync = now;
+                            PlayTubeBridge.onVideoState(vid, title || 'PlayTube', ch || 'YouTube', playing, posMs, durMs);
+                        }
                     }
                 }
-            }, 350);
+            }, 120);
         })();
     """.trimIndent()
 
     override fun onDestroy() {
         PlayBridge.commandListener = null
-        PlayBridge.pipUpdater = null
-        try { unregisterReceiver(pipReceiver) } catch (_: Exception) {}
         CookieManager.getInstance().flush()
         super.onDestroy()
     }
