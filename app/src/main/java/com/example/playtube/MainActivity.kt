@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -153,8 +154,15 @@ class MainActivity : AppCompatActivity() {
                     request: WebResourceRequest?
                 ): WebResourceResponse? {
                     val u = request?.url?.toString().orEmpty()
-                    if (isAdDomain(u)) {
-                        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                    if (isAdOrTrackerUrl(u)) {
+                        return WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            204,
+                            "No Content",
+                            emptyMap(),
+                            ByteArrayInputStream(ByteArray(0))
+                        )
                     }
                     return super.shouldInterceptRequest(view, request)
                 }
@@ -165,6 +173,11 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     val u = request?.url?.toString().orEmpty()
                     return u.startsWith("intent://") || u.startsWith("vnd.youtube") || u.startsWith("market://")
+                }
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    view?.evaluateJavascript(buildYouTubeEnhanceJs(), null)
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -243,12 +256,18 @@ class MainActivity : AppCompatActivity() {
         swipeRefresh.isEnabled = (webView.scrollY == 0)
     }
 
-    private fun isAdDomain(url: String): Boolean {
+    private fun isAdOrTrackerUrl(url: String): Boolean {
         val u = url.lowercase(Locale.US)
         return u.contains("doubleclick.net") ||
             u.contains("googlesyndication.com") ||
             u.contains("googleadservices.com") ||
-            u.contains("adservice.google.")
+            u.contains("adservice.google.") ||
+            u.contains("google-analytics.com") ||
+            u.contains("googletagmanager.com") ||
+            u.contains("play.google.com/log") ||
+            u.contains("/youtubei/v1/log_event") ||
+            u.contains("/pagead/") ||
+            u.contains("/api/stats/ads")
     }
 
     private fun buildYouTubeEnhanceJs(): String = """
@@ -256,6 +275,7 @@ class MainActivity : AppCompatActivity() {
             if (window.__ptInjected) return;
             window.__ptInjected = true;
 
+            // 1. Keep background playback alive
             try {
                 Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
                 Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
@@ -264,13 +284,57 @@ class MainActivity : AppCompatActivity() {
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
             } catch(e) {}
 
-            var style = document.createElement('style');
-            style.textContent =
-                'ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module, ytm-app-banner, .open-app-button { display: none !important; }';
-            if (document.head) document.head.appendChild(style);
+            // 2. Strip ads directly from YouTube player JSON (fetch hook)
+            function stripAds(obj) {
+                if (!obj || typeof obj !== 'object') return obj;
+                try {
+                    if (obj.adPlacements) obj.adPlacements = [];
+                    if (obj.playerAds) obj.playerAds = [];
+                    if (obj.adSlots) obj.adSlots = [];
+                } catch(e) {}
+                return obj;
+            }
 
+            if (window.ytInitialPlayerResponse) {
+                stripAds(window.ytInitialPlayerResponse);
+            }
+
+            var origFetch = window.fetch;
+            if (origFetch) {
+                window.fetch = function() {
+                    var url = (arguments[0] && arguments[0].url) ? arguments[0].url : String(arguments[0] || '');
+                    return origFetch.apply(this, arguments).then(function(res) {
+                        if (url.indexOf('/youtubei/v1/player') !== -1 || url.indexOf('/youtubei/v1/next') !== -1) {
+                            var clone = res.clone();
+                            return clone.json().then(function(data) {
+                                stripAds(data);
+                                return new Response(JSON.stringify(data), {
+                                    status: res.status,
+                                    statusText: res.statusText,
+                                    headers: res.headers
+                                });
+                            }).catch(function() { return res; });
+                        }
+                        return res;
+                    });
+                };
+            }
+
+            // 3. Hide ad banners & promoted cards
+            function injectAdCss() {
+                if (!document.head || document.getElementById('pt-ad-css')) return;
+                var style = document.createElement('style');
+                style.id = 'pt-ad-css';
+                style.textContent =
+                    'ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module, ytm-app-banner, .open-app-button, ad-slot-renderer { display: none !important; }';
+                document.head.appendChild(style);
+            }
+            injectAdCss();
+
+            // 4. Fast fallback ad-skipper + Notification sync
             var wasAd = false;
             setInterval(function() {
+                injectAdCss();
                 var player = document.querySelector('#movie_player, .html5-video-player');
                 var isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
                 var v = document.querySelector('video');
@@ -279,11 +343,11 @@ class MainActivity : AppCompatActivity() {
                     wasAd = true;
                     var skip = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[class*="skip"]');
                     if (skip) try { skip.click(); } catch(e) {}
-                    if (v && isFinite(v.duration) && v.duration > 0.5 && v.duration <= 65) {
+                    if (v && isFinite(v.duration) && v.duration > 0.5) {
                         v.muted = true;
                         try {
-                            if (v.currentTime < v.duration - 0.5) v.currentTime = v.duration - 0.2;
-                            v.playbackRate = 8.0;
+                            if (v.currentTime < v.duration - 0.3) v.currentTime = v.duration - 0.1;
+                            v.playbackRate = 16.0;
                         } catch(e) {}
                     }
                 } else {
@@ -295,7 +359,7 @@ class MainActivity : AppCompatActivity() {
                             v.volume = 1.0;
                             if (v.paused && !v.ended) v.play().catch(function(){});
                         } catch(e) {}
-                    } else if (v && v.playbackRate !== 1.0 && !isAd) {
+                    } else if (v && v.playbackRate !== 1.0) {
                         try { v.playbackRate = 1.0; } catch(e) {}
                     }
                 }
@@ -312,7 +376,7 @@ class MainActivity : AppCompatActivity() {
                         PlayTubeBridge.onVideoState(title || 'PlayTube', ch || 'YouTube', playing);
                     }
                 }
-            }, 800);
+            }, 300);
         })();
     """.trimIndent()
 
