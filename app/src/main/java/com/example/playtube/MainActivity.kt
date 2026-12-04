@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         browseWebView = createConfiguredWebView().apply {
+            settings.mediaPlaybackRequiresUserGesture = true
             setOnScrollChangeListener { _, _, scrollY, _, _ ->
                 updateSwipeRefreshEnabled(scrollY)
             }
@@ -338,7 +339,12 @@ class MainActivity : AppCompatActivity() {
         }
         popupProgressFill = View(this).apply {
             setBackgroundColor(Color.parseColor("#FF0000"))
-            layoutParams = FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT)
+            pivotX = 0f
+            scaleX = 0f
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
         }
         progressTrack.addView(popupProgressFill)
 
@@ -414,12 +420,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun updatePopupProgress(posMs: Long, durMs: Long) {
         if (!isPopupMode || durMs <= 0L) return
-        val totalW = playerContainer.width
-        if (totalW <= 0) return
         val frac = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
-        val lp = popupProgressFill.layoutParams
-        lp.width = (totalW * frac).toInt()
-        popupProgressFill.layoutParams = lp
+        popupProgressFill.pivotX = 0f
+        popupProgressFill.scaleX = frac
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -482,6 +485,7 @@ class MainActivity : AppCompatActivity() {
     private fun enterInAppPopup() {
         if (!isPlayerVisible) return
         if (customFullscreenView != null) exitFullscreen()
+        browseWebView.evaluateJavascript("(function(){document.querySelectorAll('video').forEach(function(v){try{v.pause();}catch(e){}});})();", null)
         val wasPlaying = PlayBridge.isPlaying
         isPopupMode = true
         val popW = dp(216)
@@ -657,7 +661,13 @@ class MainActivity : AppCompatActivity() {
                 document.head.appendChild(s);
             }
             injectCss();
-            setInterval(injectCss, 1200);
+            setInterval(function() {
+                injectCss();
+                var vids = document.querySelectorAll('video');
+                for (var i = 0; i < vids.length; i++) {
+                    if (!vids[i].paused) try { vids[i].pause(); } catch(e) {}
+                }
+            }, 1200);
 
             document.addEventListener('click', function(e) {
                 var a = e.target && e.target.closest ? e.target.closest('a[href*="/watch"]') : null;
