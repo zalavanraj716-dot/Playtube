@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerContainer: FrameLayout
     private lateinit var playerWebView: WebView
     private lateinit var popupControlsBar: LinearLayout
+    private lateinit var btnPopupPlayPause: TextView
 
     private var customFullscreenView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -178,6 +179,7 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
                     runOnUiThread {
+                        btnPopupPlayPause.text = if (playing) "⏸" else "▶"
                         if (playing) {
                             startBackgroundService()
                             CookieManager.getInstance().flush()
@@ -289,6 +291,18 @@ class MainActivity : AppCompatActivity() {
                 Gravity.TOP
             )
         }
+
+        btnPopupPlayPause = TextView(this).apply {
+            text = if (PlayBridge.isPlaying) "⏸" else "▶"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(10), dp(0), dp(10), dp(0))
+            setOnClickListener {
+                executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
+            }
+        }
+        popupControlsBar.addView(btnPopupPlayPause)
 
         val btnClose = TextView(this).apply {
             text = "✕"
@@ -424,6 +438,7 @@ class MainActivity : AppCompatActivity() {
         playerContainer.setPadding(dp(2), dp(2), dp(2), dp(2))
         (playerWebView.layoutParams as FrameLayout.LayoutParams).topMargin = dp(30)
         playerWebView.requestLayout()
+        btnPopupPlayPause.text = if (PlayBridge.isPlaying) "⏸" else "▶"
         popupControlsBar.visibility = View.VISIBLE
         popupControlsBar.bringToFront()
         playerWebView.evaluateJavascript("document.documentElement.classList.add('pt-popup-mode');", null)
