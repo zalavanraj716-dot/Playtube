@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
@@ -36,6 +37,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import java.io.ByteArrayInputStream
 import java.util.Locale
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -46,7 +48,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerContainer: FrameLayout
     private lateinit var playerWebView: WebView
     private lateinit var popupControlsBar: LinearLayout
-    private lateinit var btnPopupPlayPause: TextView
 
     private var customFullscreenView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -80,7 +81,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // 1. Home / Browse WebView (with Pull-to-Refresh ONLY on Home)
+        // 1. Home / Browse WebView
         swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -177,7 +178,6 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
                     runOnUiThread {
-                        btnPopupPlayPause.text = if (playing) "⏸" else "▶"
                         if (playing) {
                             startBackgroundService()
                             CookieManager.getInstance().flush()
@@ -189,6 +189,10 @@ class MainActivity : AppCompatActivity() {
             webChromeClient = object : WebChromeClient() {
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                     if (view == null) return
+                    if (isPopupMode) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
                     if (customFullscreenView != null) {
                         callback?.onCustomViewHidden()
                         return
@@ -209,6 +213,7 @@ class MainActivity : AppCompatActivity() {
                         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                         hide(WindowInsetsCompat.Type.systemBars())
                     }
+                    keepVideoPlayingAfterRotate()
                 }
 
                 override fun onHideCustomView() {
@@ -240,7 +245,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Swipe down on the top video area to minimize into In-App Popup
+            // Swipe down on the top video area -> Open In-App Popup (never landscape)
             var downY = 0f
             var downX = 0f
             var trackSwipe = false
@@ -250,13 +255,13 @@ class MainActivity : AppCompatActivity() {
                         MotionEvent.ACTION_DOWN -> {
                             downY = ev.rawY
                             downX = ev.rawX
-                            trackSwipe = ev.y < dp(260)
+                            trackSwipe = ev.y < dp(280)
                         }
                         MotionEvent.ACTION_MOVE -> {
                             if (trackSwipe) {
                                 val dy = ev.rawY - downY
-                                val dx = kotlin.math.abs(ev.rawX - downX)
-                                if (dy > dp(90) && dy > dx * 1.5f) {
+                                val dx = abs(ev.rawX - downX)
+                                if (dy > dp(55) && dy > dx * 1.3f) {
                                     trackSwipe = false
                                     enterInAppPopup()
                                     return@setOnTouchListener true
@@ -271,61 +276,56 @@ class MainActivity : AppCompatActivity() {
         }
         playerContainer.addView(playerWebView)
 
-        // Popup Floating Control Bar (Drag to move + Play/Pause + Expand + Close)
+        // Minimal Popup Top Bar: Drag anywhere to move, Tap to expand, ONLY "✕" button on right
         popupControlsBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
             visibility = View.GONE
-            setBackgroundColor(Color.parseColor("#CC141414"))
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setBackgroundColor(Color.parseColor("#B3141414"))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(36),
+                dp(30),
                 Gravity.TOP
             )
         }
 
-        val dragHint = TextView(this).apply {
-            text = "⠿ Move"
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        popupControlsBar.addView(dragHint)
-
-        fun makePopupBtn(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
-            text = label
-            textSize = 14f
+        val btnClose = TextView(this).apply {
+            text = "✕"
+            textSize = 15f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(2), dp(10), dp(2))
-            setOnClickListener { onClick() }
+            setPadding(dp(10), dp(0), dp(8), dp(0))
+            setOnClickListener { closePlayer() }
         }
-
-        btnPopupPlayPause = makePopupBtn("⏸") {
-            executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
-        }
-        val btnExpand = makePopupBtn("⛶") { expandFromPopup() }
-        val btnClose = makePopupBtn("✕") { closePlayer() }
-
-        popupControlsBar.addView(btnPopupPlayPause)
-        popupControlsBar.addView(btnExpand)
         popupControlsBar.addView(btnClose)
 
-        // Drag listener on Popup Bar to move popup anywhere on screen
+        // Drag to move popup, quick tap on bar to expand back to full watch screen
         var dX = 0f
         var dY = 0f
+        var startRawX = 0f
+        var startRawY = 0f
+        var moved = false
         popupControlsBar.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dX = playerContainer.x - ev.rawX
                     dY = playerContainer.y - ev.rawY
+                    startRawX = ev.rawX
+                    startRawY = ev.rawY
+                    moved = false
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (abs(ev.rawX - startRawX) > dp(6) || abs(ev.rawY - startRawY) > dp(6)) {
+                        moved = true
+                    }
                     val newX = (ev.rawX + dX).coerceIn(0f, (rootContainer.width - playerContainer.width).toFloat().coerceAtLeast(0f))
                     val newY = (ev.rawY + dY).coerceIn(0f, (rootContainer.height - playerContainer.height).toFloat().coerceAtLeast(0f))
                     playerContainer.x = newX
                     playerContainer.y = newY
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) expandFromPopup()
                 }
             }
             true
@@ -351,6 +351,21 @@ class MainActivity : AppCompatActivity() {
         })
 
         browseWebView.loadUrl("https://m.youtube.com/")
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (isPlayerVisible) {
+            keepVideoPlayingAfterRotate()
+        }
+    }
+
+    private fun keepVideoPlayingAfterRotate() {
+        playerWebView.onResume()
+        val js = "(function(){window.__ptKeepPlayingUntil=Date.now()+3500;var v=document.querySelector('video');if(v&&!v.ended){try{v.muted=false;v.volume=1.0;v.playbackRate=1.0;}catch(e){}if(v.paused){v.play().catch(function(){});}}})();"
+        playerWebView.evaluateJavascript(js, null)
+        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 180L)
+        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 600L)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -396,7 +411,7 @@ class MainActivity : AppCompatActivity() {
         if (!isPlayerVisible) return
         isPopupMode = true
         val popW = dp(240)
-        val popH = dp(172)
+        val popH = dp(166)
         val lp = FrameLayout.LayoutParams(popW, popH)
         playerContainer.layoutParams = lp
         playerContainer.x = (rootContainer.width - popW - dp(12)).toFloat().coerceAtLeast(0f)
@@ -407,11 +422,12 @@ class MainActivity : AppCompatActivity() {
             cornerRadius = dp(10).toFloat()
         }
         playerContainer.setPadding(dp(2), dp(2), dp(2), dp(2))
-        (playerWebView.layoutParams as FrameLayout.LayoutParams).topMargin = dp(36)
+        (playerWebView.layoutParams as FrameLayout.LayoutParams).topMargin = dp(30)
         playerWebView.requestLayout()
         popupControlsBar.visibility = View.VISIBLE
         popupControlsBar.bringToFront()
         playerWebView.evaluateJavascript("document.documentElement.classList.add('pt-popup-mode');", null)
+        keepVideoPlayingAfterRotate()
         updateSwipeRefreshEnabled(browseWebView.scrollY)
     }
 
@@ -449,7 +465,7 @@ class MainActivity : AppCompatActivity() {
                 null
             )
             "PAUSE" -> playerWebView.evaluateJavascript(
-                "(function(){var v=document.querySelector('video');if(v){v.pause();}})();",
+                "(function(){window.__ptKeepPlayingUntil=0;var v=document.querySelector('video');if(v){v.pause();}})();",
                 null
             )
             "NEXT" -> playerWebView.evaluateJavascript(
@@ -513,6 +529,7 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         WindowCompat.getInsetsController(window, window.decorView)
             .show(WindowInsetsCompat.Type.systemBars())
+        keepVideoPlayingAfterRotate()
     }
 
     private fun emptyResponse(): WebResourceResponse = WebResourceResponse(
@@ -579,7 +596,6 @@ class MainActivity : AppCompatActivity() {
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
             } catch(e) {}
 
-            // 10x Faster Ad Strip from Player JSON
             function stripAds(obj) {
                 if (!obj || typeof obj !== 'object') return obj;
                 try {
@@ -618,6 +634,7 @@ class MainActivity : AppCompatActivity() {
                     'body, ytm-app, .page-container, ytm-watch, #player-container-id, .player-container { top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }' +
                     'html.pt-popup-mode body, html.pt-popup-mode ytm-app { overflow: hidden !important; background: #000 !important; }' +
                     'html.pt-popup-mode .watch-below-the-player, html.pt-popup-mode ytm-single-column-watch-next-results-renderer { display: none !important; }' +
+                    'html.pt-popup-mode .player-controls-top, html.pt-popup-mode .ytp-chrome-top, html.pt-popup-mode button[aria-label*="Caption"], html.pt-popup-mode button[aria-label*="Setting"], html.pt-popup-mode .ytm-closed-captioning-button, html.pt-popup-mode .player-settings-icon { display: none !important; }' +
                     'html.pt-popup-mode #player-container-id { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 9999 !important; background: #000 !important; }' +
                     'html.pt-popup-mode #player, html.pt-popup-mode .html5-video-player, html.pt-popup-mode video { width: 100% !important; height: 100% !important; object-fit: contain !important; }';
                 document.head.appendChild(s);
@@ -652,7 +669,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Instant 0ms MutationObserver for Ads
             try {
                 var obs = new MutationObserver(instantAdKillAndPlay);
                 obs.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['class'] });
@@ -661,6 +677,19 @@ class MainActivity : AppCompatActivity() {
             function hookVideo(v) {
                 if (!v || v.__ptFast) return;
                 v.__ptFast = true;
+                v.addEventListener('pause', function() {
+                    var p = document.querySelector('#movie_player, .html5-video-player');
+                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
+                    if (!isAd && !v.ended && Date.now() < (window.__ptKeepPlayingUntil || 0)) {
+                        setTimeout(function() {
+                            if (v.paused && !v.ended) {
+                                v.muted = false;
+                                v.volume = 1.0;
+                                v.play().catch(function(){});
+                            }
+                        }, 100);
+                    }
+                });
                 ['loadedmetadata', 'loadeddata', 'canplay'].forEach(function(evName) {
                     v.addEventListener(evName, function() {
                         var p = document.querySelector('#movie_player, .html5-video-player');
