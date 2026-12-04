@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var popupControlsBar: LinearLayout
     private lateinit var btnPopupPlayPause: TextView
 
+    private lateinit var fullscreenContainer: FrameLayout
     private var customFullscreenView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
@@ -155,7 +156,7 @@ class MainActivity : AppCompatActivity() {
         }
         rootContainer.addView(swipeRefresh)
 
-        // 2. Player Container (Full Watch Mode <-> Movable In-App Popup Mode)
+        // 2. Player Container (Watch Mode <-> In-App Movable Popup Mode)
         playerContainer = FrameLayout(this).apply {
             visibility = View.GONE
             setBackgroundColor(Color.BLACK)
@@ -167,6 +168,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         playerWebView = createConfiguredWebView().apply {
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             addJavascriptInterface(object {
                 @JavascriptInterface
                 fun onVideoState(
@@ -191,8 +193,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                     if (view == null) return
                     if (isPopupMode) {
-                        callback?.onCustomViewHidden()
-                        return
+                        expandFromPopup()
                     }
                     if (customFullscreenView != null) {
                         callback?.onCustomViewHidden()
@@ -201,14 +202,16 @@ class MainActivity : AppCompatActivity() {
                     customFullscreenView = view
                     customViewCallback = callback
                     view.setBackgroundColor(Color.BLACK)
-                    rootContainer.addView(
+                    fullscreenContainer.removeAllViews()
+                    fullscreenContainer.addView(
                         view,
                         FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                     )
-                    view.bringToFront()
+                    fullscreenContainer.visibility = View.VISIBLE
+                    fullscreenContainer.bringToFront()
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                     WindowCompat.getInsetsController(window, window.decorView).apply {
                         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -242,11 +245,10 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     view?.evaluateJavascript(buildPlayerJs(), null)
-                    CookieManager.getInstance().flush()
                 }
             }
 
-            // Swipe down on the top video area -> Open In-App Popup (never landscape)
+            // Swipe down on top video area -> Open In-App Popup
             var downY = 0f
             var downX = 0f
             var trackSwipe = false
@@ -256,13 +258,13 @@ class MainActivity : AppCompatActivity() {
                         MotionEvent.ACTION_DOWN -> {
                             downY = ev.rawY
                             downX = ev.rawX
-                            trackSwipe = ev.y < dp(280)
+                            trackSwipe = ev.y < dp(260)
                         }
                         MotionEvent.ACTION_MOVE -> {
                             if (trackSwipe) {
                                 val dy = ev.rawY - downY
                                 val dx = abs(ev.rawX - downX)
-                                if (dy > dp(55) && dy > dx * 1.3f) {
+                                if (dy > dp(75) && dy > dx * 1.4f) {
                                     trackSwipe = false
                                     enterInAppPopup()
                                     return@setOnTouchListener true
@@ -277,7 +279,7 @@ class MainActivity : AppCompatActivity() {
         }
         playerContainer.addView(playerWebView)
 
-        // Minimal Popup Top Bar: Drag anywhere to move, Tap to expand, ONLY "✕" button on right
+        // Minimal Popup Top Bar: Drag to move, Tap to expand, Play/Pause + Close
         popupControlsBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
@@ -313,7 +315,6 @@ class MainActivity : AppCompatActivity() {
         }
         popupControlsBar.addView(btnClose)
 
-        // Drag to move popup, quick tap on bar to expand back to full watch screen
         var dX = 0f
         var dY = 0f
         var startRawX = 0f
@@ -346,6 +347,19 @@ class MainActivity : AppCompatActivity() {
 
         playerContainer.addView(popupControlsBar)
         rootContainer.addView(playerContainer)
+
+        // 3. Dedicated Fullscreen Container (prevents black screen in Landscape)
+        fullscreenContainer = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.BLACK)
+            elevation = dp(24).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        rootContainer.addView(fullscreenContainer)
+
         setContentView(rootContainer)
 
         PlayBridge.commandListener = { cmd, argMs ->
@@ -375,10 +389,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun keepVideoPlayingAfterRotate() {
         playerWebView.onResume()
-        val js = "(function(){window.__ptKeepPlayingUntil=Date.now()+3500;var v=document.querySelector('video');if(v&&!v.ended){try{v.muted=false;v.volume=1.0;v.playbackRate=1.0;}catch(e){}if(v.paused){v.play().catch(function(){});}}})();"
+        val js = "(function(){window.__ptKeepPlayingUntil=Date.now()+3500;var v=document.querySelector('video');if(v&&!v.ended){try{v.muted=false;v.playbackRate=1.0;}catch(e){}if(v.paused){v.play().catch(function(){});}}})();"
         playerWebView.evaluateJavascript(js, null)
-        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 180L)
-        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 600L)
+        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 250L)
+        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 700L)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -414,6 +428,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openVideoInPlayer(url: String) {
+        if (customFullscreenView != null) exitFullscreen()
         val fullUrl = if (url.startsWith("http")) url else "https://m.youtube.com$url"
         isPlayerVisible = true
         expandFromPopup()
@@ -425,6 +440,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun enterInAppPopup() {
         if (!isPlayerVisible) return
+        if (customFullscreenView != null) exitFullscreen()
         isPopupMode = true
         val popW = dp(240)
         val popH = dp(166)
@@ -466,6 +482,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closePlayer() {
+        if (customFullscreenView != null) exitFullscreen()
         isPlayerVisible = false
         isPopupMode = false
         popupControlsBar.visibility = View.GONE
@@ -478,7 +495,7 @@ class MainActivity : AppCompatActivity() {
     private fun executeMediaCommand(cmd: String, argMs: Long) {
         when (cmd) {
             "PLAY" -> playerWebView.evaluateJavascript(
-                "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.volume=1.0;v.play().catch(function(){});}})();",
+                "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play().catch(function(){});}})();",
                 null
             )
             "PAUSE" -> playerWebView.evaluateJavascript(
@@ -539,11 +556,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun exitFullscreen() {
-        customFullscreenView?.let { rootContainer.removeView(it) }
+        fullscreenContainer.removeAllViews()
+        fullscreenContainer.visibility = View.GONE
         customFullscreenView = null
         try { customViewCallback?.onCustomViewHidden() } catch (_: Exception) {}
         customViewCallback = null
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        playerWebView.postDelayed({
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }, 400L)
         WindowCompat.getInsetsController(window, window.decorView)
             .show(WindowInsetsCompat.Type.systemBars())
         keepVideoPlayingAfterRotate()
@@ -590,7 +611,7 @@ class MainActivity : AppCompatActivity() {
                 document.head.appendChild(s);
             }
             injectCss();
-            setInterval(injectCss, 1000);
+            setInterval(injectCss, 1200);
 
             document.addEventListener('click', function(e) {
                 var a = e.target && e.target.closest ? e.target.closest('a[href*="/watch"]') : null;
@@ -608,7 +629,7 @@ class MainActivity : AppCompatActivity() {
             if (window.__ptPlayerHooked) return;
             window.__ptPlayerHooked = true;
 
-            // 1. Force 144p (tiny) default video quality in localStorage (audio stays high via DASH)
+            // 1. Default 144p preference (safe, doesn't lock MSE buffer)
             try {
                 var exp = Date.now() + 31536000000;
                 localStorage.setItem('yt-player-quality', JSON.stringify({ data: 'tiny', expiration: exp, creation: Date.now() }));
@@ -674,9 +695,6 @@ class MainActivity : AppCompatActivity() {
             function apply144pOnce(p, vid) {
                 if (!p || !vid || lastAppliedVid === vid) return;
                 try {
-                    if (typeof p.setPlaybackQualityRange === 'function') {
-                        p.setPlaybackQualityRange('tiny', 'tiny');
-                    }
                     if (typeof p.setPlaybackQuality === 'function') {
                         p.setPlaybackQuality('tiny');
                     }
@@ -703,7 +721,6 @@ class MainActivity : AppCompatActivity() {
                         try {
                             v.playbackRate = 1.0;
                             v.muted = false;
-                            v.volume = 1.0;
                             if (p && typeof p.unMute === 'function') p.unMute();
                             if (v.paused && !v.ended) v.play().catch(function(){});
                         } catch(e) {}
@@ -724,7 +741,6 @@ class MainActivity : AppCompatActivity() {
             function hookVideo(v) {
                 if (!v || v.__ptFast) return;
                 v.__ptFast = true;
-
                 v.addEventListener('pause', function() {
                     var p = document.querySelector('#movie_player, .html5-video-player');
                     var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
@@ -732,10 +748,9 @@ class MainActivity : AppCompatActivity() {
                         setTimeout(function() {
                             if (v.paused && !v.ended) {
                                 v.muted = false;
-                                v.volume = 1.0;
                                 v.play().catch(function(){});
                             }
-                        }, 120);
+                        }, 150);
                     }
                 });
                 v.addEventListener('loadedmetadata', function() {
@@ -747,14 +762,12 @@ class MainActivity : AppCompatActivity() {
                         apply144pOnce(p, vid);
                         if (v.paused && !v.ended) {
                             v.muted = false;
-                            v.volume = 1.0;
                             v.play().catch(function(){});
                         }
                     }
                 });
             }
 
-            // Lightweight 600ms interval (no heavy MutationObserver choking CPU)
             var lastSync = 0;
             setInterval(function() {
                 injectCss();
