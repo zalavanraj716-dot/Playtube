@@ -406,6 +406,9 @@ class MainActivity : AppCompatActivity() {
             settings.userAgentString =
                 "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            }
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         }
@@ -568,7 +571,10 @@ class MainActivity : AppCompatActivity() {
             u.contains("play.google.com/log") ||
             u.contains("/youtubei/v1/log_event") ||
             u.contains("/pagead/") ||
-            u.contains("/api/stats/ads")
+            u.contains("/api/stats/ads") ||
+            u.contains("/api/stats/qoe") ||
+            u.contains("/csi_204") ||
+            u.contains("/ptracking")
     }
 
     private fun buildBrowseJs(): String = """
@@ -603,6 +609,13 @@ class MainActivity : AppCompatActivity() {
             if (window.__ptPlayerHooked) return;
             window.__ptPlayerHooked = true;
 
+            // 1. Force 144p (tiny) default video quality in localStorage (audio stays high via DASH)
+            try {
+                var exp = Date.now() + 31536000000;
+                localStorage.setItem('yt-player-quality', JSON.stringify({ data: 'tiny', expiration: exp, creation: Date.now() }));
+            } catch(e) {}
+
+            // 2. Keep background playback alive
             try {
                 Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
                 Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
@@ -611,6 +624,7 @@ class MainActivity : AppCompatActivity() {
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
             } catch(e) {}
 
+            // 3. Fast Ad Strip from Player JSON
             function stripAds(obj) {
                 if (!obj || typeof obj !== 'object') return obj;
                 try {
@@ -639,6 +653,7 @@ class MainActivity : AppCompatActivity() {
                 };
             }
 
+            // 4. Clean CSS (no top gap, no ads, no mute button, clean popup)
             function injectCss() {
                 if (!document.head || document.getElementById('pt-player-css')) return;
                 var s = document.createElement('style');
@@ -656,8 +671,22 @@ class MainActivity : AppCompatActivity() {
             }
             injectCss();
 
+            var lastAppliedVid = '';
+            function apply144pOnce(p, vid) {
+                if (!p || !vid || lastAppliedVid === vid) return;
+                try {
+                    if (typeof p.setPlaybackQualityRange === 'function') {
+                        p.setPlaybackQualityRange('tiny', 'tiny');
+                    }
+                    if (typeof p.setPlaybackQuality === 'function') {
+                        p.setPlaybackQuality('tiny');
+                    }
+                    lastAppliedVid = vid;
+                } catch(e) {}
+            }
+
             var wasAd = false;
-            function instantAdKillAndPlay() {
+            function handleAdsAndUnmute() {
                 var p = document.querySelector('#movie_player, .html5-video-player');
                 var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
                 var v = document.querySelector('video');
@@ -676,6 +705,7 @@ class MainActivity : AppCompatActivity() {
                             v.playbackRate = 1.0;
                             v.muted = false;
                             v.volume = 1.0;
+                            if (p && typeof p.unMute === 'function') p.unMute();
                             if (v.paused && !v.ended) v.play().catch(function(){});
                         } catch(e) {}
                     } else {
@@ -692,11 +722,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-
-            try {
-                var obs = new MutationObserver(instantAdKillAndPlay);
-                obs.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['class'] });
-            } catch(e) {}
 
             function hookVideo(v) {
                 if (!v || v.__ptFast) return;
@@ -722,50 +747,56 @@ class MainActivity : AppCompatActivity() {
                                 v.volume = 1.0;
                                 v.play().catch(function(){});
                             }
-                        }, 100);
+                        }, 120);
                     }
                 });
-                ['loadedmetadata', 'loadeddata', 'canplay'].forEach(function(evName) {
-                    v.addEventListener(evName, function() {
-                        var p = document.querySelector('#movie_player, .html5-video-player');
-                        var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
-                        if (!isAd && !v.__ptStarted && v.paused && !v.ended) {
-                            v.__ptStarted = true;
+                v.addEventListener('loadedmetadata', function() {
+                    var p = document.querySelector('#movie_player, .html5-video-player');
+                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
+                    var vid = '';
+                    try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
+                    if (!isAd) {
+                        apply144pOnce(p, vid);
+                        if (v.paused && !v.ended) {
                             v.muted = false;
                             v.volume = 1.0;
                             v.play().catch(function(){});
                         }
-                    });
+                    }
                 });
             }
 
+            // Lightweight 600ms interval (no heavy MutationObserver choking CPU)
             var lastSync = 0;
             setInterval(function() {
                 injectCss();
-                instantAdKillAndPlay();
+                handleAdsAndUnmute();
+                var p = document.querySelector('#movie_player, .html5-video-player');
                 var v = document.querySelector('video');
                 if (v) {
                     hookVideo(v);
+                    var vid = '';
+                    try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
+                    if (p && vid) apply144pOnce(p, vid);
+
                     if (window.PlayTubeBridge) {
-                        var vid = '';
-                        try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
-                        var tEl = document.querySelector('h2.slim-video-information-title, .slim-video-information-title, h1');
-                        var cEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .yt-core-attributed-string');
-                        var title = tEl ? tEl.innerText.trim() : document.title.replace(' - YouTube', '').trim();
-                        var ch = cEl ? cEl.innerText.trim() : 'YouTube';
-                        var playing = !v.paused && !v.ended;
-                        var posMs = Math.floor((v.currentTime || 0) * 1000);
-                        var durMs = Math.floor((isFinite(v.duration) ? v.duration : 0) * 1000);
                         var now = Date.now();
-                        if (window.__ptLastVid !== vid || window.__ptLastPlaying !== playing || (now - lastSync > 1200)) {
+                        var playing = !v.paused && !v.ended;
+                        if (window.__ptLastVid !== vid || window.__ptLastPlaying !== playing || (now - lastSync > 1800)) {
                             window.__ptLastVid = vid;
                             window.__ptLastPlaying = playing;
                             lastSync = now;
+                            var tEl = document.querySelector('h2.slim-video-information-title, .slim-video-information-title, h1');
+                            var cEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .yt-core-attributed-string');
+                            var title = tEl ? tEl.innerText.trim() : document.title.replace(' - YouTube', '').trim();
+                            var ch = cEl ? cEl.innerText.trim() : 'YouTube';
+                            var posMs = Math.floor((v.currentTime || 0) * 1000);
+                            var durMs = Math.floor((isFinite(v.duration) ? v.duration : 0) * 1000);
                             PlayTubeBridge.onVideoState(vid, title || 'PlayTube', ch || 'YouTube', playing, posMs, durMs);
                         }
                     }
                 }
-            }, 120);
+            }, 600);
         })();
     """.trimIndent()
 
