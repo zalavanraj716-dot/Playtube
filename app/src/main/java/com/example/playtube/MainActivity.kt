@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -16,6 +17,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -25,7 +27,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -47,8 +48,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var playerContainer: FrameLayout
     private lateinit var playerWebView: WebView
-    private lateinit var popupControlsBar: LinearLayout
+    private lateinit var popupOverlay: FrameLayout
     private lateinit var btnPopupPlayPause: TextView
+    private lateinit var popupProgressFill: View
 
     private lateinit var fullscreenContainer: FrameLayout
     private var customFullscreenView: View? = null
@@ -156,11 +158,18 @@ class MainActivity : AppCompatActivity() {
         }
         rootContainer.addView(swipeRefresh)
 
-        // 2. Player Container (Watch Mode <-> In-App Movable Popup Mode)
+        // 2. Player Container (Watch Mode <-> YouTube-Style Rounded Floating Popup)
         playerContainer = FrameLayout(this).apply {
             visibility = View.GONE
             setBackgroundColor(Color.BLACK)
-            elevation = dp(12).toFloat()
+            elevation = dp(14).toFloat()
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    val r = if (isPopupMode) dp(12).toFloat() else 0f
+                    outline.setRoundRect(0, 0, view.width, view.height, r)
+                }
+            }
+            clipToOutline = true
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -182,7 +191,8 @@ class MainActivity : AppCompatActivity() {
                     PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
                     runOnUiThread {
                         btnPopupPlayPause.text = if (playing) "⏸" else "▶"
-                        if (playing) {
+                        updatePopupProgress(posMs, durMs)
+                        if (playing && isPlayerVisible) {
                             startBackgroundService()
                         }
                     }
@@ -190,6 +200,10 @@ class MainActivity : AppCompatActivity() {
             }, "PlayTubeBridge")
 
             webChromeClient = object : WebChromeClient() {
+                override fun getDefaultVideoPoster(): Bitmap {
+                    return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                }
+
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                     if (view == null) return
                     if (isPopupMode) {
@@ -248,7 +262,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Swipe down on top video area -> Open In-App Popup
+            // Swipe down on top video area -> Open YouTube-Style In-App Popup
             var downY = 0f
             var downX = 0f
             var trackSwipe = false
@@ -279,48 +293,66 @@ class MainActivity : AppCompatActivity() {
         }
         playerContainer.addView(playerWebView)
 
-        // Minimal Popup Top Bar: Drag to move, Tap to expand, Play/Pause + Close
-        popupControlsBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        // YouTube-Style Transparent Popup Overlay (Drag anywhere to move, Tap to expand)
+        popupOverlay = FrameLayout(this).apply {
             visibility = View.GONE
-            setBackgroundColor(Color.parseColor("#B3141414"))
-            setPadding(dp(6), dp(2), dp(6), dp(2))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(30),
-                Gravity.TOP
+                ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
 
-        btnPopupPlayPause = TextView(this).apply {
-            text = if (PlayBridge.isPlaying) "⏸" else "▶"
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(0), dp(10), dp(0))
-            setOnClickListener {
-                executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
+        fun makeCircleBtn(iconText: String, gravity: Int, onClick: () -> Unit): TextView {
+            return TextView(this).apply {
+                text = iconText
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                this.gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#99000000"))
+                }
+                layoutParams = FrameLayout.LayoutParams(dp(34), dp(34), gravity).apply {
+                    setMargins(dp(8), dp(8), dp(8), dp(8))
+                }
+                setOnClickListener { onClick() }
             }
         }
-        popupControlsBar.addView(btnPopupPlayPause)
 
-        val btnClose = TextView(this).apply {
-            text = "✕"
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(0), dp(8), dp(0))
-            setOnClickListener { closePlayer() }
+        btnPopupPlayPause = makeCircleBtn("⏸", Gravity.TOP or Gravity.START) {
+            executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
         }
-        popupControlsBar.addView(btnClose)
+        val btnClose = makeCircleBtn("✕", Gravity.TOP or Gravity.END) {
+            closePlayer()
+        }
 
+        // Bottom Red Progress Bar inside Popup
+        val progressTrack = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#55FFFFFF"))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(3),
+                Gravity.BOTTOM
+            )
+        }
+        popupProgressFill = View(this).apply {
+            setBackgroundColor(Color.parseColor("#FF0000"))
+            layoutParams = FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        progressTrack.addView(popupProgressFill)
+
+        popupOverlay.addView(btnPopupPlayPause)
+        popupOverlay.addView(btnClose)
+        popupOverlay.addView(progressTrack)
+
+        // Drag anywhere on popup to move, single tap to expand
         var dX = 0f
         var dY = 0f
         var startRawX = 0f
         var startRawY = 0f
         var moved = false
-        popupControlsBar.setOnTouchListener { _, ev ->
+        popupOverlay.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dX = playerContainer.x - ev.rawX
@@ -333,10 +365,10 @@ class MainActivity : AppCompatActivity() {
                     if (abs(ev.rawX - startRawX) > dp(6) || abs(ev.rawY - startRawY) > dp(6)) {
                         moved = true
                     }
-                    val newX = (ev.rawX + dX).coerceIn(0f, (rootContainer.width - playerContainer.width).toFloat().coerceAtLeast(0f))
-                    val newY = (ev.rawY + dY).coerceIn(0f, (rootContainer.height - playerContainer.height).toFloat().coerceAtLeast(0f))
-                    playerContainer.x = newX
-                    playerContainer.y = newY
+                    val maxX = (rootContainer.width - playerContainer.width).toFloat().coerceAtLeast(0f)
+                    val maxY = (rootContainer.height - playerContainer.height).toFloat().coerceAtLeast(0f)
+                    playerContainer.x = (ev.rawX + dX).coerceIn(dp(6).toFloat(), (maxX - dp(6)).coerceAtLeast(0f))
+                    playerContainer.y = (ev.rawY + dY).coerceIn(dp(6).toFloat(), (maxY - dp(6)).coerceAtLeast(0f))
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) expandFromPopup()
@@ -345,7 +377,7 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
-        playerContainer.addView(popupControlsBar)
+        playerContainer.addView(popupOverlay)
         rootContainer.addView(playerContainer)
 
         // 3. Dedicated Fullscreen Container (prevents black screen in Landscape)
@@ -380,6 +412,16 @@ class MainActivity : AppCompatActivity() {
         browseWebView.loadUrl("https://m.youtube.com/")
     }
 
+    private fun updatePopupProgress(posMs: Long, durMs: Long) {
+        if (!isPopupMode || durMs <= 0L) return
+        val totalW = playerContainer.width
+        if (totalW <= 0) return
+        val frac = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
+        val lp = popupProgressFill.layoutParams
+        lp.width = (totalW * frac).toInt()
+        popupProgressFill.layoutParams = lp
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (isPlayerVisible) {
@@ -388,11 +430,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun keepVideoPlayingAfterRotate() {
-        playerWebView.onResume()
         val js = "(function(){window.__ptKeepPlayingUntil=Date.now()+3500;var v=document.querySelector('video');if(v&&!v.ended){try{v.muted=false;v.playbackRate=1.0;}catch(e){}if(v.paused){v.play().catch(function(){});}}})();"
         playerWebView.evaluateJavascript(js, null)
-        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 250L)
-        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 700L)
+        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 220L)
+        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 650L)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -441,43 +482,44 @@ class MainActivity : AppCompatActivity() {
     private fun enterInAppPopup() {
         if (!isPlayerVisible) return
         if (customFullscreenView != null) exitFullscreen()
+        val wasPlaying = PlayBridge.isPlaying
         isPopupMode = true
-        val popW = dp(240)
-        val popH = dp(166)
-        val lp = FrameLayout.LayoutParams(popW, popH)
-        playerContainer.layoutParams = lp
-        playerContainer.x = (rootContainer.width - popW - dp(12)).toFloat().coerceAtLeast(0f)
-        playerContainer.y = (rootContainer.height - popH - dp(72)).toFloat().coerceAtLeast(0f)
-        playerContainer.background = GradientDrawable().apply {
-            setColor(Color.BLACK)
-            setStroke(dp(2), Color.WHITE)
-            cornerRadius = dp(10).toFloat()
+        val popW = dp(216)
+        val popH = dp(122)
+        playerContainer.layoutParams = FrameLayout.LayoutParams(popW, popH)
+        playerContainer.x = (rootContainer.width - popW - dp(10)).toFloat().coerceAtLeast(0f)
+        playerContainer.y = (rootContainer.height - popH - dp(68)).toFloat().coerceAtLeast(0f)
+        playerContainer.invalidateOutline()
+
+        btnPopupPlayPause.text = if (wasPlaying) "⏸" else "▶"
+        popupOverlay.visibility = View.VISIBLE
+        popupOverlay.bringToFront()
+        updatePopupProgress(PlayBridge.positionMs, PlayBridge.durationMs)
+
+        playerWebView.evaluateJavascript(
+            "(function(){document.documentElement.classList.add('pt-popup-mode');window.scrollTo(0,0);})();",
+            null
+        )
+        if (wasPlaying) {
+            keepVideoPlayingAfterRotate()
         }
-        playerContainer.setPadding(dp(2), dp(2), dp(2), dp(2))
-        (playerWebView.layoutParams as FrameLayout.LayoutParams).topMargin = dp(30)
-        playerWebView.requestLayout()
-        btnPopupPlayPause.text = if (PlayBridge.isPlaying) "⏸" else "▶"
-        popupControlsBar.visibility = View.VISIBLE
-        popupControlsBar.bringToFront()
-        playerWebView.evaluateJavascript("document.documentElement.classList.add('pt-popup-mode');", null)
-        keepVideoPlayingAfterRotate()
         updateSwipeRefreshEnabled(browseWebView.scrollY)
     }
 
     private fun expandFromPopup() {
         isPopupMode = false
-        popupControlsBar.visibility = View.GONE
+        popupOverlay.visibility = View.GONE
         playerContainer.x = 0f
         playerContainer.y = 0f
-        playerContainer.setPadding(0, 0, 0, 0)
-        playerContainer.setBackgroundColor(Color.BLACK)
         playerContainer.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
-        (playerWebView.layoutParams as FrameLayout.LayoutParams).topMargin = 0
-        playerWebView.requestLayout()
-        playerWebView.evaluateJavascript("document.documentElement.classList.remove('pt-popup-mode');window.scrollTo(0,0);", null)
+        playerContainer.invalidateOutline()
+        playerWebView.evaluateJavascript(
+            "(function(){document.documentElement.classList.remove('pt-popup-mode');window.scrollTo(0,0);})();",
+            null
+        )
         updateSwipeRefreshEnabled(browseWebView.scrollY)
     }
 
@@ -485,10 +527,14 @@ class MainActivity : AppCompatActivity() {
         if (customFullscreenView != null) exitFullscreen()
         isPlayerVisible = false
         isPopupMode = false
-        popupControlsBar.visibility = View.GONE
+        popupOverlay.visibility = View.GONE
         playerContainer.visibility = View.GONE
+        playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})();", null)
         playerWebView.loadUrl("about:blank")
         PlayBridge.update("", "PlayTube", "YouTube", false, 0L, 0L)
+        try {
+            stopService(Intent(this, BackgroundPlayService::class.java))
+        } catch (_: Exception) {}
         updateSwipeRefreshEnabled(browseWebView.scrollY)
     }
 
@@ -629,13 +675,11 @@ class MainActivity : AppCompatActivity() {
             if (window.__ptPlayerHooked) return;
             window.__ptPlayerHooked = true;
 
-            // 1. Default 144p preference (safe, doesn't lock MSE buffer)
             try {
                 var exp = Date.now() + 31536000000;
                 localStorage.setItem('yt-player-quality', JSON.stringify({ data: 'tiny', expiration: exp, creation: Date.now() }));
             } catch(e) {}
 
-            // 2. Keep background playback alive
             try {
                 Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
                 Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
@@ -644,7 +688,6 @@ class MainActivity : AppCompatActivity() {
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
             } catch(e) {}
 
-            // 3. Fast Ad Strip from Player JSON
             function stripAds(obj) {
                 if (!obj || typeof obj !== 'object') return obj;
                 try {
@@ -673,7 +716,6 @@ class MainActivity : AppCompatActivity() {
                 };
             }
 
-            // 4. Clean CSS (no top gap, no ads, no mute button, clean popup)
             function injectCss() {
                 if (!document.head || document.getElementById('pt-player-css')) return;
                 var s = document.createElement('style');
@@ -682,11 +724,10 @@ class MainActivity : AppCompatActivity() {
                     'html { --ytm-header-height: 0px !important; }' +
                     'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, .sticky-player-spacer, ytm-pivot-bar-renderer, ytm-app-banner, .open-app-button, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module, .ytp-unmute, button.ytp-unmute, .ytp-unmute-inner, .ytm-mute-button, button[aria-label*="Unmute"] { display: none !important; height: 0 !important; }' +
                     'body, ytm-app, .page-container, ytm-watch, #player-container-id, .player-container { top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }' +
-                    'html.pt-popup-mode body, html.pt-popup-mode ytm-app { overflow: hidden !important; background: #000 !important; }' +
-                    'html.pt-popup-mode .watch-below-the-player, html.pt-popup-mode ytm-single-column-watch-next-results-renderer { display: none !important; }' +
-                    'html.pt-popup-mode .player-controls-top, html.pt-popup-mode .ytp-chrome-top, html.pt-popup-mode button[aria-label*="Caption"], html.pt-popup-mode button[aria-label*="Setting"], html.pt-popup-mode .ytm-closed-captioning-button, html.pt-popup-mode .player-settings-icon { display: none !important; }' +
-                    'html.pt-popup-mode #player-container-id { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 9999 !important; background: #000 !important; }' +
-                    'html.pt-popup-mode #player, html.pt-popup-mode .html5-video-player, html.pt-popup-mode video { width: 100% !important; height: 100% !important; object-fit: contain !important; }';
+                    'html.pt-popup-mode, html.pt-popup-mode body, html.pt-popup-mode ytm-app { overflow: hidden !important; background: #000 !important; width: 100vw !important; height: 100vh !important; }' +
+                    'html.pt-popup-mode .watch-below-the-player, html.pt-popup-mode ytm-single-column-watch-next-results-renderer, html.pt-popup-mode #player-control-overlay, html.pt-popup-mode .player-controls-content, html.pt-popup-mode .player-controls-background, html.pt-popup-mode .player-controls-top, html.pt-popup-mode .ytp-chrome-top, html.pt-popup-mode .ytp-chrome-bottom, html.pt-popup-mode .ytp-spinner { display: none !important; opacity: 0 !important; }' +
+                    'html.pt-popup-mode #player-container-id, html.pt-popup-mode #player, html.pt-popup-mode .html5-video-player, html.pt-popup-mode .html5-video-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 9999 !important; background: #000 !important; }' +
+                    'html.pt-popup-mode video { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: cover !important; }';
                 document.head.appendChild(s);
             }
             injectCss();
@@ -783,7 +824,7 @@ class MainActivity : AppCompatActivity() {
                     if (window.PlayTubeBridge) {
                         var now = Date.now();
                         var playing = !v.paused && !v.ended;
-                        if (window.__ptLastVid !== vid || window.__ptLastPlaying !== playing || (now - lastSync > 1800)) {
+                        if (window.__ptLastVid !== vid || window.__ptLastPlaying !== playing || (now - lastSync > 1000)) {
                             window.__ptLastVid = vid;
                             window.__ptLastPlaying = playing;
                             lastSync = now;
@@ -797,7 +838,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-            }, 1000);
+            }, 900);
         })();
     """.trimIndent()
 
