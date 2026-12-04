@@ -182,7 +182,6 @@ class MainActivity : AppCompatActivity() {
                         btnPopupPlayPause.text = if (playing) "⏸" else "▶"
                         if (playing) {
                             startBackgroundService()
-                            CookieManager.getInstance().flush()
                         }
                     }
                 }
@@ -712,10 +711,9 @@ class MainActivity : AppCompatActivity() {
                         if (v.playbackRate !== 1.0) {
                             try { v.playbackRate = 1.0; } catch(e) {}
                         }
-                        if (v.muted || v.volume < 1.0) {
+                        if (v.muted) {
                             try {
                                 v.muted = false;
-                                v.volume = 1.0;
                                 if (p && typeof p.unMute === 'function') p.unMute();
                             } catch(e) {}
                         }
@@ -726,17 +724,7 @@ class MainActivity : AppCompatActivity() {
             function hookVideo(v) {
                 if (!v || v.__ptFast) return;
                 v.__ptFast = true;
-                v.addEventListener('volumechange', function() {
-                    var p = document.querySelector('#movie_player, .html5-video-player');
-                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
-                    if (!isAd && (v.muted || v.volume < 1.0)) {
-                        try {
-                            v.muted = false;
-                            v.volume = 1.0;
-                            if (p && typeof p.unMute === 'function') p.unMute();
-                        } catch(e) {}
-                    }
-                });
+
                 v.addEventListener('pause', function() {
                     var p = document.querySelector('#movie_player, .html5-video-player');
                     var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
@@ -796,7 +784,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-            }, 600);
+            }, 1000);
         })();
     """.trimIndent()
 
