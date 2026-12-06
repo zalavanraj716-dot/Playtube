@@ -1,0 +1,29 @@
+name: Build PlayTube TV APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'tv/**'
+      - 'settings.gradle'
+      - '.github/workflows/build-tv.yml'
+  workflow_dispatch:
+
+jobs:
+  build-tv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Build TV Debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :tv:assembleDebug
+      - name: Upload PlayTube TV APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlayTube-TV-APK
+          path: tv/build/outputs/apk/debug/tv-debug.apk

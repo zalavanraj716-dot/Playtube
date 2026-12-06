@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.example.playtube.tv'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.example.playtube.tv"
+        minSdk 23
+        targetSdk 34
+        versionCode (100 + (System.getenv("GITHUB_RUN_NUMBER")?.toInteger() ?: 1))
+        versionName "1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}-tv"
+    }
+
+    signingConfigs {
+        debug {
+            storeFile file('../app/playtube.keystore')
+            storeType 'PKCS12'
+            storePassword 'playtube'
+            keyAlias 'playtube'
+            keyPassword 'playtube'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}
