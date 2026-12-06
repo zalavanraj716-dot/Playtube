@@ -64,6 +64,7 @@ class BackgroundPlayService : Service() {
         const val ACTION_PAUSE = "com.example.playtube.ACTION_PAUSE"
         const val ACTION_NEXT = "com.example.playtube.ACTION_NEXT"
         const val ACTION_PREV = "com.example.playtube.ACTION_PREV"
+        const val ACTION_STOP = "com.example.playtube.ACTION_STOP"
     }
 
     private lateinit var mediaSession: MediaSessionCompat
@@ -98,6 +99,17 @@ class BackgroundPlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            PlayBridge.commandListener?.invoke("STOP", 0L)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_PLAY -> PlayBridge.commandListener?.invoke("PLAY", 0L)
             ACTION_PAUSE -> PlayBridge.commandListener?.invoke("PAUSE", 0L)
@@ -214,7 +226,8 @@ class BackgroundPlayService : Service() {
             .setContentTitle(PlayBridge.title)
             .setContentText(PlayBridge.artist)
             .setContentIntent(openIntent)
-            .setOngoing(PlayBridge.isPlaying)
+            .setOngoing(false)
+            .setDeleteIntent(actionIntent(ACTION_STOP, 4))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(android.R.drawable.ic_media_previous, "Previous", actionIntent(ACTION_PREV, 1))
             .addAction(playPauseIcon, playPauseLabel, actionIntent(playPauseAction, 2))

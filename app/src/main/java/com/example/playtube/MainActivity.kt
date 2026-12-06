@@ -544,6 +544,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun executeMediaCommand(cmd: String, argMs: Long) {
         when (cmd) {
+            "STOP" -> closePlayer()
             "PLAY" -> playerWebView.evaluateJavascript(
                 "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play().catch(function(){});}})();",
                 null
