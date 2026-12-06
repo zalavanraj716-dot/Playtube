@@ -72,6 +72,7 @@ class BackgroundPlayService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var loadedArtVideoId: String = ""
     private var currentArtwork: Bitmap? = null
+    @Volatile private var isStopping: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -100,6 +101,10 @@ class BackgroundPlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            isStopping = true
+            PlayBridge.serviceUpdater = null
+            mainHandler.removeCallbacksAndMessages(null)
+            mediaSession.isActive = false
             PlayBridge.commandListener?.invoke("STOP", 0L)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -107,9 +112,11 @@ class BackgroundPlayService : Service() {
                 @Suppress("DEPRECATION")
                 stopForeground(true)
             }
+            getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
             stopSelf()
             return START_NOT_STICKY
         }
+        isStopping = false
         when (intent?.action) {
             ACTION_PLAY -> PlayBridge.commandListener?.invoke("PLAY", 0L)
             ACTION_PAUSE -> PlayBridge.commandListener?.invoke("PAUSE", 0L)
@@ -157,6 +164,7 @@ class BackgroundPlayService : Service() {
     }
 
     private fun updateMediaSessionAndNotification() {
+        if (isStopping) return
         val state = if (PlayBridge.isPlaying) {
             PlaybackStateCompat.STATE_PLAYING
         } else {
@@ -257,7 +265,10 @@ class BackgroundPlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        isStopping = true
         PlayBridge.serviceUpdater = null
+        mainHandler.removeCallbacksAndMessages(null)
+        getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
         mediaSession.isActive = false
         mediaSession.release()
         artExecutor.shutdownNow()
