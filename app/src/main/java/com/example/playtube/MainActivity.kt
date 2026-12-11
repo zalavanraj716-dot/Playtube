@@ -534,10 +534,12 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         )
         playerContainer.invalidateOutline()
-        playerWebView.evaluateJavascript(
-            "(function(){document.documentElement.classList.remove('pt-popup-mode');window.scrollTo(0,0);})();",
-            null
-        )
+        val resetJs = "(function(){document.documentElement.classList.remove('pt-popup-mode');var v=document.querySelector('video');if(v){v.style.width='100%';v.style.height='100%';v.style.left='0px';v.style.top='0px';}window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));})();"
+        playerWebView.evaluateJavascript(resetJs, null)
+        playerContainer.requestLayout()
+        playerWebView.requestLayout()
+        playerWebView.postDelayed({ playerWebView.evaluateJavascript(resetJs, null) }, 160L)
+        playerWebView.postDelayed({ playerWebView.evaluateJavascript("(function(){window.dispatchEvent(new Event('resize'));})();", null) }, 400L)
         updateSwipeRefreshEnabled(browseWebView.scrollY)
     }
 
@@ -675,8 +677,8 @@ class MainActivity : AppCompatActivity() {
                 s.id = 'pt-browse-css';
                 s.textContent =
                     'ytm-pivot-bar-item-renderer:last-child, ytm-topbar-menu-button-renderer, ytm-app-banner, .open-app-button, a[href*="accounts.google.com"], ytm-upsell-dialog-renderer, ytm-mealbar-promo-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-ad-slot-renderer, ad-slot-renderer { display: none !important; } ' +
-                    'ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(255, 255, 255, 0.42) !important; backdrop-filter: blur(22px) saturate(190%) !important; -webkit-backdrop-filter: blur(22px) saturate(190%) !important; border-color: rgba(0, 0, 0, 0.08) !important; } ' +
-                    'ytm-chip-cloud-chip-renderer .chip-container { border-radius: 12px !important; background: rgba(0, 0, 0, 0.06) !important; border: 1px solid rgba(0, 0, 0, 0.08) !important; backdrop-filter: blur(12px) !important; -webkit-backdrop-filter: blur(12px) !important; } ' +
+                    'ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(255, 255, 255, 0.42) !important; backdrop-filter: blur(10px) !important; -webkit-backdrop-filter: blur(10px) !important; border-color: rgba(0, 0, 0, 0.08) !important; } ' +
+                    'ytm-chip-cloud-chip-renderer .chip-container { border-radius: 12px !important; background: rgba(0, 0, 0, 0.06) !important; border: 1px solid rgba(0, 0, 0, 0.08) !important; } ' +
                     '@media (prefers-color-scheme: dark) { ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(18, 18, 24, 0.42) !important; border-color: rgba(255, 255, 255, 0.14) !important; } ytm-chip-cloud-chip-renderer .chip-container { background: rgba(255, 255, 255, 0.10) !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; } } ' +
                     'html[dark] ytm-mobile-topbar-renderer, html[dark] .mobile-topbar-header, html[dark] ytm-pivot-bar-renderer { background: rgba(18, 18, 24, 0.42) !important; border-color: rgba(255, 255, 255, 0.14) !important; } ' +
                     'ytm-media-item .media-item-thumbnail-container, ytm-thumbnail-overlay-time-status-renderer, .video-thumbnail-container-large { border-radius: 14px !important; overflow: hidden !important; }';
@@ -757,7 +759,9 @@ class MainActivity : AppCompatActivity() {
             var origParse = JSON.parse;
             JSON.parse = function() {
                 var res = origParse.apply(this, arguments);
-                if (res && typeof res === 'object') stripAds(res);
+                if (res && typeof res === 'object' && (res.adPlacements || res.playerAds || res.adSlots || res.playerResponse)) {
+                    stripAds(res);
+                }
                 return res;
             };
 
@@ -931,7 +935,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-            }, 500);
+            }, 800);
         })();
     """.trimIndent()
 
