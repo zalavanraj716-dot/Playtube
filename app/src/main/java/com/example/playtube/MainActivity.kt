@@ -643,6 +643,8 @@ class MainActivity : AppCompatActivity() {
             u.contains("/youtubei/v1/log_event") ||
             u.contains("/pagead/") ||
             u.contains("/api/stats/ads") ||
+            u.contains("/youtubei/v1/player/ad_break") ||
+            u.contains("/get_midroll_info") ||
             u.contains("/api/stats/qoe") ||
             u.contains("/csi_204") ||
             u.contains("/ptracking")
@@ -652,6 +654,120 @@ class MainActivity : AppCompatActivity() {
         (function() {
             if (window.__ptBrowseHooked) return;
             window.__ptBrowseHooked = true;
+
+            function injectCss() {
+                if (!document.head || document.getElementById('pt-browse-css')) return;
+                var s = document.createElement('style');
+                s.id = 'pt-browse-css';
+                s.textContent =
+                    'ytm-pivot-bar-item-renderer:last-child, ytm-topbar-menu-button-renderer, ytm-app-banner, .open-app-button, a[href*="accounts.google.com"], ytm-upsell-dialog-renderer, ytm-mealbar-promo-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-ad-slot-renderer, ad-slot-renderer { display: none !important; }';
+                document.head.appendChild(s);
+            }
+            injectCss();
+            setInterval(function() {
+                injectCss();
+                var vids = document.querySelectorAll('video');
+                for (var i = 0; i < vids.length; i++) {
+                    if (!vids[i].paused) try { vids[i].pause(); } catch(e) {}
+                }
+            }, 1200);
+
+            document.addEventListener('click', function(e) {
+                var a = e.target && e.target.closest ? e.target.closest('a[href*="/watch"]') : null;
+                if (a && a.getAttribute('href') && window.BrowseBridge) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    BrowseBridge.openVideo(a.getAttribute('href'));
+                }
+            }, true);
+        })();
+    """.trimIndent()
+
+    private fun buildPlayerJs(): String = """
+        (function() {
+            if (window.__ptPlayerHooked) return;
+            window.__ptPlayerHooked = true;
+
+            try {
+                var exp = Date.now() + 31536000000;
+                localStorage.setItem('yt-player-quality', JSON.stringify({ data: 'tiny', expiration: exp, creation: Date.now() }));
+            } catch(e) {}
+
+            try {
+                Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
+                Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
+                document.addEventListener('visibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
+                document.addEventListener('webkitvisibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
+                window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
+            } catch(e) {}
+
+            // 3-Layer Ad-Stripper (Response.prototype.json + JSON.parse + XHR + fetch)
+            function stripAds(obj) {
+                if (!obj || typeof obj !== 'object') return obj;
+                try {
+                    if (obj.adPlacements) obj.adPlacements = [];
+                    if (obj.playerAds) obj.playerAds = [];
+                    if (obj.adSlots) obj.adSlots = [];
+                    if (obj.adBreakParams) delete obj.adBreakParams;
+                    if (obj.adBreakHeartbeatParams) delete obj.adBreakHeartbeatParams;
+                    if (obj.playerResponse && typeof obj.playerResponse === 'object') {
+                        stripAds(obj.playerResponse);
+                    }
+                } catch(e) {}
+                return obj;
+            }
+            if (window.ytInitialPlayerResponse) stripAds(window.ytInitialPlayerResponse);
+
+            var origParse = JSON.parse;
+            JSON.parse = function() {
+                var res = origParse.apply(this, arguments);
+                if (res && typeof res === 'object') stripAds(res);
+                return res;
+            };
+
+            if (window.Response && Response.prototype && Response.prototype.json) {
+                var origResJson = Response.prototype.json;
+                Response.prototype.json = function() {
+                    return origResJson.apply(this, arguments).then(function(data) {
+                        if (data && typeof data === 'object') stripAds(data);
+                        return data;
+                    });
+                };
+            }
+
+            if (window.XMLHttpRequest) {
+                var origOpen = XMLHttpRequest.prototype.open;
+                XMLHttpRequest.prototype.open = function(method, url) {
+                    this.__ptUrl = String(url || '');
+                    return origOpen.apply(this, arguments);
+                };
+                var origSend = XMLHttpRequest.prototype.send;
+                XMLHttpRequest.prototype.send = function() {
+                    if (this.__ptUrl && (this.__ptUrl.indexOf('/player/ad_break') !== -1 || this.__ptUrl.indexOf('/get_midroll_info') !== -1)) {
+                        try { this.abort(); } catch(e) {}
+                        return;
+                    }
+                    return origSend.apply(this, arguments);
+                };
+            }
+
+            var origFetch = window.fetch;
+            if (origFetch) {
+                window.fetch = function() {
+                    var url = (arguments[0] && arguments[0].url) ? arguments[0].url : String(arguments[0] || '');
+                    if (url.indexOf('/youtubei/v1/player') !== -1 || url.indexOf('/youtubei/v1/next') !== -1) {
+                        return origFetch.apply(this, arguments).then(function(res) {
+                            return res.clone().json().then(function(data) {
+                                stripAds(data);
+                                return new Response(JSON.stringify(data), {
+                                    status: res.status, statusText: res.statusText, headers: res.headers
+                                });
+                            }).catch(function() { return res; });
+                        });
+                    }
+                    return origFetch.apply(this, arguments);
+                };
+            }
 
             function injectCss() {
                 if (!document.head || document.getElementById('pt-browse-css')) return;
@@ -849,7 +965,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-            }, 900);
+            }, 500);
         })();
     """.trimIndent()
 
