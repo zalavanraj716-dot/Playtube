@@ -311,7 +311,6 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.WHITE)
                 this.gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
-                    setStroke(dp(1), Color.parseColor("#55FFFFFF"))
                     shape = GradientDrawable.OVAL
                     setColor(Color.parseColor("#99000000"))
                 }
@@ -409,21 +408,7 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 when {
                     customFullscreenView != null -> exitFullscreen()
-                    isPlayerVisible && !isPopupMode -> {
-                        val curUrl = playerWebView.url.orEmpty()
-                        if (curUrl.contains("/shorts/")) {
-                            if (playerWebView.canGoBack()) {
-                                playerWebView.goBack()
-                            } else {
-                                isPopupMode = false
-                                popupOverlay.visibility = View.GONE
-                                playerContainer.visibility = View.GONE
-                                playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})();", null)
-                            }
-                        } else {
-                            enterInAppPopup()
-                        }
-                    }
+                    isPlayerVisible && !isPopupMode -> enterInAppPopup()
                     browseWebView.canGoBack() -> browseWebView.goBack()
                     else -> moveTaskToBack(true)
                 }
@@ -448,7 +433,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun keepVideoPlayingAfterRotate() {
-        val js = "(function(){window.__ptKeepPlayingUntil=Date.now()+3500;var v=document.querySelector('video');if(v&&!v.ended){try{v.muted=false;v.playbackRate=1.0;}catch(e){}if(v.paused){if (location.pathname.indexOf('/shorts/') !== 0) v.play().catch(function(){});}}})();"
+        val js = "(function(){window.__ptKeepPlayingUntil=Date.now()+3500;var v=document.querySelector('video');if(v&&!v.ended){try{v.muted=false;v.playbackRate=1.0;}catch(e){}if(v.paused){v.play().catch(function(){});}}})();"
         playerWebView.evaluateJavascript(js, null)
         playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 220L)
         playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 650L)
@@ -561,7 +546,7 @@ class MainActivity : AppCompatActivity() {
         when (cmd) {
             "STOP" -> closePlayer()
             "PLAY" -> playerWebView.evaluateJavascript(
-                "(function(){var v=document.querySelector('video');if(v){v.muted=false;if (location.pathname.indexOf('/shorts/') !== 0) v.play().catch(function(){});}})();",
+                "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play().catch(function(){});}})();",
                 null
             )
             "PAUSE" -> playerWebView.evaluateJavascript(
@@ -671,14 +656,6 @@ class MainActivity : AppCompatActivity() {
             window.__ptBrowseHooked = true;
 
             function injectCss() {
-            (function injectLiquidGlass() {
-                if (!document.head || document.getElementById('pt-liquid-glass')) return;
-                var gs = document.createElement('style');
-                gs.id = 'pt-liquid-glass';
-                gs.textContent = 'ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(22, 22, 26, 0.56) !important; backdrop-filter: blur(20px) saturate(180%) !important; -webkit-backdrop-filter: blur(20px) saturate(180%) !important; border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important; border-top: 1px solid rgba(255, 255, 255, 0.14) !important; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important; } ytm-chip-cloud-chip-renderer, .chip-container, ytm-bottom-sheet-renderer, .menu-content { background: rgba(34, 34, 40, 0.58) !important; backdrop-filter: blur(18px) saturate(180%) !important; -webkit-backdrop-filter: blur(18px) saturate(180%) !important; border: 1px solid rgba(255, 255, 255, 0.16) !important; border-radius: 16px !important; } ';
-                document.head.appendChild(gs);
-            })();
-
                 if (!document.head || document.getElementById('pt-browse-css')) return;
                 var s = document.createElement('style');
                 s.id = 'pt-browse-css';
@@ -728,7 +705,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 var origPause = HTMLMediaElement.prototype.pause;
                 HTMLMediaElement.prototype.pause = function() {
-                    if (location.pathname.indexOf('/shorts/') !== 0 && window.__ptPopupLockUntil && Date.now() < window.__ptPopupLockUntil) {
+                    if (window.__ptPopupLockUntil && Date.now() < window.__ptPopupLockUntil) {
                         return;
                     }
                     return origPause.apply(this, arguments);
@@ -809,14 +786,6 @@ class MainActivity : AppCompatActivity() {
             }
 
             function injectCss() {
-            (function injectLiquidGlass() {
-                if (!document.head || document.getElementById('pt-liquid-glass')) return;
-                var gs = document.createElement('style');
-                gs.id = 'pt-liquid-glass';
-                gs.textContent = 'ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(22, 22, 26, 0.56) !important; backdrop-filter: blur(20px) saturate(180%) !important; -webkit-backdrop-filter: blur(20px) saturate(180%) !important; border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important; border-top: 1px solid rgba(255, 255, 255, 0.14) !important; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important; } ytm-chip-cloud-chip-renderer, .chip-container, ytm-bottom-sheet-renderer, .menu-content { background: rgba(34, 34, 40, 0.58) !important; backdrop-filter: blur(18px) saturate(180%) !important; -webkit-backdrop-filter: blur(18px) saturate(180%) !important; border: 1px solid rgba(255, 255, 255, 0.16) !important; border-radius: 16px !important; } ';
-                document.head.appendChild(gs);
-            })();
-
                 if (!document.head || document.getElementById('pt-player-css')) return;
                 var s = document.createElement('style');
                 s.id = 'pt-player-css';
@@ -863,7 +832,7 @@ class MainActivity : AppCompatActivity() {
                             v.playbackRate = 1.0;
                             v.muted = false;
                             if (p && typeof p.unMute === 'function') p.unMute();
-                            if (v.paused && !v.ended) if (location.pathname.indexOf('/shorts/') !== 0) v.play().catch(function(){});
+                            if (v.paused && !v.ended) v.play().catch(function(){});
                         } catch(e) {}
                     } else {
                         if (v.playbackRate !== 1.0) {
@@ -889,7 +858,7 @@ class MainActivity : AppCompatActivity() {
                         setTimeout(function() {
                             if (v.paused && !v.ended) {
                                 v.muted = false;
-                                if (location.pathname.indexOf('/shorts/') !== 0) v.play().catch(function(){});
+                                v.play().catch(function(){});
                             }
                         }, 150);
                     }
@@ -903,7 +872,7 @@ class MainActivity : AppCompatActivity() {
                         apply144pOnce(p, vid);
                         if (v.paused && !v.ended) {
                             v.muted = false;
-                            if (location.pathname.indexOf('/shorts/') !== 0) v.play().catch(function(){});
+                            v.play().catch(function(){});
                         }
                     }
                 });
