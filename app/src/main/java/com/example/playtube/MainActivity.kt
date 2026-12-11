@@ -408,7 +408,18 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 when {
                     customFullscreenView != null -> exitFullscreen()
-                    isPlayerVisible && !isPopupMode -> enterInAppPopup()
+                    isPlayerVisible && !isPopupMode -> {
+                        val curUrl = playerWebView.url.orEmpty()
+                        if (curUrl.contains("/shorts/")) {
+                            if (playerWebView.canGoBack()) {
+                                playerWebView.goBack()
+                            } else {
+                                closePlayer()
+                            }
+                        } else {
+                            enterInAppPopup()
+                        }
+                    }
                     browseWebView.canGoBack() -> browseWebView.goBack()
                     else -> moveTaskToBack(true)
                 }
@@ -505,7 +516,9 @@ class MainActivity : AppCompatActivity() {
             null
         )
         if (wasPlaying) {
-            keepVideoPlayingAfterRotate()
+            playerWebView.postDelayed({
+                playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&v.paused&&!v.ended)v.play().catch(function(){});})();", null)
+            }, 350L)
         }
         updateSwipeRefreshEnabled(browseWebView.scrollY)
     }
@@ -666,6 +679,7 @@ class MainActivity : AppCompatActivity() {
             injectCss();
             setInterval(function() {
                 injectCss();
+                if (location.pathname.indexOf('/shorts/') === 0) return;
                 var vids = document.querySelectorAll('video');
                 for (var i = 0; i < vids.length; i++) {
                     if (!vids[i].paused) try { vids[i].pause(); } catch(e) {}
@@ -814,6 +828,7 @@ class MainActivity : AppCompatActivity() {
 
             var wasAd = false;
             function handleAdsAndUnmute() {
+                if (location.pathname.indexOf('/shorts/') === 0) return;
                 var p = document.querySelector('#movie_player, .html5-video-player');
                 var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
                 var v = document.querySelector('video');
@@ -852,6 +867,7 @@ class MainActivity : AppCompatActivity() {
                 if (!v || v.__ptFast) return;
                 v.__ptFast = true;
                 v.addEventListener('pause', function() {
+                    if (location.pathname.indexOf('/shorts/') === 0) return;
                     var p = document.querySelector('#movie_player, .html5-video-player');
                     var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
                     if (!isAd && !v.ended && Date.now() < (window.__ptKeepPlayingUntil || 0)) {
@@ -864,6 +880,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 });
                 v.addEventListener('loadedmetadata', function() {
+                    if (location.pathname.indexOf('/shorts/') === 0) return;
                     var p = document.querySelector('#movie_player, .html5-video-player');
                     var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
                     var vid = '';
