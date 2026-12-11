@@ -1,4 +1,10 @@
 package com.example.playtube
+import java.net.URLEncoder
+import android.widget.LinearLayout
+import android.widget.EditText
+import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.EditorInfo
+import android.content.Context
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -157,7 +163,108 @@ class MainActivity : AppCompatActivity() {
         swipeRefresh.setOnRefreshListener {
             if (isHomeUrl(browseUrl)) browseWebView.reload() else swipeRefresh.isRefreshing = false
         }
-        rootContainer.addView(swipeRefresh)
+        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val barBg = Color.parseColor(if (isDark) "#121218" else "#F4F5F7")
+        val barBorder = Color.parseColor(if (isDark) "#262630" else "#DCDCE2")
+        val textPrimary = Color.parseColor(if (isDark) "#FFFFFF" else "#111116")
+        val textSecondary = Color.parseColor(if (isDark) "#A0A0B0" else "#555566")
+        val inputBg = Color.parseColor(if (isDark) "#22222C" else "#E6E7EC")
+
+        val browseShell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(barBg)
+        }
+
+        // Native Top Bar (PlayTube Logo + Search Input)
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(barBg)
+            setPadding(dp(14), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
+        }
+        val titleTv = TextView(this).apply {
+            text = "PlayTube"
+            textSize = 18f
+            setTextColor(Color.parseColor("#FF2D55"))
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, 0, dp(12), 0)
+        }
+        val searchInput = EditText(this).apply {
+            hint = "Search YouTube..."
+            setHintTextColor(textSecondary)
+            setTextColor(textPrimary)
+            textSize = 14f
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = GradientDrawable().apply {
+                setColor(inputBg)
+                cornerRadius = dp(18).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
+            setOnEditorActionListener { v, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    val q = v.text.toString().trim()
+                    if (q.isNotEmpty()) {
+                        val enc = URLEncoder.encode(q, "UTF-8")
+                        browseWebView.loadUrl("https://m.youtube.com/results?search_query=$enc")
+                    }
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.hideSoftInputFromWindow(v.windowToken, 0)
+                    v.clearFocus()
+                    true
+                } else false
+            }
+        }
+        topBar.addView(titleTv)
+        topBar.addView(searchInput)
+
+        val topDivider = View(this).apply {
+            setBackgroundColor(barBorder)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+        }
+
+        swipeRefresh.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+
+        val bottomDivider = View(this).apply {
+            setBackgroundColor(barBorder)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+        }
+
+        // Native Bottom Navigation Bar (Home, Shorts, Explore)
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(barBg)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
+        }
+        fun makeNavTab(label: String, url: String): TextView = TextView(this).apply {
+            text = label
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(textPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            setOnClickListener {
+                if (isPlayerVisible && !isPopupMode) enterInAppPopup()
+                browseWebView.onResume()
+                browseWebView.loadUrl(url)
+            }
+        }
+        bottomBar.addView(makeNavTab("🏠 Home", "https://m.youtube.com/"))
+        bottomBar.addView(makeNavTab("⚡ Shorts", "https://m.youtube.com/shorts"))
+        bottomBar.addView(makeNavTab("🔥 Explore", "https://m.youtube.com/feed/explore"))
+
+        browseShell.addView(topBar)
+        browseShell.addView(topDivider)
+        browseShell.addView(swipeRefresh)
+        browseShell.addView(bottomDivider)
+        browseShell.addView(bottomBar)
+        rootContainer.addView(browseShell)
 
         // 2. Player Container (Watch Mode <-> YouTube-Style Rounded Floating Popup)
         playerContainer = FrameLayout(this).apply {
@@ -490,6 +597,7 @@ class MainActivity : AppCompatActivity() {
         expandFromPopup()
         playerContainer.visibility = View.VISIBLE
         playerContainer.bringToFront()
+        browseWebView.onPause()
         playerWebView.onResume()
         playerWebView.loadUrl(fullUrl)
     }
@@ -500,6 +608,7 @@ class MainActivity : AppCompatActivity() {
         browseWebView.evaluateJavascript("(function(){document.querySelectorAll('video').forEach(function(v){try{v.pause();}catch(e){}});})();", null)
         val wasPlaying = PlayBridge.isPlaying
         isPopupMode = true
+        browseWebView.onResume()
         val popW = dp(216)
         val popH = dp(122)
         playerContainer.layoutParams = FrameLayout.LayoutParams(popW, popH)
@@ -549,6 +658,7 @@ class MainActivity : AppCompatActivity() {
         isPopupMode = false
         popupOverlay.visibility = View.GONE
         playerContainer.visibility = View.GONE
+        browseWebView.onResume()
         playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})();", null)
         playerWebView.loadUrl("about:blank")
         PlayBridge.update("", "PlayTube", "YouTube", false, 0L, 0L)
@@ -676,11 +786,9 @@ class MainActivity : AppCompatActivity() {
                 var s = document.createElement('style');
                 s.id = 'pt-browse-css';
                 s.textContent =
-                    'ytm-pivot-bar-item-renderer:last-child, ytm-topbar-menu-button-renderer, ytm-app-banner, .open-app-button, a[href*="accounts.google.com"], ytm-upsell-dialog-renderer, ytm-mealbar-promo-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-ad-slot-renderer, ad-slot-renderer { display: none !important; } ' +
-                    'ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(255, 255, 255, 0.42) !important; backdrop-filter: blur(10px) !important; -webkit-backdrop-filter: blur(10px) !important; border-color: rgba(0, 0, 0, 0.08) !important; } ' +
-                    'ytm-chip-cloud-chip-renderer .chip-container { border-radius: 12px !important; background: rgba(0, 0, 0, 0.06) !important; border: 1px solid rgba(0, 0, 0, 0.08) !important; } ' +
-                    '@media (prefers-color-scheme: dark) { ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(18, 18, 24, 0.42) !important; border-color: rgba(255, 255, 255, 0.14) !important; } ytm-chip-cloud-chip-renderer .chip-container { background: rgba(255, 255, 255, 0.10) !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; } } ' +
-                    'html[dark] ytm-mobile-topbar-renderer, html[dark] .mobile-topbar-header, html[dark] ytm-pivot-bar-renderer { background: rgba(18, 18, 24, 0.42) !important; border-color: rgba(255, 255, 255, 0.14) !important; } ' +
+                    'html { --ytm-header-height: 0px !important; } ' +
+                    'ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer, ytm-pivot-bar-item-renderer, ytm-topbar-menu-button-renderer, ytm-app-banner, .open-app-button, a[href*="accounts.google.com"], ytm-upsell-dialog-renderer, ytm-mealbar-promo-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-ad-slot-renderer, ad-slot-renderer { display: none !important; height: 0 !important; } ' +
+                    'body, ytm-app, .page-container { padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; } ' +
                     'ytm-media-item .media-item-thumbnail-container, ytm-thumbnail-overlay-time-status-renderer, .video-thumbnail-container-large { border-radius: 14px !important; overflow: hidden !important; }';
                 document.head.appendChild(s);
             }
