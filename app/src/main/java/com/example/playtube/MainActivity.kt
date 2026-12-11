@@ -701,6 +701,18 @@ class MainActivity : AppCompatActivity() {
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
             } catch(e) {}
 
+            // Keep playback steady during Back -> Popup / PiP transition (prevents play-pause loop)
+            try {
+                Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
+                Object.defineProperty(document, 'webkitHidden', { get: function() { return false; }, configurable: true });
+                Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
+                var blockEv = function(e) { e.stopImmediatePropagation(); };
+                document.addEventListener('visibilitychange', blockEv, true);
+                document.addEventListener('webkitvisibilitychange', blockEv, true);
+                window.addEventListener('pagehide', blockEv, true);
+                window.addEventListener('blur', blockEv, true);
+            } catch(e) {}
+
             // 3-Layer Ad-Stripper (Response.prototype.json + JSON.parse + XHR + fetch)
             function stripAds(obj) {
                 if (!obj || typeof obj !== 'object') return obj;
