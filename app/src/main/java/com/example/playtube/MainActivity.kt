@@ -56,6 +56,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerWebView: WebView
     private lateinit var popupOverlay: FrameLayout
     private lateinit var btnPopupPlayPause: TextView
+    private lateinit var watchNativePanel: LinearLayout
+    private lateinit var nativeVideoTitle: TextView
+    private lateinit var nativeChannelName: TextView
+    private lateinit var btnNativePlayPause: TextView
     private lateinit var popupProgressFill: View
 
     private lateinit var fullscreenContainer: FrameLayout
@@ -189,10 +193,13 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             elevation = dp(8).toFloat()
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = GradientDrawable().apply {
-                setColor(glassBg)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                if (isDark) intArrayOf(Color.parseColor("#CC262634"), Color.parseColor("#B812121A"))
+                else intArrayOf(Color.parseColor("#E6FFFFFF"), Color.parseColor("#CCF0F2F8"))
+            ).apply {
                 cornerRadius = dp(24).toFloat()
-                setStroke(1, glassBorder)
+                setStroke(dp(1), Color.parseColor(if (isDark) "#40FFFFFF" else "#55FFFFFF"))
             }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -253,10 +260,13 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             elevation = dp(10).toFloat()
             setPadding(dp(6), dp(5), dp(6), dp(5))
-            background = GradientDrawable().apply {
-                setColor(glassBg)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                if (isDark) intArrayOf(Color.parseColor("#CC262634"), Color.parseColor("#B812121A"))
+                else intArrayOf(Color.parseColor("#E6FFFFFF"), Color.parseColor("#CCF0F2F8"))
+            ).apply {
                 cornerRadius = dp(28).toFloat()
-                setStroke(1, glassBorder)
+                setStroke(dp(1), Color.parseColor(if (isDark) "#40FFFFFF" else "#55FFFFFF"))
             }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -336,6 +346,9 @@ class MainActivity : AppCompatActivity() {
                     PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
                     runOnUiThread {
                         btnPopupPlayPause.text = if (playing) "⏸" else "▶"
+                        btnNativePlayPause.text = if (playing) "⏸" else "▶"
+                        nativeVideoTitle.text = title
+                        nativeChannelName.text = channel
                         updatePopupProgress(posMs, durMs)
                         if (playing && isPlayerVisible) {
                             startBackgroundService()
@@ -528,6 +541,109 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
+        // Native Liquid Glass Watch Panel (sits below the 16:9 URL video frame)
+        val videoH = (resources.displayMetrics.widthPixels * 9) / 16
+        val panelDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val panelTxt = Color.parseColor(if (panelDark) "#FFFFFF" else "#111116")
+        val panelSub = Color.parseColor(if (panelDark) "#A8A8B8" else "#5A5A68")
+
+        fun makeLiquidCardBg(radiusDp: Int): GradientDrawable = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (panelDark) intArrayOf(Color.parseColor("#CC222230"), Color.parseColor("#B812121A"))
+            else intArrayOf(Color.parseColor("#EBFFFFFF"), Color.parseColor("#D6EDF0F7"))
+        ).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), Color.parseColor(if (panelDark) "#38FFFFFF" else "#22000000"))
+        }
+
+        watchNativePanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor(if (panelDark) "#08080C" else "#F4F6FA"))
+            setPadding(dp(16), dp(18), dp(16), dp(20))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ).apply {
+                topMargin = videoH
+            }
+        }
+
+        // Liquid Glass Info Card (Title + Channel)
+        val infoCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeLiquidCardBg(22)
+            elevation = dp(6).toFloat()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        nativeVideoTitle = TextView(this).apply {
+            text = "Loading video..."
+            textSize = 17f
+            setTextColor(panelTxt)
+            setTypeface(null, Typeface.BOLD)
+            maxLines = 3
+        }
+        nativeChannelName = TextView(this).apply {
+            text = "PlayTube"
+            textSize = 13.5f
+            setTextColor(panelSub)
+            setPadding(0, dp(6), 0, 0)
+        }
+        infoCard.addView(nativeVideoTitle)
+        infoCard.addView(nativeChannelName)
+
+        // Liquid Glass Controls Row (Prev, -10s, Play/Pause, +10s, Next)
+        val controlsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = makeLiquidCardBg(26)
+            elevation = dp(8).toFloat()
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(14)
+            }
+        }
+        fun makeGlassBtn(label: String, isPrimary: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = if (isPrimary) 18f else 14f
+            gravity = Gravity.CENTER
+            setTextColor(if (isPrimary) Color.WHITE else panelTxt)
+            setTypeface(null, Typeface.BOLD)
+            background = GradientDrawable().apply {
+                setColor(if (isPrimary) Color.parseColor("#FF2D55") else Color.parseColor(if (panelDark) "#22FFFFFF" else "#12000000"))
+                cornerRadius = dp(20).toFloat()
+                setStroke(1, Color.parseColor(if (panelDark) "#30FFFFFF" else "#18000000"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                setMargins(dp(4), 0, dp(4), 0)
+            }
+            setOnClickListener { onClick() }
+        }
+
+        btnNativePlayPause = makeGlassBtn("⏸", true) {
+            executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
+        }
+        controlsCard.addView(makeGlassBtn("⏮") { executeMediaCommand("PREV", 0L) })
+        controlsCard.addView(makeGlassBtn("-10s") { executeMediaCommand("REW", 0L) })
+        controlsCard.addView(btnNativePlayPause)
+        controlsCard.addView(makeGlassBtn("+10s") { executeMediaCommand("FWD", 0L) })
+        controlsCard.addView(makeGlassBtn("⏭") { executeMediaCommand("NEXT", 0L) })
+
+        // Quick Actions Row (Popup + Stop/Close)
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(12)
+            }
+        }
+        actionsRow.addView(makeGlassBtn("⬇ Mini Popup") { enterInAppPopup() })
+        actionsRow.addView(makeGlassBtn("⏹ Stop & Close") { closePlayer() })
+
+        watchNativePanel.addView(infoCard)
+        watchNativePanel.addView(controlsCard)
+        watchNativePanel.addView(actionsRow)
+        playerContainer.addView(watchNativePanel)
         playerContainer.addView(popupOverlay)
         rootContainer.addView(playerContainer)
 
@@ -632,6 +748,7 @@ class MainActivity : AppCompatActivity() {
         val fullUrl = if (url.startsWith("http")) url else "https://m.youtube.com$url"
         isPlayerVisible = true
         expandFromPopup()
+        watchNativePanel.visibility = if (fullUrl.contains("/shorts/")) View.GONE else View.VISIBLE
         playerContainer.visibility = View.VISIBLE
         playerContainer.bringToFront()
         browseWebView.onPause()
@@ -654,6 +771,7 @@ class MainActivity : AppCompatActivity() {
         playerContainer.invalidateOutline()
 
         btnPopupPlayPause.text = if (wasPlaying) "⏸" else "▶"
+        watchNativePanel.visibility = View.GONE
         popupOverlay.visibility = View.VISIBLE
         popupOverlay.bringToFront()
         updatePopupProgress(PlayBridge.positionMs, PlayBridge.durationMs)
@@ -673,6 +791,7 @@ class MainActivity : AppCompatActivity() {
     private fun expandFromPopup() {
         isPopupMode = false
         popupOverlay.visibility = View.GONE
+        watchNativePanel.visibility = if (playerWebView.url.orEmpty().contains("/shorts/")) View.GONE else View.VISIBLE
         playerContainer.x = 0f
         playerContainer.y = 0f
         playerContainer.layoutParams = FrameLayout.LayoutParams(
@@ -965,7 +1084,7 @@ class MainActivity : AppCompatActivity() {
                     'html { --ytm-header-height: 0px !important; }' +
                     'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, .sticky-player-spacer, ytm-pivot-bar-renderer, ytm-app-banner, .open-app-button, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module, .ytp-unmute, button.ytp-unmute, .ytp-unmute-inner, .ytm-mute-button, button[aria-label*="Unmute"] { display: none !important; height: 0 !important; }' +
                     'body, ytm-app, .page-container, ytm-watch, #player-container-id, .player-container { top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }' +
-                    'ytm-watch, .watch-below-the-player { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Roboto, sans-serif !important; }' +
+                    'ytm-watch .watch-below-the-player, ytm-single-column-watch-next-results-renderer, ytm-slim-video-metadata-section-renderer { display: none !important; } ' +
                     'h2.slim-video-information-title, .slim-video-information-title { font-weight: 700 !important; letter-spacing: -0.3px !important; line-height: 1.3 !important; }' +
                     'ytm-slim-video-action-bar-renderer button, .slim-video-action-bar-actions button { border-radius: 20px !important; }' +
                     'ytm-comment-teaser-renderer, ytm-comments-entry-point-header-renderer { border-radius: 16px !important; }' +
