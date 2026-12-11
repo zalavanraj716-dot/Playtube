@@ -675,10 +675,11 @@ class MainActivity : AppCompatActivity() {
                 s.id = 'pt-browse-css';
                 s.textContent =
                     'ytm-pivot-bar-item-renderer:last-child, ytm-topbar-menu-button-renderer, ytm-app-banner, .open-app-button, a[href*="accounts.google.com"], ytm-upsell-dialog-renderer, ytm-mealbar-promo-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-ad-slot-renderer, ad-slot-renderer { display: none !important; } ' +
-                    'html, body, ytm-app { background: #0A0A0E !important; } ' +
-                    'ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(14, 14, 20, 0.78) !important; backdrop-filter: blur(18px) saturate(160%) !important; -webkit-backdrop-filter: blur(18px) saturate(160%) !important; border-color: rgba(255, 255, 255, 0.08) !important; } ' +
-                    'ytm-media-item .media-item-thumbnail-container, ytm-thumbnail-overlay-time-status-renderer, .video-thumbnail-container-large { border-radius: 14px !important; overflow: hidden !important; } ' +
-                    'ytm-chip-cloud-chip-renderer .chip-container { border-radius: 12px !important; background: rgba(255, 255, 255, 0.08) !important; border: 1px solid rgba(255, 255, 255, 0.10) !important; }';
+                    'ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(255, 255, 255, 0.42) !important; backdrop-filter: blur(22px) saturate(190%) !important; -webkit-backdrop-filter: blur(22px) saturate(190%) !important; border-color: rgba(0, 0, 0, 0.08) !important; } ' +
+                    'ytm-chip-cloud-chip-renderer .chip-container { border-radius: 12px !important; background: rgba(0, 0, 0, 0.06) !important; border: 1px solid rgba(0, 0, 0, 0.08) !important; backdrop-filter: blur(12px) !important; -webkit-backdrop-filter: blur(12px) !important; } ' +
+                    '@media (prefers-color-scheme: dark) { ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(18, 18, 24, 0.42) !important; border-color: rgba(255, 255, 255, 0.14) !important; } ytm-chip-cloud-chip-renderer .chip-container { background: rgba(255, 255, 255, 0.10) !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; } } ' +
+                    'html[dark] ytm-mobile-topbar-renderer, html[dark] .mobile-topbar-header, html[dark] ytm-pivot-bar-renderer { background: rgba(18, 18, 24, 0.42) !important; border-color: rgba(255, 255, 255, 0.14) !important; } ' +
+                    'ytm-media-item .media-item-thumbnail-container, ytm-thumbnail-overlay-time-status-renderer, .video-thumbnail-container-large { border-radius: 14px !important; overflow: hidden !important; }';
                 document.head.appendChild(s);
             }
             injectCss();
@@ -811,7 +812,7 @@ class MainActivity : AppCompatActivity() {
                 s.textContent =
                     'html { --ytm-header-height: 0px !important; }' +
                     'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, .sticky-player-spacer, ytm-pivot-bar-renderer, ytm-app-banner, .open-app-button, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module, .ytp-unmute, button.ytp-unmute, .ytp-unmute-inner, .ytm-mute-button, button[aria-label*="Unmute"] { display: none !important; height: 0 !important; }' +
-                    'body, ytm-app, .page-container, ytm-watch, #player-container-id, .player-container { top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; background: #0A0A0E !important; }' +
+                    'body, ytm-app, .page-container, ytm-watch, #player-container-id, .player-container { top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }' +
                     'ytm-video-with-context-renderer .media-item-thumbnail-container { border-radius: 12px !important; overflow: hidden !important; }' +
                     'html.pt-popup-mode, html.pt-popup-mode body, html.pt-popup-mode ytm-app { overflow: hidden !important; background: #000 !important; width: 100vw !important; height: 100vh !important; }' +
                     'html.pt-popup-mode .watch-below-the-player, html.pt-popup-mode ytm-single-column-watch-next-results-renderer, html.pt-popup-mode #player-control-overlay, html.pt-popup-mode .player-controls-content, html.pt-popup-mode .player-controls-background, html.pt-popup-mode .player-controls-top, html.pt-popup-mode .ytp-chrome-top, html.pt-popup-mode .ytp-chrome-bottom, html.pt-popup-mode .ytp-spinner { display: none !important; opacity: 0 !important; }' +
