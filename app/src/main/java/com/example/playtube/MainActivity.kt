@@ -501,7 +501,7 @@ class MainActivity : AppCompatActivity() {
         updatePopupProgress(PlayBridge.positionMs, PlayBridge.durationMs)
 
         playerWebView.evaluateJavascript(
-            "(function(){document.documentElement.classList.add('pt-popup-mode');window.scrollTo(0,0);})();",
+            "(function(){window.__ptPopupLockUntil=Date.now()+2500;document.documentElement.classList.add('pt-popup-mode');window.scrollTo(0,0);})();",
             null
         )
         if (wasPlaying) {
@@ -550,7 +550,7 @@ class MainActivity : AppCompatActivity() {
                 null
             )
             "PAUSE" -> playerWebView.evaluateJavascript(
-                "(function(){window.__ptKeepPlayingUntil=0;var v=document.querySelector('video');if(v){v.pause();}})();",
+                "(function(){window.__ptKeepPlayingUntil=0;window.__ptPopupLockUntil=0;var v=document.querySelector('video');if(v){v.pause();}})();",
                 null
             )
             "NEXT" -> playerWebView.evaluateJavascript(
@@ -701,16 +701,20 @@ class MainActivity : AppCompatActivity() {
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
             } catch(e) {}
 
-            // Keep playback steady during Back -> Popup / PiP transition (prevents play-pause loop)
+            // Block YouTube auto-pause & resize glitches during Back -> Popup transition
             try {
-                Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
-                Object.defineProperty(document, 'webkitHidden', { get: function() { return false; }, configurable: true });
-                Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
-                var blockEv = function(e) { e.stopImmediatePropagation(); };
-                document.addEventListener('visibilitychange', blockEv, true);
-                document.addEventListener('webkitvisibilitychange', blockEv, true);
-                window.addEventListener('pagehide', blockEv, true);
-                window.addEventListener('blur', blockEv, true);
+                var origPause = HTMLMediaElement.prototype.pause;
+                HTMLMediaElement.prototype.pause = function() {
+                    if (window.__ptPopupLockUntil && Date.now() < window.__ptPopupLockUntil) {
+                        return;
+                    }
+                    return origPause.apply(this, arguments);
+                };
+                window.addEventListener('resize', function(e) {
+                    if (document.documentElement.classList.contains('pt-popup-mode')) {
+                        e.stopImmediatePropagation();
+                    }
+                }, true);
             } catch(e) {}
 
             // 3-Layer Ad-Stripper (Response.prototype.json + JSON.parse + XHR + fetch)
