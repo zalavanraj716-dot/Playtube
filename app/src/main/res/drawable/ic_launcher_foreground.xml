@@ -5,22 +5,22 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Subtle outer glass ring -->
+    <!-- Clean circular glass badge -->
     <path
-        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z"
-        android:fillColor="#1AFFFFFF"
-        android:strokeColor="#33FFFFFF"
-        android:strokeWidth="1.4"/>
-    <!-- Glowing gradient play triangle -->
-    <path android:pathData="M45,38.5 L71,54 L45,69.5 Z">
+        android:pathData="M54,23 A31,31 0 1,1 53.99,23 Z"
+        android:fillColor="#1CFFFFFF"
+        android:strokeColor="#40FFFFFF"
+        android:strokeWidth="1.5"/>
+    <!-- Smooth rounded-corner Play Triangle -->
+    <path android:pathData="M44,41.5 C44,38.8 46.9,37.2 49.2,38.5 L68.8,50.8 C71.0,52.2 71.0,55.8 68.8,57.2 L49.2,69.5 C46.9,70.8 44,69.2 44,66.5 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:startX="44"
                 android:startY="38"
-                android:endX="72"
+                android:endX="71"
                 android:endY="70"
                 android:type="linear">
-                <item android:offset="0.0" android:color="#FF4B6E"/>
+                <item android:offset="0.0" android:color="#FF5277"/>
                 <item android:offset="0.5" android:color="#FF1744"/>
                 <item android:offset="1.0" android:color="#D50032"/>
             </gradient>

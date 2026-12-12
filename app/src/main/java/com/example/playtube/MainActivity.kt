@@ -413,6 +413,7 @@ class MainActivity : AppCompatActivity() {
                         val curUrl = playerWebView.url.orEmpty()
                         if (curUrl.contains("/shorts/")) {
                             if (playerWebView.canGoBack()) {
+                                playerWebView.evaluateJavascript("try{sessionStorage.setItem('pt_need_resume','1');}catch(e){}", null)
                                 playerWebView.goBack()
                             } else {
                                 closePlayer()
@@ -672,6 +673,14 @@ class MainActivity : AppCompatActivity() {
             window.__ptBrowseHooked = true;
 
             function injectCss() {
+            (function injectRoundedIcons() {
+                if (!document.head || document.getElementById('pt-rounded-icons')) return;
+                var rs = document.createElement('style');
+                rs.id = 'pt-rounded-icons';
+                rs.textContent = 'ytm-profile-icon, .profile-icon-img, ytm-channel-thumbnail-with-link-renderer img, .yt-spec-avatar-shape__avatar-size-medium { border-radius: 50% !important; overflow: hidden !important; } ytm-mobile-topbar-renderer button, ytm-pivot-bar-item-renderer, .icon-button, ytm-slim-video-action-bar-renderer button, .yt-spec-button-shape-next { border-radius: 999px !important; } ytm-chip-cloud-chip-renderer .chip-container, ytm-comment-teaser-renderer { border-radius: 16px !important; } ';
+                document.head.appendChild(rs);
+            })();
+
                 if (!document.head || document.getElementById('pt-browse-css')) return;
                 var s = document.createElement('style');
                 s.id = 'pt-browse-css';
@@ -810,6 +819,14 @@ class MainActivity : AppCompatActivity() {
             }
 
             function injectCss() {
+            (function injectRoundedIcons() {
+                if (!document.head || document.getElementById('pt-rounded-icons')) return;
+                var rs = document.createElement('style');
+                rs.id = 'pt-rounded-icons';
+                rs.textContent = 'ytm-profile-icon, .profile-icon-img, ytm-channel-thumbnail-with-link-renderer img, .yt-spec-avatar-shape__avatar-size-medium { border-radius: 50% !important; overflow: hidden !important; } ytm-mobile-topbar-renderer button, ytm-pivot-bar-item-renderer, .icon-button, ytm-slim-video-action-bar-renderer button, .yt-spec-button-shape-next { border-radius: 999px !important; } ytm-chip-cloud-chip-renderer .chip-container, ytm-comment-teaser-renderer { border-radius: 16px !important; } ';
+                document.head.appendChild(rs);
+            })();
+
                 if (!document.head || document.getElementById('pt-player-css')) return;
                 var s = document.createElement('style');
                 s.id = 'pt-player-css';
@@ -932,6 +949,23 @@ class MainActivity : AppCompatActivity() {
                             var posMs = Math.floor((v.currentTime || 0) * 1000);
                             var durMs = Math.floor((isFinite(v.duration) ? v.duration : 0) * 1000);
                             PlayTubeBridge.onVideoState(vid, title || 'PlayTube', ch || 'YouTube', playing, posMs, durMs);
+                            if (location.pathname === '/watch' && vid) {
+                                try {
+                                    if (sessionStorage.getItem('pt_need_resume') === '1' && sessionStorage.getItem('pt_resume_vid') === vid) {
+                                        var savedT = parseFloat(sessionStorage.getItem('pt_resume_time') || '0');
+                                        if (savedT > 2 && v.readyState >= 1) {
+                                            sessionStorage.removeItem('pt_need_resume');
+                                            if (Math.abs(v.currentTime - savedT) > 2) {
+                                                v.currentTime = savedT;
+                                            }
+                                            if (v.paused && !v.ended) v.play().catch(function(){});
+                                        }
+                                    } else if (v.currentTime > 2) {
+                                        sessionStorage.setItem('pt_resume_vid', vid);
+                                        sessionStorage.setItem('pt_resume_time', String(v.currentTime));
+                                    }
+                                } catch(e) {}
+                            }
                         }
                     }
                 }
