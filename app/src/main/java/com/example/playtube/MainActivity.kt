@@ -703,6 +703,35 @@ class MainActivity : AppCompatActivity() {
                 }
             }, 1200);
 
+            function updateSearchClearBtn() {
+                var inp = document.querySelector('input[name="search_query"], input.searchbox-input');
+                var btn = document.getElementById('pt-clear-search-btn');
+                var show = inp && inp.offsetParent !== null;
+                if (show && !btn) {
+                    btn = document.createElement('button');
+                    btn.id = 'pt-clear-search-btn';
+                    btn.textContent = '🗑 Clear';
+                    btn.style.cssText = 'position:fixed;top:52px;right:12px;z-index:99999;background:#cc0000;color:#fff;border:none;border-radius:16px;padding:6px 12px;font-size:12px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,0.4);';
+                    btn.onclick = function(ev) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        try {
+                            document.querySelectorAll('button[aria-label*="Remove"], button[aria-label*="Delete"], .sbsb_i').forEach(function(b){ try{b.click();}catch(e){} });
+                            Object.keys(localStorage).forEach(function(k){
+                                if (k.toLowerCase().indexOf('search') !== -1 || k.toLowerCase().indexOf('history') !== -1) localStorage.removeItem(k);
+                            });
+                            if (inp) { inp.value = ''; inp.dispatchEvent(new Event('input', {bubbles:true})); }
+                            btn.textContent = '✓ Cleared';
+                            setTimeout(function(){ btn.textContent = '🗑 Clear'; }, 1200);
+                        } catch(e) {}
+                    };
+                    document.body.appendChild(btn);
+                } else if (!show && btn) {
+                    btn.remove();
+                }
+            }
+            setInterval(updateSearchClearBtn, 900);
+
             document.addEventListener('click', function(e) {
                 var a = e.target && e.target.closest ? e.target.closest('a[href*="/watch"]') : null;
                 if (a && a.getAttribute('href') && window.BrowseBridge) {
@@ -927,6 +956,29 @@ class MainActivity : AppCompatActivity() {
             setInterval(function() {
                 injectCss();
                 handleAdsAndUnmute();
+                try {
+                    window._lact = Date.now();
+                    var dlgs = document.querySelectorAll('ytm-confirm-dialog-renderer, tp-yt-paper-dialog, .yt-confirm-dialog-renderer');
+                    for (var d = 0; d < dlgs.length; d++) {
+                        var txt = (dlgs[d].innerText || '').toLowerCase();
+                        if (txt.indexOf('continue') !== -1 || txt.indexOf('paused') !== -1 || txt.indexOf('watching') !== -1) {
+                            var okBtn = dlgs[d].querySelector('button[aria-label*="Yes"], button[aria-label*="Continue"], .yt-spec-button-shape-next--filled, button');
+                            if (okBtn) okBtn.click();
+                            var vv = document.querySelector('video');
+                            if (vv && vv.paused && !vv.ended) vv.play().catch(function(){});
+                        }
+                    }
+                    var v5 = document.querySelector('video');
+                    if (v5 && !v5.paused && !v5.ended) {
+                        if (!window.__pt5hStart) window.__pt5hStart = Date.now();
+                        if (Date.now() - window.__pt5hStart >= 18000000) {
+                            window.__pt5hStart = 0;
+                            v5.pause();
+                        }
+                    } else {
+                        window.__pt5hStart = 0;
+                    }
+                } catch(e) {}
                 var p = document.querySelector('#movie_player, .html5-video-player');
                 var v = document.querySelector('video');
                 if (v) {

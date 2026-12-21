@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -70,6 +71,30 @@ class BackgroundPlayService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
     private val artExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var wakeLock: PowerManager.WakeLock? = null
+    private val fiveHourMs = 5L * 60L * 60L * 1000L
+    private val autoStopRunnable = Runnable {
+        PlayBridge.commandListener?.invoke("PAUSE", 0L)
+        releaseWakeLock()
+    }
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock == null) {
+                val pm = getSystemService(POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PlayTube::BgPlayLock")
+                wakeLock?.setReferenceCounted(false)
+            }
+            if (wakeLock?.isHeld == false) wakeLock?.acquire(fiveHourMs)
+            mainHandler.removeCallbacks(autoStopRunnable)
+            mainHandler.postDelayed(autoStopRunnable, fiveHourMs)
+        } catch (_: Exception) {}
+    }
+    private fun releaseWakeLock() {
+        try {
+            mainHandler.removeCallbacks(autoStopRunnable)
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Exception) {}
+    }
     private var loadedArtVideoId: String = ""
     private var currentArtwork: Bitmap? = null
     @Volatile private var isStopping: Boolean = false
@@ -101,6 +126,7 @@ class BackgroundPlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            releaseWakeLock()
             isStopping = true
             PlayBridge.serviceUpdater = null
             mainHandler.removeCallbacksAndMessages(null)
@@ -130,6 +156,7 @@ class BackgroundPlayService : Service() {
         } else {
             startForeground(NOTIF_ID, notif)
         }
+        acquireWakeLock()
         updateMediaSessionAndNotification()
         return START_STICKY
     }
@@ -271,6 +298,7 @@ class BackgroundPlayService : Service() {
         getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
         mediaSession.isActive = false
         mediaSession.release()
+        releaseWakeLock()
         artExecutor.shutdownNow()
         super.onDestroy()
     }
