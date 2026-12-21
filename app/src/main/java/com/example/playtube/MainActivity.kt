@@ -703,34 +703,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }, 1200);
 
-            function updateSearchClearBtn() {
-                var inp = document.querySelector('input[name="search_query"], input.searchbox-input');
-                var btn = document.getElementById('pt-clear-search-btn');
-                var show = inp && inp.offsetParent !== null;
-                if (show && !btn) {
-                    btn = document.createElement('button');
-                    btn.id = 'pt-clear-search-btn';
-                    btn.textContent = '🗑 Clear';
-                    btn.style.cssText = 'position:fixed;top:52px;right:12px;z-index:99999;background:#cc0000;color:#fff;border:none;border-radius:16px;padding:6px 12px;font-size:12px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,0.4);';
-                    btn.onclick = function(ev) {
-                        ev.preventDefault();
-                        ev.stopPropagation();
-                        try {
-                            document.querySelectorAll('button[aria-label*="Remove"], button[aria-label*="Delete"], .sbsb_i').forEach(function(b){ try{b.click();}catch(e){} });
-                            Object.keys(localStorage).forEach(function(k){
-                                if (k.toLowerCase().indexOf('search') !== -1 || k.toLowerCase().indexOf('history') !== -1) localStorage.removeItem(k);
-                            });
-                            if (inp) { inp.value = ''; inp.dispatchEvent(new Event('input', {bubbles:true})); }
-                            btn.textContent = '✓ Cleared';
-                            setTimeout(function(){ btn.textContent = '🗑 Clear'; }, 1200);
-                        } catch(e) {}
-                    };
-                    document.body.appendChild(btn);
-                } else if (!show && btn) {
-                    btn.remove();
-                }
-            }
-            setInterval(updateSearchClearBtn, 900);
 
             (function() {
                 if (window.__ptSwipeSearch) return;
