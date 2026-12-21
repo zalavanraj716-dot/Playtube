@@ -732,6 +732,135 @@ class MainActivity : AppCompatActivity() {
             }
             setInterval(updateSearchClearBtn, 900);
 
+            (function() {
+                if (window.__ptSwipeSearch) return;
+                window.__ptSwipeSearch = true;
+                var KEY = 'pt_del_q';
+                var ROW_SEL = 'li.sbsb_c, ytm-search-suggestion-renderer, yt-search-suggestion-renderer, [role="option"], .sbsb_b > li, [class*="search-suggestion"], [class*="searchbox-suggestion"], [class*="SearchboxComponentSuggestion"], [class*="SuggestionComponent"], .suggestion-item';
+                var REM_SEL = 'button[aria-label*="Remove"], button[aria-label*="Delete"], button[aria-label*="remove"], button[aria-label*="delete"], button[aria-label*="દૂર"], button[aria-label*="હટાવો"], button[aria-label*="हटा"], .sbsb_i, a.sbsb_i, button[class*="remove"], button[class*="delete"]';
+                var BAD_SEL = 'ytm-media-item, ytm-video-with-context-renderer, ytm-rich-item-renderer, ytm-compact-video-renderer, ytm-reel-item-renderer';
+                function getDel() {
+                    try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch(e) { return []; }
+                }
+                function addDel(q) {
+                    if (!q) return;
+                    try {
+                        var a = getDel();
+                        if (a.indexOf(q) === -1) {
+                            a.push(q);
+                            if (a.length > 500) a = a.slice(-500);
+                            localStorage.setItem(KEY, JSON.stringify(a));
+                        }
+                    } catch(e) {}
+                }
+                function getQ(row) {
+                    try {
+                        var cl = row.cloneNode(true);
+                        cl.querySelectorAll(REM_SEL + ', button').forEach(function(x){ x.remove(); });
+                        var t = (cl.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                        if (t) return t;
+                    } catch(e) {}
+                    return (row.innerText || row.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                }
+                function getRow(t) {
+                    if (t && t.nodeType === 3) t = t.parentElement;
+                    if (!t || !t.closest || t.closest('input,' + BAD_SEL + ',' + REM_SEL)) return null;
+                    var r = t.closest(ROW_SEL);
+                    if (r) return r;
+                    var inp = document.querySelector('input[name="search_query"], input.searchbox-input, input[type="search"]');
+                    if (!inp || inp.offsetParent === null) return null;
+                    var box = t.closest('.sbsb_a, .sbsb_b, [role="listbox"], ytm-searchbox-suggestions-renderer, .searchbox-suggestions, [class*="suggestions"], [class*="Suggestions"]');
+                    if (!box) return null;
+                    var el = t;
+                    while (el && el.parentElement && el.parentElement !== box) el = el.parentElement;
+                    if (el && el.tagName !== 'UL' && el.tagName !== 'OL' && el.offsetHeight > 24 && el.offsetHeight < 110 && !el.querySelector('li, [role="option"]')) return el;
+                    return null;
+                }
+                function hideDeleted() {
+                    var inp = document.querySelector('input[name="search_query"], input.searchbox-input, input[type="search"]');
+                    if (!inp || inp.offsetParent === null) return;
+                    var a = getDel();
+                    if (!a.length) return;
+                    var rows = document.querySelectorAll(ROW_SEL);
+                    for (var i = 0; i < rows.length; i++) {
+                        var r = rows[i];
+                        if (r.closest && r.closest(BAD_SEL)) continue;
+                        var q = getQ(r);
+                        if (q && a.indexOf(q) !== -1) {
+                            r.setAttribute('data-pt-hidden', '1');
+                            r.style.setProperty('display', 'none', 'important');
+                        } else if (r.getAttribute('data-pt-hidden') === '1') {
+                            r.removeAttribute('data-pt-hidden');
+                            r.style.removeProperty('display');
+                            r.style.transform = ''; r.style.opacity = '';
+                            r.style.backgroundColor = ''; r.style.transition = '';
+                        }
+                    }
+                }
+                setInterval(hideDeleted, 600);
+                var act = null, sx = 0, sy = 0, dx = 0, swp = false;
+                document.addEventListener('touchstart', function(e) {
+                    if (!e.touches || e.touches.length !== 1) return;
+                    act = getRow(e.target);
+                    if (!act) return;
+                    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+                    dx = 0; swp = false;
+                }, { passive: true, capture: true });
+                document.addEventListener('touchmove', function(e) {
+                    if (!act || !e.touches || e.touches.length !== 1) return;
+                    dx = e.touches[0].clientX - sx;
+                    var dy = e.touches[0].clientY - sy;
+                    if (!swp) {
+                        if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { act = null; return; }
+                        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) swp = true;
+                        else return;
+                    }
+                    if (e.cancelable) e.preventDefault();
+                    var p = Math.min(1, Math.abs(dx) / 140);
+                    act.style.transition = 'none';
+                    act.style.transform = 'translateX(' + dx + 'px)';
+                    act.style.opacity = String(1 - p * 0.55);
+                    act.style.backgroundColor = 'rgba(220,38,38,' + (p * 0.35).toFixed(2) + ')';
+                }, { passive: false, capture: true });
+                function finish() {
+                    if (!act) return;
+                    var r = act; act = null;
+                    if (!swp) return;
+                    swp = false;
+                    var th = Math.min(90, Math.max(60, (r.offsetWidth || 300) * 0.28));
+                    if (Math.abs(dx) >= th) {
+                        window.__ptBlockClickUntil = Date.now() + 450;
+                        addDel(getQ(r));
+                        r.style.transition = 'transform 0.2s ease, opacity 0.2s ease';
+                        r.style.transform = 'translateX(' + (dx > 0 ? '110%' : '-110%') + ')';
+                        r.style.opacity = '0';
+                        setTimeout(function() {
+                            var rb = r.querySelector(REM_SEL);
+                            if (rb) {
+                                var pb = window.__ptBlockClickUntil;
+                                window.__ptBlockClickUntil = 0;
+                                try { rb.click(); } catch(e) {}
+                                window.__ptBlockClickUntil = pb;
+                            }
+                            r.setAttribute('data-pt-hidden', '1');
+                            r.style.transform = ''; r.style.opacity = '';
+                            r.style.backgroundColor = ''; r.style.transition = '';
+                            r.style.setProperty('display', 'none', 'important');
+                        }, 190);
+                    } else {
+                        r.style.transition = 'transform 0.18s ease, opacity 0.18s ease';
+                        r.style.transform = ''; r.style.opacity = ''; r.style.backgroundColor = '';
+                    }
+                }
+                document.addEventListener('touchend', finish, { passive: true, capture: true });
+                document.addEventListener('touchcancel', finish, { passive: true, capture: true });
+                document.addEventListener('click', function(e) {
+                    if (window.__ptBlockClickUntil && Date.now() < window.__ptBlockClickUntil) {
+                        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+                    }
+                }, true);
+            })();
+
             document.addEventListener('click', function(e) {
                 var a = e.target && e.target.closest ? e.target.closest('a[href*="/watch"]') : null;
                 if (a && a.getAttribute('href') && window.BrowseBridge) {
