@@ -142,6 +142,22 @@ object NativeYouTubeApi {
         }
     }
 
+    fun fetchRelated(videoId: String, fallbackTitle: String = "", onResult: (FeedPage) -> Unit) {
+        pool.execute {
+            val cookie = getCookie()
+            var page = postInnerTube("next", """{"videoId":${JSONObject.quote(videoId)}}""", cookie)
+            var filtered = page.items.filter { it.id != videoId }
+            if (filtered.size < 4 && fallbackTitle.isNotBlank()) {
+                val fb = postInnerTube("search", """{"query":${JSONObject.quote(fallbackTitle)}}""", cookie)
+                filtered = fb.items.filter { it.id != videoId }
+                page = FeedPage(filtered, fb.continuation, "search")
+            } else {
+                page = FeedPage(filtered, page.continuation, "next")
+            }
+            main.post { onResult(page) }
+        }
+    }
+
     fun fetchNextPage(endpoint: String, token: String, onResult: (FeedPage) -> Unit) {
         pool.execute {
             val page = postInnerTube(endpoint, """{"continuation":${JSONObject.quote(token)}}""", getCookie())

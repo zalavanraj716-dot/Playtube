@@ -15,11 +15,13 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
@@ -90,7 +92,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var searchAdapter: SearchSuggestionAdapter
 
     private lateinit var playerContainer: FrameLayout
+    private lateinit var watchShell: LinearLayout
+    private lateinit var playerBox: WatchPlayerBox
     private lateinit var playerWebView: WebView
+    private lateinit var watchDetailsPanel: LinearLayout
+    private lateinit var watchMetaCard: LinearLayout
+    private lateinit var watchAvatarBox: FrameLayout
+    private lateinit var watchAvatarLetter: TextView
+    private lateinit var watchAvatarImg: ImageView
+    private lateinit var watchTitleView: TextView
+    private lateinit var watchChannelView: TextView
+    private lateinit var btnWatchMinimize: ImageView
+    private lateinit var btnWatchShare: ImageView
+    private lateinit var btnWatchClose: ImageView
+    private lateinit var watchUpNextLabel: TextView
+    private lateinit var watchRelatedRecycler: RecyclerView
+    private lateinit var watchRelatedAdapter: VideoFeedAdapter
     private lateinit var popupOverlay: FrameLayout
     private lateinit var btnPopupPlayPause: ImageView
     private lateinit var popupProgressFill: View
@@ -100,6 +117,9 @@ class MainActivity : AppCompatActivity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fsGestures: FullscreenGestureController? = null
     private var lastSavedHistId = ""
+    private var currentWatchVid = ""
+    private var currentWatchTitle = ""
+    private var relatedReqId = 0
 
     private var isPlayerVisible = false
     private var isPopupMode = false
@@ -147,6 +167,11 @@ class MainActivity : AppCompatActivity() {
         applyTheme()
         loadChip("All")
         handleIncomingIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyTheme()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -202,7 +227,7 @@ class MainActivity : AppCompatActivity() {
         val logoImg = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(AppIcons.logo(dp(30)))
-            layoutParams = LinearLayout.LayoutParams(dp(32), dp(26)).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(28)).apply { marginEnd = dp(8) }
         }
 
         topTitle = TextView(this).apply {
@@ -268,12 +293,12 @@ class MainActivity : AppCompatActivity() {
         val feedBox = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        videoAdapter = VideoFeedAdapter { item -> openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}") }
+        videoAdapter = VideoFeedAdapter { item -> openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item) }
         feedRecycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = videoAdapter
             clipToPadding = false
-            setPadding(0, dp(2), 0, dp(74))
+            setPadding(0, dp(2), 0, dp(72))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         statusLabel = TextView(this).apply {
@@ -298,7 +323,7 @@ class MainActivity : AppCompatActivity() {
         contentCol.addView(swipeRefresh)
         nativeShell.addView(contentCol)
 
-        // iPhone Floating Frosted Glass Pill Bottom Bar
+        // Medium Frosted Pill Seated Lower at Bottom
         bottomPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -311,7 +336,7 @@ class MainActivity : AppCompatActivity() {
         fun makeNavTab(label: String, onClick: () -> Unit): Triple<LinearLayout, ImageView, TextView> {
             val iconView = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(25), dp(25))
+                layoutParams = LinearLayout.LayoutParams(dp(23), dp(23))
             }
             val textView = TextView(this).apply {
                 text = label; textSize = 11f; gravity = Gravity.CENTER
@@ -353,11 +378,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyTheme() {
         val p = AppTheme.of(this)
-        window.statusBarColor = p.bg
-        window.navigationBarColor = p.bg
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !p.isDark
-            isAppearanceLightNavigationBars = !p.isDark
+        if (customFullscreenView == null) {
+            window.statusBarColor = p.bg
+            window.navigationBarColor = p.bg
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !p.isDark
+                isAppearanceLightNavigationBars = !p.isDark
+            }
         }
         rootContainer.setBackgroundColor(p.bg)
         topBar.background = AppTheme.glassRect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1))
@@ -381,28 +408,25 @@ class MainActivity : AppCompatActivity() {
         btnSearchGo.setImageDrawable(AppIcons.search(dp(19), p.textPrimary))
         swipeHint.setTextColor(p.textMuted)
 
+        watchDetailsPanel.setBackgroundColor(p.bg)
+        watchMetaCard.background = AppTheme.glassRect(p.cardTop, p.cardBot, p.cardStroke, dp(18).toFloat(), dp(1))
+        watchAvatarBox.setBackgroundColor(p.avatarBg)
+        watchAvatarLetter.setTextColor(p.textPrimary)
+        watchTitleView.setTextColor(p.textPrimary)
+        watchChannelView.setTextColor(p.textSecondary)
+        watchUpNextLabel.setTextColor(p.textSecondary)
+        btnWatchMinimize.background = AppTheme.glassOval(p.iconTop, p.iconBot, p.iconStroke, dp(1))
+        btnWatchMinimize.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
+        btnWatchShare.background = AppTheme.glassOval(p.iconTop, p.iconBot, p.iconStroke, dp(1))
+        btnWatchShare.setImageDrawable(AppIcons.share(dp(17), p.textPrimary))
+        btnWatchClose.background = AppTheme.glassOval(p.iconTop, p.iconBot, p.iconStroke, dp(1))
+        btnWatchClose.setImageDrawable(AppIcons.close(dp(16), p.textPrimary))
+
         videoAdapter.setDark(p.isDark)
         searchAdapter.setDark(p.isDark)
+        watchRelatedAdapter.setDark(p.isDark)
         updateChipStyles()
         updateNavTabs(activeTab)
-        syncPlayerTheme(p.isDark)
-    }
-
-    private fun syncPlayerTheme(isDark: Boolean) {
-        val bg = if (isDark) Color.parseColor("#0F0F0F") else Color.parseColor("#F2F5FA")
-        if (!isPopupMode && customFullscreenView == null) {
-            playerWebView.setBackgroundColor(bg)
-            playerContainer.setBackgroundColor(bg)
-        }
-        try {
-            val prefVal = if (isDark) "PREF=f6=400; path=/; domain=.youtube.com" else "PREF=f6=80000; path=/; domain=.youtube.com"
-            val cm = CookieManager.getInstance()
-            cm.setCookie("https://m.youtube.com", prefVal)
-            cm.setCookie("https://www.youtube.com", prefVal)
-            cm.flush()
-        } catch (_: Exception) {}
-        val f = if (isDark) "true" else "false"
-        playerWebView.evaluateJavascript("(function(){if(window.__ptSetTheme)window.__ptSetTheme($f);})();", null)
     }
 
     private fun updateNavTabs(tab: String) {
@@ -421,34 +445,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildNativeSearchOverlay() {
         searchOverlay = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            isClickable = true
-            isFocusable = true
-            elevation = dp(20).toFloat()
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
+            isClickable = true; isFocusable = true; elevation = dp(20).toFloat()
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-
         searchTopBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            elevation = dp(6).toFloat()
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; elevation = dp(6).toFloat()
             setPadding(dp(8), dp(8), dp(10), dp(8))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply {
-                setMargins(dp(10), dp(6), dp(10), dp(4))
-            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply { setMargins(dp(10), dp(6), dp(10), dp(4)) }
         }
-
         btnSearchBack = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             AppTheme.attachBounce(this)
             setOnClickListener { closeSearchOverlay() }
         }
-
         searchInput = EditText(this).apply {
-            hint = "Search YouTube"; textSize = 15f; isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            hint = "Search YouTube"; textSize = 15f; isSingleLine = true; imeOptions = EditorInfo.IME_ACTION_SEARCH
             setPadding(dp(14), dp(8), dp(14), dp(8))
             layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4); marginEnd = dp(6) }
             setOnEditorActionListener { _, actionId, ev ->
@@ -466,21 +479,16 @@ class MainActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) {}
             })
         }
-
         searchClearX = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER; visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
-            AppTheme.attachBounce(this)
-            setOnClickListener { searchInput.setText("") }
+            AppTheme.attachBounce(this); setOnClickListener { searchInput.setText("") }
         }
-
         btnSearchGo = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-            AppTheme.attachBounce(this)
-            setOnClickListener { submitSearch(searchInput.text.toString()) }
+            AppTheme.attachBounce(this); setOnClickListener { submitSearch(searchInput.text.toString()) }
         }
-
         searchTopBar.addView(btnSearchBack); searchTopBar.addView(searchInput)
         searchTopBar.addView(searchClearX); searchTopBar.addView(btnSearchGo)
         searchOverlay.addView(searchTopBar)
@@ -495,10 +503,8 @@ class MainActivity : AppCompatActivity() {
             onSelect = { submitSearch(it) },
             onFill = { searchInput.setText(it); searchInput.setSelection(it.length) }
         )
-
         searchRecycler = RecyclerView(this).apply {
-            layoutManager = LinearLayoutManager(this@MainActivity)
-            adapter = searchAdapter
+            layoutManager = LinearLayoutManager(this@MainActivity); adapter = searchAdapter
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
@@ -545,13 +551,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun openSearchOverlay() {
         searchOverlay.animate().cancel()
-        searchOverlay.alpha = 0f
-        searchOverlay.translationY = dp(18).toFloat()
-        searchOverlay.visibility = View.VISIBLE
-        searchOverlay.bringToFront()
+        searchOverlay.alpha = 0f; searchOverlay.translationY = dp(18).toFloat()
+        searchOverlay.visibility = View.VISIBLE; searchOverlay.bringToFront()
         searchOverlay.animate().alpha(1f).translationY(0f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
-        searchInput.setText(currentSearchQuery)
-        searchInput.setSelection(searchInput.text.length)
+        searchInput.setText(currentSearchQuery); searchInput.setSelection(searchInput.text.length)
         refreshSearchList(searchInput.text.toString())
         searchInput.post {
             searchInput.requestFocus()
@@ -563,9 +566,7 @@ class MainActivity : AppCompatActivity() {
         if (searchOverlay.visibility != View.VISIBLE) return
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(searchInput.windowToken, 0)
         searchOverlay.animate().alpha(0f).translationY(dp(14).toFloat()).setDuration(130L).withEndAction {
-            searchOverlay.visibility = View.GONE
-            searchOverlay.alpha = 1f
-            searchOverlay.translationY = 0f
+            searchOverlay.visibility = View.GONE; searchOverlay.alpha = 1f; searchOverlay.translationY = 0f
         }.start()
     }
 
@@ -618,8 +619,7 @@ class MainActivity : AppCompatActivity() {
         val reqId = feedRequestId
         NativeYouTubeApi.fetchNextPage(nextEndpoint, token) { page ->
             if (reqId == feedRequestId) {
-                isLoadingMore = false
-                nextContinuation = page.continuation
+                isLoadingMore = false; nextContinuation = page.continuation
                 if (page.items.isNotEmpty()) videoAdapter.append(page.items)
             }
         }
@@ -656,6 +656,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun loadWatchRelated(videoId: String, titleHint: String) {
+        if (videoId.length != 11) return
+        val rid = ++relatedReqId
+        NativeYouTubeApi.fetchRelated(videoId, titleHint) { page ->
+            if (rid == relatedReqId && isPlayerVisible) {
+                watchRelatedAdapter.submit(page.items)
+                watchRelatedRecycler.scrollToPosition(0)
+            }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun buildPlayerUi() {
         playerContainer = FrameLayout(this).apply {
@@ -668,6 +679,16 @@ class MainActivity : AppCompatActivity() {
             }
             clipToOutline = true
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+
+        watchShell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+
+        playerBox = WatchPlayerBox(this).apply {
+            setBackgroundColor(Color.BLACK)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
         playerWebView = createPlayerWebView().apply {
@@ -684,6 +705,21 @@ class MainActivity : AppCompatActivity() {
                         btnPopupPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
                         updatePopupProgress(posMs, durMs)
                         if (playing && isPlayerVisible && !PlayBridge.serviceRunning) startBackgroundService()
+                        if (isPlayerVisible && !isPopupMode && !url.orEmpty().contains("/shorts/") && videoId.length == 11) {
+                            if (title.isNotBlank() && title != "PlayTube") {
+                                currentWatchTitle = title
+                                watchTitleView.text = title
+                            }
+                            if (channel.isNotBlank()) {
+                                watchChannelView.text = channel
+                                watchAvatarLetter.text = channel.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
+                            }
+                            if (videoId != currentWatchVid) {
+                                currentWatchVid = videoId
+                                watchAvatarImg.setImageDrawable(null)
+                                loadWatchRelated(videoId, currentWatchTitle)
+                            }
+                        }
                     }
                 }
             }, "PlayTubeBridge")
@@ -729,10 +765,10 @@ class MainActivity : AppCompatActivity() {
                 val inShorts = url.orEmpty().contains("/shorts/")
                 if (!isPopupMode && customFullscreenView == null && !inShorts) {
                     when (ev.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> { downY = ev.rawY; downX = ev.rawX; trackSwipe = ev.y < dp(260) }
+                        MotionEvent.ACTION_DOWN -> { downY = ev.rawY; downX = ev.rawX; trackSwipe = true }
                         MotionEvent.ACTION_MOVE -> if (trackSwipe) {
                             val dy = ev.rawY - downY; val dx = abs(ev.rawX - downX)
-                            if (dy > dp(75) && dy > dx * 1.4f) { trackSwipe = false; enterInAppPopup(); return@setOnTouchListener true }
+                            if (dy > dp(72) && dy > dx * 1.4f) { trackSwipe = false; enterInAppPopup(); return@setOnTouchListener true }
                         }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> trackSwipe = false
                     }
@@ -740,7 +776,100 @@ class MainActivity : AppCompatActivity() {
                 false
             }
         }
-        playerContainer.addView(playerWebView)
+        playerBox.addView(playerWebView)
+        watchShell.addView(playerBox)
+
+        // 100% Native Frosted Glass Watch Panel (Matches Home Light/Dark Mode!)
+        watchDetailsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+
+        watchMetaCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(10), dp(8), dp(10), dp(4))
+            }
+        }
+
+        watchTitleView = TextView(this).apply {
+            text = "Loading..."; textSize = 15f; setTypeface(null, Typeface.BOLD)
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+        }
+        watchMetaCard.addView(watchTitleView)
+
+        val metaRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+        }
+        watchAvatarBox = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(8) }
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) { outline.setOval(0, 0, view.width, view.height) }
+            }
+            clipToOutline = true
+        }
+        watchAvatarLetter = TextView(this).apply {
+            text = "Y"; textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        watchAvatarImg = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        watchAvatarBox.addView(watchAvatarLetter); watchAvatarBox.addView(watchAvatarImg)
+
+        watchChannelView = TextView(this).apply {
+            text = "YouTube"; textSize = 13f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+        }
+
+        btnWatchMinimize = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
+            AppTheme.attachBounce(this); setOnClickListener { enterInAppPopup() }
+        }
+        btnWatchShare = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                if (currentWatchVid.length == 11) {
+                    val si = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "https://youtu.be/$currentWatchVid")
+                    }
+                    startActivity(Intent.createChooser(si, "Share Video"))
+                }
+            }
+        }
+        btnWatchClose = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            AppTheme.attachBounce(this); setOnClickListener { closePlayer() }
+        }
+
+        metaRow.addView(watchAvatarBox); metaRow.addView(watchChannelView)
+        metaRow.addView(btnWatchMinimize); metaRow.addView(btnWatchShare); metaRow.addView(btnWatchClose)
+        watchMetaCard.addView(metaRow)
+        watchDetailsPanel.addView(watchMetaCard)
+
+        watchUpNextLabel = TextView(this).apply {
+            text = "Up Next"; textSize = 12f; setTypeface(null, Typeface.BOLD)
+            setPadding(dp(16), dp(6), dp(16), dp(2))
+        }
+        watchDetailsPanel.addView(watchUpNextLabel)
+
+        watchRelatedAdapter = VideoFeedAdapter { item -> openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item) }
+        watchRelatedRecycler = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@MainActivity); adapter = watchRelatedAdapter
+            clipToPadding = false; setPadding(0, dp(2), 0, dp(16))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        watchDetailsPanel.addView(watchRelatedRecycler)
+        watchShell.addView(watchDetailsPanel)
+        playerContainer.addView(watchShell)
 
         popupOverlay = FrameLayout(this).apply {
             visibility = View.GONE
@@ -751,8 +880,7 @@ class MainActivity : AppCompatActivity() {
                 scaleType = ImageView.ScaleType.CENTER; setImageDrawable(icon)
                 background = AppTheme.glassOval(Color.parseColor("#B8242432"), Color.parseColor("#B812121A"), Color.parseColor("#55FFFFFF"), dp(1))
                 layoutParams = FrameLayout.LayoutParams(dp(34), dp(34), gravity).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) }
-                AppTheme.attachBounce(this)
-                setOnClickListener { onClick() }
+                AppTheme.attachBounce(this); setOnClickListener { onClick() }
             }
 
         btnPopupPlayPause = makeGlassPopupBtn(AppIcons.pause(dp(18)), Gravity.TOP or Gravity.START) {
@@ -797,6 +925,13 @@ class MainActivity : AppCompatActivity() {
         rootContainer.addView(fullscreenContainer)
     }
 
+    private fun setPlayerBoxFull(full: Boolean) {
+        playerBox.fillParent = full
+        playerBox.layoutParams = if (full) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        watchDetailsPanel.visibility = if (full) View.GONE else View.VISIBLE
+    }
+
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -805,14 +940,7 @@ class MainActivity : AppCompatActivity() {
                     searchOverlay.visibility == View.VISIBLE -> closeSearchOverlay()
                     isPlayerVisible && !isPopupMode -> {
                         val curUrl = playerWebView.url.orEmpty()
-                        if (curUrl.contains("/shorts/")) {
-                            val hist = playerWebView.copyBackForwardList()
-                            val prev = if (hist.currentIndex > 0) hist.getItemAtIndex(hist.currentIndex - 1).url.orEmpty() else ""
-                            if (prev.contains("/watch")) {
-                                playerWebView.evaluateJavascript("try{sessionStorage.setItem('pt_need_resume','1');}catch(e){}", null)
-                                playerWebView.goBack()
-                            } else closePlayer()
-                        } else enterInAppPopup()
+                        if (curUrl.contains("/shorts/")) closePlayer() else enterInAppPopup()
                     }
                     currentSearchQuery.isNotBlank() -> { currentSearchQuery = ""; loadChip(activeChip) }
                     else -> moveTaskToBack(true)
@@ -829,6 +957,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        applyTheme()
         if (isPlayerVisible) keepVideoPlayingAfterRotate()
         if (isPopupMode) {
             rootContainer.post {
@@ -851,8 +980,8 @@ class MainActivity : AppCompatActivity() {
     private fun createPlayerWebView(): WebView = object : WebView(this) {
         override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(View.VISIBLE) }
     }.apply {
-        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        setBackgroundColor(Color.parseColor("#0F0F0F"))
+        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        setBackgroundColor(Color.BLACK)
         settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.databaseEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false; settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         settings.cacheMode = WebSettings.LOAD_DEFAULT; settings.useWideViewPort = true; settings.loadWithOverviewMode = true
@@ -863,12 +992,33 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
     }
 
-    private fun openVideoInPlayer(url: String) {
+    private fun openVideoInPlayer(url: String, item: VideoItem? = null) {
         closeSearchOverlay()
         if (customFullscreenView != null) exitFullscreen()
         val fullUrl = if (url.startsWith("http")) url else "https://m.youtube.com$url"
+        val inShorts = fullUrl.contains("/shorts/")
         isPlayerVisible = true
-        expandFromPopup()
+        isPopupMode = false
+        popupOverlay.visibility = View.GONE
+        playerContainer.x = 0f; playerContainer.y = 0f; playerContainer.scaleX = 1f; playerContainer.scaleY = 1f
+        playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        playerContainer.invalidateOutline()
+        setPlayerBoxFull(inShorts)
+
+        if (!inShorts) {
+            val vid = item?.id ?: try { Uri.parse(fullUrl).getQueryParameter("v").orEmpty() } catch (_: Exception) { "" }
+            currentWatchVid = vid
+            currentWatchTitle = item?.title.orEmpty()
+            watchTitleView.text = item?.title?.ifBlank { "Loading..." } ?: "Loading..."
+            watchChannelView.text = item?.meta?.ifBlank { item.channel } ?: "YouTube"
+            watchAvatarLetter.text = item?.channel?.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
+            ThumbLoader.load(item?.channelThumbUrl.orEmpty(), watchAvatarImg)
+            watchRelatedAdapter.submit(emptyList())
+            if (vid.length == 11) loadWatchRelated(vid, currentWatchTitle)
+        } else {
+            currentWatchVid = ""
+        }
+
         playerContainer.alpha = 0f
         playerContainer.visibility = View.VISIBLE
         playerContainer.elevation = dp(14).toFloat()
@@ -883,6 +1033,7 @@ class MainActivity : AppCompatActivity() {
         if (customFullscreenView != null) exitFullscreen()
         val wasPlaying = PlayBridge.isPlaying
         isPopupMode = true; updateNavTabs("home")
+        setPlayerBoxFull(true)
         val popW = dp(218); val popH = dp(124)
         playerContainer.layoutParams = FrameLayout.LayoutParams(popW, popH)
         playerContainer.x = (rootContainer.width - popW - dp(12)).toFloat().coerceAtLeast(0f)
@@ -901,10 +1052,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun expandFromPopup() {
         isPopupMode = false; popupOverlay.visibility = View.GONE
+        val inShorts = playerWebView.url.orEmpty().contains("/shorts/")
+        setPlayerBoxFull(inShorts)
         playerContainer.x = 0f; playerContainer.y = 0f; playerContainer.scaleX = 1f; playerContainer.scaleY = 1f
         playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         playerContainer.invalidateOutline()
-        val resetJs = "(function(){document.documentElement.classList.remove('pt-popup-mode');var v=document.querySelector('video');if(v){v.style.width='100%';v.style.height='100%';v.style.left='0px';v.style.top='0px';}window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));})();"
+        val resetJs = "(function(){document.documentElement.classList.remove('pt-popup-mode');window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));})();"
         playerWebView.evaluateJavascript(resetJs, null)
         playerContainer.requestLayout(); playerWebView.requestLayout()
         playerWebView.postDelayed({ playerWebView.evaluateJavascript(resetJs, null) }, 160L)
@@ -912,8 +1065,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun closePlayer() {
         if (customFullscreenView != null) exitFullscreen()
-        isPlayerVisible = false; isPopupMode = false; updateNavTabs("home")
+        isPlayerVisible = false; isPopupMode = false; currentWatchVid = ""; updateNavTabs("home")
         popupOverlay.visibility = View.GONE; playerContainer.visibility = View.GONE
+        watchRelatedAdapter.submit(emptyList())
         playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})();", null)
         playerWebView.loadUrl("about:blank")
         playerWebView.onPause()
@@ -1010,13 +1164,10 @@ class MainActivity : AppCompatActivity() {
     private fun buildPlayerJs(): String {
         val prefQ = AppPrefs.getQuality(this)
         val sleepMs = AppPrefs.getSleepMinutes(this) * 60_000L
-        val isDarkJs = if (AppPrefs.isDarkMode(this)) "true" else "false"
         return """
         (function() {
             window.__ptPrefQuality = '$prefQ';
             window.__ptSleepMs = $sleepMs;
-            window.__ptIsDark = $isDarkJs;
-            if (window.__ptSetTheme) window.__ptSetTheme(window.__ptIsDark);
             if (window.__ptPlayerHooked) return;
             window.__ptPlayerHooked = true;
             window.__ptLastTouch = Date.now();
@@ -1113,48 +1264,25 @@ class MainActivity : AppCompatActivity() {
                     document.head.appendChild(m);
                 }
             }
-            window.__ptSetTheme = function(isDark) {
-                window.__ptIsDark = !!isDark;
-                var inShorts = location.pathname.indexOf('/shorts/') === 0;
-                document.documentElement.classList.toggle('pt-shorts-page', inShorts);
-                var old = document.getElementById('pt-light-watch-css');
-                if (window.__ptIsDark || inShorts) {
-                    if (window.__ptIsDark) document.documentElement.setAttribute('dark', '');
-                    if (old) old.remove();
-                    return;
-                }
-                document.documentElement.removeAttribute('dark');
-                document.documentElement.style.colorScheme = 'light';
-                if (!document.head || old) return;
-                var ls = document.createElement('style');
-                ls.id = 'pt-light-watch-css';
-                ls.textContent =
-                    'html:not(.pt-popup-mode):not(.pt-shorts-page), html:not(.pt-popup-mode):not(.pt-shorts-page) body, html:not(.pt-popup-mode):not(.pt-shorts-page) ytm-app, html:not(.pt-popup-mode):not(.pt-shorts-page) .page-container, html:not(.pt-popup-mode):not(.pt-shorts-page) ytm-watch, html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player, html:not(.pt-popup-mode):not(.pt-shorts-page) ytm-single-column-watch-next-results-renderer, html:not(.pt-popup-mode):not(.pt-shorts-page) ytm-item-section-renderer, html:not(.pt-popup-mode):not(.pt-shorts-page) ytm-slim-video-metadata-section-renderer, html:not(.pt-popup-mode):not(.pt-shorts-page) ytm-video-with-context-renderer, html:not(.pt-popup-mode):not(.pt-shorts-page) ytm-playlist-panel-renderer { background: #F2F5FA !important; background-color: #F2F5FA !important; color: #12121A !important; }' +
-                    'html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player h1, html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player h2, html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player h3, html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player h4, html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player .yt-core-attributed-string, html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player .slim-video-information-title, html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player .slim-owner-channel-name, html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player .media-item-headline { color: #12121A !important; }' +
-                    'html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player .secondary-text, html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player .subhead { color: #545668 !important; }' +
-                    'html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player ytm-comment-teaser-renderer, html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal, html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player .yt-spec-button-shape-next--overlay.yt-spec-button-shape-next--tonal { background: #E4E9F3 !important; color: #12121A !important; }' +
-                    'html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player svg { fill: #12121A !important; }' +
-                    'html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player .yt-spec-button-shape-next--filled { background: #14141D !important; color: #FFFFFF !important; }' +
-                    'html:not(.pt-popup-mode):not(.pt-shorts-page) .watch-below-the-player .yt-spec-button-shape-next--filled .yt-core-attributed-string { color: #FFFFFF !important; }';
-                document.head.appendChild(ls);
-            };
             function injectCss() {
                 ensureViewportCover();
-                window.__ptSetTheme(window.__ptIsDark);
+                var inShorts = location.pathname.indexOf('/shorts/') === 0;
+                document.documentElement.classList.toggle('pt-player-only', !inShorts);
                 if (!document.head || document.getElementById('pt-player-css')) return;
                 var s = document.createElement('style');
                 s.id = 'pt-player-css';
                 s.textContent =
                     'html { --ytm-header-height: 0px !important; }' +
                     'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, .sticky-player-spacer, ytm-pivot-bar-renderer, ytm-app-banner, .open-app-button, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module { display: none !important; height: 0 !important; }' +
-                    'body, ytm-app, .page-container, ytm-watch, #player-container-id, .player-container { top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }' +
-                    'ytm-video-with-context-renderer .media-item-thumbnail-container { border-radius: 14px !important; overflow: hidden !important; }' +
+                    'html.pt-player-only, html.pt-player-only body, html.pt-player-only ytm-app { overflow: hidden !important; background: #000 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; }' +
+                    'html.pt-player-only .watch-below-the-player, html.pt-player-only ytm-single-column-watch-next-results-renderer, html.pt-player-only ytm-item-section-renderer, html.pt-player-only ytm-slim-video-metadata-section-renderer { display: none !important; }' +
+                    'html.pt-player-only #player-container-id { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 100 !important; }' +
+                    'html.pt-player-only #player, html.pt-player-only #movie_player, html.pt-player-only .html5-video-player, html.pt-player-only .html5-video-container { width: 100% !important; height: 100% !important; max-height: 100vh !important; }' +
+                    'html.pt-player-only video, html.pt-player-only .html5-main-video { width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; object-fit: contain !important; }' +
                     'html.pt-zoom-fill #player-container-id, html.pt-zoom-fill #movie_player, html.pt-zoom-fill .html5-video-player, html.pt-zoom-fill .html5-video-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; }' +
                     'html.pt-zoom-fill video, html.pt-zoom-fill .html5-main-video { position: fixed !important; top: 0 !important; left: 0 !important; margin: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: cover !important; max-width: none !important; max-height: none !important; transform: none !important; }' +
-                    'html.pt-popup-mode, html.pt-popup-mode body, html.pt-popup-mode ytm-app { overflow: hidden !important; background: #000 !important; width: 100vw !important; height: 100vh !important; }' +
-                    'html.pt-popup-mode .watch-below-the-player, html.pt-popup-mode ytm-single-column-watch-next-results-renderer, html.pt-popup-mode #player-control-overlay, html.pt-popup-mode .player-controls-content, html.pt-popup-mode .player-controls-background, html.pt-popup-mode .player-controls-top, html.pt-popup-mode .ytp-chrome-top, html.pt-popup-mode .ytp-chrome-bottom, html.pt-popup-mode .ytp-spinner { display: none !important; opacity: 0 !important; }' +
-                    'html.pt-popup-mode #player-container-id, html.pt-popup-mode #player, html.pt-popup-mode .html5-video-player, html.pt-popup-mode .html5-video-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 9999 !important; background: #000 !important; }' +
-                    'html.pt-popup-mode video { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: cover !important; }';
+                    'html.pt-popup-mode #player-control-overlay, html.pt-popup-mode .player-controls-content, html.pt-popup-mode .player-controls-background, html.pt-popup-mode .player-controls-top, html.pt-popup-mode .ytp-chrome-top, html.pt-popup-mode .ytp-chrome-bottom, html.pt-popup-mode .ytp-spinner { display: none !important; opacity: 0 !important; }' +
+                    'html.pt-popup-mode video, html.pt-popup-mode .html5-main-video { object-fit: cover !important; }';
                 document.head.appendChild(s);
             }
             injectCss();
@@ -1169,7 +1297,7 @@ class MainActivity : AppCompatActivity() {
                         b = document.createElement('div');
                         b.id = 'pt-2x-badge';
                         b.textContent = '2x ⏩';
-                        b.style.cssText = 'position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:999999;background:rgba(24,24,36,0.78);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff;padding:6px 16px;border-radius:20px;font-size:13px;font-weight:700;pointer-events:none;border:1px solid rgba(255,255,255,0.28);';
+                        b.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:999999;background:rgba(24,24,36,0.78);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff;padding:5px 14px;border-radius:18px;font-size:13px;font-weight:700;pointer-events:none;border:1px solid rgba(255,255,255,0.28);';
                         document.body.appendChild(b);
                     }
                     if (b) b.style.display = 'block';
@@ -1190,9 +1318,7 @@ class MainActivity : AppCompatActivity() {
                 if (t && t.closest && t.closest('button, a, input, .progress-bar-line, ytm-progress-bar')) return;
                 var v = document.querySelector('video');
                 if (!v || v.paused || v.ended) return;
-                var r = v.getBoundingClientRect();
                 hx = e.touches[0].clientX; hy = e.touches[0].clientY;
-                if (hy < r.top || hy > r.bottom) return;
                 if (holdTimer) clearTimeout(holdTimer);
                 holdTimer = setTimeout(function() {
                     holdTimer = null;
@@ -1354,21 +1480,6 @@ class MainActivity : AppCompatActivity() {
                         var title = tEl ? tEl.innerText.trim() : document.title.replace(' - YouTube', '').trim();
                         var ch = cEl ? cEl.innerText.trim() : 'YouTube';
                         PlayTubeBridge.onVideoState(vid, title || 'PlayTube', ch || 'YouTube', playing, Math.floor((v2.currentTime || 0) * 1000), Math.floor((isFinite(v2.duration) ? v2.duration : 0) * 1000));
-                        if (location.pathname === '/watch' && vid) {
-                            try {
-                                if (sessionStorage.getItem('pt_need_resume') === '1' && sessionStorage.getItem('pt_resume_vid') === vid) {
-                                    var st = parseFloat(sessionStorage.getItem('pt_resume_time') || '0');
-                                    if (st > 2 && v2.readyState >= 1) {
-                                        sessionStorage.removeItem('pt_need_resume');
-                                        if (Math.abs(v2.currentTime - st) > 2) v2.currentTime = st;
-                                        if (v2.paused && !v2.ended) safePlay(v2, p);
-                                    }
-                                } else if (v2.currentTime > 2) {
-                                    sessionStorage.setItem('pt_resume_vid', vid);
-                                    sessionStorage.setItem('pt_resume_time', String(v2.currentTime));
-                                }
-                            } catch(e) {}
-                        }
                     }
                 }
             }, 650);
@@ -1380,5 +1491,29 @@ class MainActivity : AppCompatActivity() {
         PlayBridge.commandListener = null
         CookieManager.getInstance().flush()
         super.onDestroy()
+    }
+}
+
+class WatchPlayerBox(ctx: Context) : FrameLayout(ctx) {
+    var fillParent: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                requestLayout()
+            }
+        }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (fillParent) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        } else {
+            val w = MeasureSpec.getSize(widthMeasureSpec)
+            val maxH = (resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast(1)
+            val h = ((w * 9) / 16).coerceIn(1, maxH)
+            super.onMeasure(
+                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+            )
+        }
     }
 }

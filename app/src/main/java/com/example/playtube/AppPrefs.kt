@@ -1,6 +1,7 @@
 package com.example.playtube
 
 import android.content.Context
+import android.content.res.Configuration
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -9,14 +10,22 @@ object AppPrefs {
     private const val KEY_QUALITY = "default_quality"
     private const val KEY_SLEEP_MIN = "sleep_timer_min"
     private const val KEY_WATCH_HIST = "watch_history_v1"
-    private const val KEY_DARK_MODE = "dark_mode_v1"
+    private const val KEY_THEME_MODE = "theme_mode_v2"
 
-    fun isDarkMode(ctx: Context): Boolean =
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_DARK_MODE, true)
+    fun getThemeMode(ctx: Context): String =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_THEME_MODE, "system") ?: "system"
 
-    fun setDarkMode(ctx: Context, dark: Boolean) {
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(KEY_DARK_MODE, dark).apply()
+    fun setThemeMode(ctx: Context, mode: String) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_THEME_MODE, mode).apply()
     }
+
+    fun isDarkMode(ctx: Context): Boolean = when (getThemeMode(ctx)) {
+        "dark" -> true
+        "light" -> false
+        else -> (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    fun setDarkMode(ctx: Context, dark: Boolean) = setThemeMode(ctx, if (dark) "dark" else "light")
 
     fun getQuality(ctx: Context): String =
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_QUALITY, "tiny") ?: "tiny"

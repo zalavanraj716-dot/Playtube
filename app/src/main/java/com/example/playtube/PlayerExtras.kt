@@ -226,16 +226,16 @@ object PlayTubeSettingsSheet {
             }
         }
 
-        // 1. Appearance: Dark / Light Frosted Glass Switch
-        root.addView(sectionTitle("Appearance (Frosted Glass)"))
+        // 1. Appearance: Auto (Phone Quick Panel) / Dark / Light
+        root.addView(sectionTitle("Appearance (Auto = Phone Quick Panel)"))
         val themeRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        fun makeThemeBtn(isDarkBtn: Boolean, label: String): LinearLayout {
-            val active = (AppPrefs.isDarkMode(ctx) == isDarkBtn)
+        fun makeThemeBtn(mode: String, label: String): LinearLayout {
+            val active = (AppPrefs.getThemeMode(ctx) == mode)
             val fg = if (active) p.chipSelText else p.textPrimary
             return LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                setPadding(dp(12), dp(11), dp(12), dp(11))
+                setPadding(dp(8), dp(11), dp(8), dp(11))
                 background = if (active) {
                     GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
                 } else {
@@ -243,27 +243,30 @@ object PlayTubeSettingsSheet {
                 }
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
                 addView(ImageView(ctx).apply {
-                    setImageDrawable(if (isDarkBtn) AppIcons.moon(dp(18), fg) else AppIcons.sun(dp(18), fg))
-                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) }
+                    val ic = when (mode) {
+                        "dark" -> AppIcons.moon(dp(16), fg)
+                        "light" -> AppIcons.sun(dp(16), fg)
+                        else -> AppIcons.autoTheme(dp(16), fg)
+                    }
+                    setImageDrawable(ic)
+                    layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(5) }
                 })
                 addView(TextView(ctx).apply {
-                    text = label
-                    textSize = 13f
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(fg)
+                    text = label; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(fg)
                 })
                 AppTheme.attachBounce(this)
                 setOnClickListener {
-                    if (AppPrefs.isDarkMode(ctx) != isDarkBtn) {
-                        AppPrefs.setDarkMode(ctx, isDarkBtn)
+                    if (AppPrefs.getThemeMode(ctx) != mode) {
+                        AppPrefs.setThemeMode(ctx, mode)
                         onThemeChanged()
                         dialog.dismiss()
                     }
                 }
             }
         }
-        themeRow.addView(makeThemeBtn(true, "Dark Mode"))
-        themeRow.addView(makeThemeBtn(false, "Light Mode"))
+        themeRow.addView(makeThemeBtn("system", "Auto"))
+        themeRow.addView(makeThemeBtn("dark", "Dark"))
+        themeRow.addView(makeThemeBtn("light", "Light"))
         root.addView(themeRow)
 
         // 2. Default YouTube App Card

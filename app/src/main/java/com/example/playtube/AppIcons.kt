@@ -55,21 +55,21 @@ object AppIcons {
 
     fun logo(sizePx: Int): Drawable = vector(sizePx) { c, s ->
         val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 1f * s, 24f * s, 23f * s, Color.parseColor("#FFFFFF"), Color.parseColor("#E3E8F4"), Shader.TileMode.CLAMP)
+            shader = LinearGradient(0f, 1f * s, 24f * s, 23f * s, Color.parseColor("#DDF0FF"), Color.parseColor("#FBE3F2"), Shader.TileMode.CLAMP)
         }
-        c.drawRoundRect(RectF(0.8f * s, 2.2f * s, 23.2f * s, 21.8f * s), 6.2f * s, 6.2f * s, frame)
+        c.drawRoundRect(RectF(0.8f * s, 1.8f * s, 23.2f * s, 22.2f * s), 6.5f * s, 6.5f * s, frame)
+        val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(2f * s, 3f * s, 22f * s, 21f * s, Color.parseColor("#D9FFFFFF"), Color.parseColor("#80EAF2FF"), Shader.TileMode.CLAMP)
+        }
+        c.drawRoundRect(RectF(2.4f * s, 3.4f * s, 21.6f * s, 20.6f * s), 5.0f * s, 5.0f * s, glass)
         val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(3f * s, 5f * s, 21f * s, 19f * s, Color.parseColor("#FF4B66"), Color.parseColor("#CC0024"), Shader.TileMode.CLAMP)
+            shader = LinearGradient(4f * s, 6f * s, 20f * s, 18f * s, Color.parseColor("#FF5474"), Color.parseColor("#D6002E"), Shader.TileMode.CLAMP)
         }
-        c.drawRoundRect(RectF(3.2f * s, 5.4f * s, 20.8f * s, 18.6f * s), 4.2f * s, 4.2f * s, pill)
-        val gloss = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(12f * s, 5.4f * s, 12f * s, 12.2f * s, Color.parseColor("#55FFFFFF"), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        }
-        c.drawRoundRect(RectF(3.8f * s, 5.9f * s, 20.2f * s, 11.8f * s), 3.6f * s, 3.6f * s, gloss)
+        c.drawRoundRect(RectF(4.2f * s, 6.4f * s, 19.8f * s, 17.6f * s), 3.8f * s, 3.8f * s, pill)
         val tri = Path().apply {
-            moveTo(10.1f * s, 9.0f * s)
-            lineTo(15.6f * s, 12.0f * s)
-            lineTo(10.1f * s, 15.0f * s)
+            moveTo(10.2f * s, 9.4f * s)
+            lineTo(15.2f * s, 12.0f * s)
+            lineTo(10.2f * s, 14.6f * s)
             close()
         }
         c.drawPath(tri, fillPaint(Color.WHITE))
@@ -248,5 +248,30 @@ object AppIcons {
             close()
         }
         c.drawPath(path, strokePaint(color, 1.9f * s))
+    }
+
+    fun autoTheme(sizePx: Int, color: Int = Color.WHITE): Drawable = vector(sizePx) { c, s ->
+        val p = strokePaint(color, 1.9f * s)
+        c.drawCircle(12f * s, 12f * s, 7.6f * s, p)
+        c.drawArc(RectF(4.4f * s, 4.4f * s, 19.6f * s, 19.6f * s), -90f, 180f, true, fillPaint(color))
+    }
+
+    fun chevronDown(sizePx: Int, color: Int = Color.WHITE): Drawable = vector(sizePx) { c, s ->
+        val p = strokePaint(color, 2.2f * s)
+        val path = Path().apply {
+            moveTo(6f * s, 9.2f * s)
+            lineTo(12f * s, 15.2f * s)
+            lineTo(18f * s, 9.2f * s)
+        }
+        c.drawPath(path, p)
+    }
+
+    fun share(sizePx: Int, color: Int = Color.WHITE): Drawable = vector(sizePx) { c, s ->
+        val p = strokePaint(color, 1.9f * s)
+        c.drawCircle(17.5f * s, 5.8f * s, 2.5f * s, p)
+        c.drawCircle(6.5f * s, 12f * s, 2.5f * s, p)
+        c.drawCircle(17.5f * s, 18.2f * s, 2.5f * s, p)
+        c.drawLine(8.8f * s, 10.7f * s, 15.2f * s, 7.1f * s, p)
+        c.drawLine(8.8f * s, 13.3f * s, 15.2f * s, 16.9f * s, p)
     }
 }
