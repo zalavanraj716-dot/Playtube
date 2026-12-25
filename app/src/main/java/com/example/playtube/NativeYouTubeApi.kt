@@ -1,0 +1,293 @@
+package com.example.playtube
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
+import android.util.LruCache
+import android.webkit.CookieManager
+import android.widget.ImageView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.Executors
+
+data class VideoItem(
+    val id: String,
+    val title: String,
+    val channel: String,
+    val meta: String,
+    val duration: String,
+    val thumbUrl: String,
+    val channelThumbUrl: String = ""
+)
+
+data class SearchRow(val text: String, val isHistory: Boolean)
+
+object SearchHistoryStore {
+    private const val PREF = "playtube_native_prefs"
+    private const val KEY = "search_history_v1"
+
+    fun getAll(ctx: Context): MutableList<String> {
+        val raw = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
+        val out = mutableListOf<String>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i, "").trim()
+                if (s.isNotEmpty()) out.add(s)
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+
+    private fun save(ctx: Context, list: List<String>) {
+        val arr = JSONArray()
+        list.take(60).forEach { arr.put(it) }
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+    }
+
+    fun add(ctx: Context, query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        val list = getAll(ctx)
+        list.removeAll { it.equals(q, ignoreCase = true) }
+        list.add(0, q)
+        save(ctx, list)
+    }
+
+    fun remove(ctx: Context, query: String) {
+        val list = getAll(ctx)
+        list.removeAll { it.equals(query.trim(), ignoreCase = true) }
+        save(ctx, list)
+    }
+}
+
+object ThumbLoader {
+    private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+    private val pool = Executors.newFixedThreadPool(4)
+    private val main = Handler(Looper.getMainLooper())
+
+    fun load(url: String, iv: ImageView) {
+        val clean = if (url.startsWith("//")) "https:$url" else url
+        iv.tag = clean
+        if (clean.isBlank()) {
+            iv.setImageDrawable(null)
+            return
+        }
+        cache.get(clean)?.let {
+            iv.setImageBitmap(it)
+            return
+        }
+        iv.setImageDrawable(null)
+        pool.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(clean).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+                }
+                if (conn.responseCode in 200..299) {
+                    val bmp = BitmapFactory.decodeStream(conn.inputStream)
+                    if (bmp != null) {
+                        cache.put(clean, bmp)
+                        main.post { if (iv.tag == clean) iv.setImageBitmap(bmp) }
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
+}
+
+object NativeYouTubeApi {
+    private val pool = Executors.newFixedThreadPool(3)
+    private val main = Handler(Looper.getMainLooper())
+    private const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    fun fetchHome(ctx: Context, onResult: (List<VideoItem>) -> Unit) {
+        pool.execute {
+            val cookie = try { CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty() } catch (_: Exception) { "" }
+            var items = postInnerTube("browse", """{"browseId":"FEwhat_to_watch"}""", cookie)
+            if (items.size < 5) {
+                val lastQ = SearchHistoryStore.getAll(ctx).firstOrNull()
+                val fallbackQ = if (!lastQ.isNullOrBlank()) lastQ else "trending music gujarati hindi"
+                items = postInnerTube("search", """{"query":${JSONObject.quote(fallbackQ)}}""", cookie)
+            }
+            main.post { onResult(items) }
+        }
+    }
+
+    fun search(query: String, onResult: (List<VideoItem>) -> Unit) {
+        pool.execute {
+            val cookie = try { CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty() } catch (_: Exception) { "" }
+            val items = postInnerTube("search", """{"query":${JSONObject.quote(query)}}""", cookie)
+            main.post { onResult(items) }
+        }
+    }
+
+    fun fetchSuggestions(query: String, onResult: (List<String>) -> Unit) {
+        pool.execute {
+            val out = mutableListOf<String>()
+            var conn: HttpURLConnection? = null
+            try {
+                val enc = URLEncoder.encode(query, "UTF-8")
+                val url = URL("https://suggestqueries-clients6.youtube.com/complete/search?client=firefox&ds=yt&q=$enc")
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    setRequestProperty("User-Agent", UA)
+                }
+                if (conn.responseCode in 200..299) {
+                    val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                    val arr = JSONArray(body).optJSONArray(1)
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val s = arr.optString(i, "").trim()
+                            if (s.isNotEmpty()) out.add(s)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                conn?.disconnect()
+            }
+            main.post { onResult(out) }
+        }
+    }
+
+    private fun postInnerTube(endpoint: String, extraFields: String, cookie: String): List<VideoItem> {
+        var conn: HttpURLConnection? = null
+        return try {
+            val bodyJson = """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20241201.00.00","hl":"en","gl":"IN"}},${extraFields.trim().removePrefix("{").removeSuffix("}")}}"""
+            conn = (URL("https://www.youtube.com/youtubei/v1/$endpoint?prettyPrint=false").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 9000
+                readTimeout = 9000
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("User-Agent", UA)
+                setRequestProperty("Origin", "https://www.youtube.com")
+                if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
+            }
+            conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) return emptyList()
+            val text = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            val out = mutableListOf<VideoItem>()
+            val seen = HashSet<String>()
+            collectVideos(JSONObject(text), out, seen)
+            out
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun readText(obj: JSONObject?): String {
+        if (obj == null) return ""
+        val s = obj.optString("simpleText", "")
+        if (s.isNotEmpty()) return s
+        val runs = obj.optJSONArray("runs") ?: return ""
+        val sb = StringBuilder()
+        for (i in 0 until runs.length()) sb.append(runs.optJSONObject(i)?.optString("text", "") ?: "")
+        return sb.toString()
+    }
+
+    private fun collectVideos(node: Any?, out: MutableList<VideoItem>, seen: HashSet<String>) {
+        if (out.size >= 40) return
+        when (node) {
+            is JSONObject -> {
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = node.opt(k)
+                    if ((k == "videoRenderer" || k == "compactVideoRenderer") && v is JSONObject) {
+                        parseVideoRenderer(v, out, seen)
+                    } else if (k == "lockupViewModel" && v is JSONObject) {
+                        parseLockup(v, out, seen)
+                    } else if (v is JSONObject || v is JSONArray) {
+                        collectVideos(v, out, seen)
+                    }
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) collectVideos(node.opt(i), out, seen)
+            }
+        }
+    }
+
+    private fun parseVideoRenderer(o: JSONObject, out: MutableList<VideoItem>, seen: HashSet<String>) {
+        val vid = o.optString("videoId", "")
+        if (vid.length != 11 || !seen.add(vid)) return
+        val title = readText(o.optJSONObject("title")).trim()
+        if (title.isBlank()) return
+        val ch = readText(o.optJSONObject("ownerText"))
+            .ifBlank { readText(o.optJSONObject("longBylineText")) }
+            .ifBlank { readText(o.optJSONObject("shortBylineText")) }
+            .ifBlank { "YouTube" }
+        val views = readText(o.optJSONObject("shortViewCountText"))
+            .ifBlank { readText(o.optJSONObject("viewCountText")) }
+        val pub = readText(o.optJSONObject("publishedTimeText"))
+        val meta = listOf(ch, views, pub).filter { it.isNotBlank() }.joinToString(" • ")
+        var dur = readText(o.optJSONObject("lengthText"))
+        if (dur.isBlank()) {
+            val ov = o.optJSONArray("thumbnailOverlays")
+            if (ov != null) {
+                for (i in 0 until ov.length()) {
+                    val t = readText(ov.optJSONObject(i)?.optJSONObject("thumbnailOverlayTimeStatusRenderer")?.optJSONObject("text"))
+                    if (t.isNotBlank()) { dur = t; break }
+                }
+            }
+        }
+        val chThumb = o.optJSONObject("channelThumbnailSupportedRenderers")
+            ?.optJSONObject("channelThumbnailWithLinkRenderer")
+            ?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+            ?.optJSONObject(0)?.optString("url", "").orEmpty()
+        out.add(VideoItem(vid, title, ch, meta, dur, "https://i.ytimg.com/vi/$vid/hqdefault.jpg", chThumb))
+    }
+
+    private fun parseLockup(o: JSONObject, out: MutableList<VideoItem>, seen: HashSet<String>) {
+        val vid = o.optString("contentId", "")
+        if (vid.length != 11 || !seen.add(vid)) return
+        val m = o.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel") ?: return
+        val title = m.optJSONObject("title")?.optString("content", "").orEmpty().trim()
+        if (title.isBlank()) return
+        val parts = mutableListOf<String>()
+        val rows = m.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")?.optJSONArray("metadataRows")
+        if (rows != null) {
+            for (r in 0 until rows.length()) {
+                val mp = rows.optJSONObject(r)?.optJSONArray("metadataParts") ?: continue
+                for (j in 0 until mp.length()) {
+                    val t = mp.optJSONObject(j)?.optJSONObject("text")?.optString("content", "").orEmpty().trim()
+                    if (t.isNotBlank()) parts.add(t)
+                }
+            }
+        }
+        val ch = parts.firstOrNull().orEmpty().ifBlank { "YouTube" }
+        val meta = parts.joinToString(" • ").ifBlank { ch }
+        var dur = ""
+        val ov = o.optJSONObject("contentImage")?.optJSONObject("thumbnailViewModel")?.optJSONArray("overlays")
+        if (ov != null) {
+            for (i in 0 until ov.length()) {
+                val b = ov.optJSONObject(i)?.optJSONObject("thumbnailOverlayBadgeViewModel")?.optJSONArray("thumbnailBadges")
+                    ?: ov.optJSONObject(i)?.optJSONObject("thumbnailBottomOverlayViewModel")?.optJSONArray("badges")
+                if (b != null && b.length() > 0) {
+                    dur = b.optJSONObject(0)?.optJSONObject("thumbnailBadgeViewModel")?.optString("text", "").orEmpty()
+                    if (dur.isNotBlank()) break
+                }
+            }
+        }
+        out.add(VideoItem(vid, title, ch, meta, dur, "https://i.ytimg.com/vi/$vid/hqdefault.jpg"))
+    }
+}

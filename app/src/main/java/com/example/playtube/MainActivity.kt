@@ -2,22 +2,32 @@ package com.example.playtube
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -26,7 +36,10 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -35,6 +48,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import java.io.ByteArrayInputStream
 import java.util.Locale
@@ -44,21 +60,37 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var swipeRefresh: SwipeRefreshLayout
-    private lateinit var browseWebView: WebView
+    private lateinit var feedRecycler: RecyclerView
+    private lateinit var videoAdapter: VideoFeedAdapter
+    private lateinit var statusLabel: TextView
+    private lateinit var topTitle: TextView
+    private lateinit var chipsRow: LinearLayout
+
+    private lateinit var searchOverlay: LinearLayout
+    private lateinit var searchInput: EditText
+    private lateinit var searchClearX: TextView
+    private lateinit var searchRecycler: RecyclerView
+    private lateinit var searchAdapter: SearchSuggestionAdapter
 
     private lateinit var playerContainer: FrameLayout
     private lateinit var playerWebView: WebView
     private lateinit var popupOverlay: FrameLayout
     private lateinit var btnPopupPlayPause: TextView
     private lateinit var popupProgressFill: View
-
     private lateinit var fullscreenContainer: FrameLayout
+
     private var customFullscreenView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
-    private var browseUrl: String = "https://m.youtube.com/"
-    private var isPlayerVisible: Boolean = false
-    private var isPopupMode: Boolean = false
+    private var isPlayerVisible = false
+    private var isPopupMode = false
+    private var activeChip = "All"
+    private var currentSearchQuery = ""
+
+    private val chipList = listOf("All", "Music", "Mixes", "Gujarati", "Trending", "Live", "Gaming", "News")
+    private val chipViews = LinkedHashMap<String, TextView>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var suggestRunnable: Runnable? = null
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -85,81 +117,475 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // 1. Home / Browse WebView
-        swipeRefresh = SwipeRefreshLayout(this).apply {
+        buildNativeBrowseUi()
+        buildNativeSearchOverlay()
+        buildPlayerUi()
+        setupBackNavigation()
+
+        setContentView(rootContainer)
+
+        PlayBridge.commandListener = { cmd, argMs ->
+            runOnUiThread { executeMediaCommand(cmd, argMs) }
+        }
+
+        loadChip("All")
+    }
+
+    private fun buildNativeBrowseUi() {
+        val nativeShell = FrameLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+        }
+
+        val contentCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        // Translucent Dark Top Bar
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#E6121218"))
+            setPadding(dp(14), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
+        }
+
+        val logoDot = TextView(this).apply {
+            text = "▶"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor("#FF0000"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(22)).apply { marginEnd = dp(8) }
+        }
+
+        topTitle = TextView(this).apply {
+            text = "PlayTube"
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                currentSearchQuery = ""
+                loadChip("All")
+            }
+        }
+
+        val btnSearch = TextView(this).apply {
+            text = "🔍"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#1FFFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            setOnClickListener { openSearchOverlay() }
+        }
+
+        topBar.addView(logoDot)
+        topBar.addView(topTitle)
+        topBar.addView(btnSearch)
+        contentCol.addView(topBar)
+
+        // Category Chips Bar
+        val chipScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(Color.parseColor("#0F0F0F"))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        chipsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        chipList.forEach { name ->
+            val tv = TextView(this).apply {
+                text = name
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(dp(14), dp(7), dp(14), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    currentSearchQuery = ""
+                    loadChip(name)
+                }
+            }
+            chipViews[name] = tv
+            chipsRow.addView(tv)
+        }
+        chipScroll.addView(chipsRow)
+        contentCol.addView(chipScroll)
+
+        // Native Video Feed
+        swipeRefresh = SwipeRefreshLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             setColorSchemeColors(Color.RED, Color.WHITE)
             setProgressBackgroundColorSchemeColor(Color.parseColor("#202020"))
         }
 
-        browseWebView = createConfiguredWebView().apply {
-            settings.mediaPlaybackRequiresUserGesture = true
-            setOnScrollChangeListener { _, _, scrollY, _, _ ->
-                updateSwipeRefreshEnabled(scrollY)
-            }
-            addJavascriptInterface(object {
-                @JavascriptInterface
-                fun openVideo(url: String) {
-                    runOnUiThread { openVideoInPlayer(url) }
-                }
-            }, "BrowseBridge")
-
-            webViewClient = object : WebViewClient() {
-                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                    val u = request?.url?.toString().orEmpty()
-                    if (isAdOrTrackerUrl(u)) return emptyResponse()
-                    return super.shouldInterceptRequest(view, request)
-                }
-
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val u = request?.url?.toString().orEmpty()
-                    if (isBlockedUrl(u)) return true
-                    if (u.contains("/watch")) {
-                        openVideoInPlayer(u)
-                        return true
-                    }
-                    return false
-                }
-
-                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                    super.doUpdateVisitedHistory(view, url, isReload)
-                    if (!url.isNullOrBlank()) {
-                        if (url.contains("/watch")) {
-                            openVideoInPlayer(url)
-                            if (view?.canGoBack() == true) view.goBack()
-                            return
-                        }
-                        browseUrl = url
-                        updateSwipeRefreshEnabled(browseWebView.scrollY)
-                    }
-                }
-
-                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    super.onPageStarted(view, url, favicon)
-                    if (!url.isNullOrBlank()) browseUrl = url
-                    view?.evaluateJavascript(buildBrowseJs(), null)
-                }
-
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    if (!url.isNullOrBlank()) browseUrl = url
-                    swipeRefresh.isRefreshing = false
-                    updateSwipeRefreshEnabled(browseWebView.scrollY)
-                    view?.evaluateJavascript(buildBrowseJs(), null)
-                }
-            }
+        val feedBox = FrameLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
         }
 
-        swipeRefresh.addView(browseWebView)
+        videoAdapter = VideoFeedAdapter { item ->
+            openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}")
+        }
+
+        feedRecycler = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@MainActivity)
+            adapter = videoAdapter
+            clipToPadding = false
+            setPadding(0, dp(4), 0, dp(72))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        statusLabel = TextView(this).apply {
+            text = "Loading..."
+            textSize = 14f
+            setTextColor(Color.parseColor("#AAAAAA"))
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        feedBox.addView(feedRecycler)
+        feedBox.addView(statusLabel)
+        swipeRefresh.addView(feedBox)
         swipeRefresh.setOnRefreshListener {
-            if (isHomeUrl(browseUrl)) browseWebView.reload() else swipeRefresh.isRefreshing = false
+            if (currentSearchQuery.isNotBlank()) runNativeSearch(currentSearchQuery)
+            else loadChip(activeChip)
         }
-        rootContainer.addView(swipeRefresh)
+        contentCol.addView(swipeRefresh)
+        nativeShell.addView(contentCol)
 
-        // 2. Player Container (Watch Mode <-> YouTube-Style Rounded Floating Popup)
+        // Translucent Dark Bottom Bar (Home / Shorts)
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#E6121218"))
+            elevation = dp(8).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(56),
+                Gravity.BOTTOM
+            )
+        }
+
+        fun makeNavTab(icon: String, label: String, onClick: () -> Unit): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                addView(TextView(this@MainActivity).apply {
+                    text = icon
+                    textSize = 18f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = label
+                    textSize = 11f
+                    setTextColor(Color.parseColor("#DDDDDD"))
+                    gravity = Gravity.CENTER
+                })
+                setOnClickListener { onClick() }
+            }
+        }
+
+        bottomBar.addView(makeNavTab("⌂", "Home") {
+            closeSearchOverlay()
+            if (isPlayerVisible && !isPopupMode) {
+                if (playerWebView.url.orEmpty().contains("/shorts/")) closePlayer()
+                else enterInAppPopup()
+            }
+            if (currentSearchQuery.isNotBlank()) {
+                currentSearchQuery = ""
+                loadChip("All")
+            } else {
+                feedRecycler.smoothScrollToPosition(0)
+            }
+        })
+
+        bottomBar.addView(makeNavTab("⚡", "Shorts") {
+            closeSearchOverlay()
+            openVideoInPlayer("https://m.youtube.com/shorts/")
+        })
+
+        nativeShell.addView(bottomBar)
+        rootContainer.addView(nativeShell)
+    }
+
+    private fun buildNativeSearchOverlay() {
+        searchOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#0F0F0F"))
+            elevation = dp(10).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val searchTop = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#18181D"))
+            setPadding(dp(8), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56))
+        }
+
+        val btnBack = TextView(this).apply {
+            text = "←"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            setOnClickListener { closeSearchOverlay() }
+        }
+
+        searchInput = EditText(this).apply {
+            hint = "Search YouTube"
+            setHintTextColor(Color.parseColor("#888888"))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#26262E"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                marginStart = dp(4)
+                marginEnd = dp(6)
+            }
+            setOnEditorActionListener { _, actionId, ev ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH ||
+                    (ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_DOWN)
+                ) {
+                    submitSearch(text.toString())
+                    true
+                } else false
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    val q = s?.toString().orEmpty()
+                    searchClearX.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
+                    refreshSearchList(q)
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+        }
+
+        searchClearX = TextView(this).apply {
+            text = "✕"
+            textSize = 16f
+            setTextColor(Color.parseColor("#CCCCCC"))
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            setOnClickListener { searchInput.setText("") }
+        }
+
+        val btnGo = TextView(this).apply {
+            text = "🔍"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            setOnClickListener { submitSearch(searchInput.text.toString()) }
+        }
+
+        searchTop.addView(btnBack)
+        searchTop.addView(searchInput)
+        searchTop.addView(searchClearX)
+        searchTop.addView(btnGo)
+        searchOverlay.addView(searchTop)
+
+        val swipeHint = TextView(this).apply {
+            text = "Swipe left or right on history to delete permanently"
+            textSize = 11f
+            setTextColor(Color.parseColor("#777777"))
+            setPadding(dp(16), dp(6), dp(16), dp(6))
+        }
+        searchOverlay.addView(swipeHint)
+
+        searchAdapter = SearchSuggestionAdapter(
+            onSelect = { submitSearch(it) },
+            onFill = {
+                searchInput.setText(it)
+                searchInput.setSelection(it.length)
+            }
+        )
+
+        searchRecycler = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@MainActivity)
+            adapter = searchAdapter
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+
+        // Native Left / Right Swipe to Permanently Delete Search History (Zero Flash)
+        val redPaint = Paint().apply { color = Color.parseColor("#CCDC2626") }
+        ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT) {
+            override fun getSwipeDirs(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int {
+                val pos = vh.bindingAdapterPosition
+                if (pos == RecyclerView.NO_POSITION || !searchAdapter.isHistoryAt(pos)) return 0
+                return super.getSwipeDirs(rv, vh)
+            }
+
+            override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, t: RecyclerView.ViewHolder) = false
+
+            override fun onChildDraw(
+                c: Canvas, rv: RecyclerView, vh: RecyclerView.ViewHolder,
+                dX: Float, dY: Float, actionState: Int, isCurrentlyActive: Boolean
+            ) {
+                val v = vh.itemView
+                if (dX != 0f) {
+                    val ratio = (abs(dX) / v.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    redPaint.alpha = (ratio * 200).toInt().coerceIn(40, 220)
+                    if (dX > 0) c.drawRect(v.left.toFloat(), v.top.toFloat(), v.left + dX, v.bottom.toFloat(), redPaint)
+                    else c.drawRect(v.right + dX, v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat(), redPaint)
+                    v.alpha = (1f - ratio * 0.5f).coerceIn(0.3f, 1f)
+                }
+                super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive)
+            }
+
+            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+                super.clearView(rv, vh)
+                vh.itemView.alpha = 1f
+            }
+
+            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
+                val pos = vh.bindingAdapterPosition
+                val item = searchAdapter.getItemAt(pos) ?: return
+                SearchHistoryStore.remove(this@MainActivity, item.text)
+                searchAdapter.removeAt(pos)
+            }
+        }).attachToRecyclerView(searchRecycler)
+
+        searchOverlay.addView(searchRecycler)
+        rootContainer.addView(searchOverlay)
+    }
+
+    private fun openSearchOverlay() {
+        searchOverlay.visibility = View.VISIBLE
+        searchInput.setText(currentSearchQuery)
+        searchInput.setSelection(searchInput.text.length)
+        searchInput.requestFocus()
+        refreshSearchList(searchInput.text.toString())
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun closeSearchOverlay() {
+        if (searchOverlay.visibility != View.VISIBLE) return
+        searchOverlay.visibility = View.GONE
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(searchInput.windowToken, 0)
+    }
+
+    private fun refreshSearchList(query: String) {
+        val q = query.trim()
+        val history = SearchHistoryStore.getAll(this)
+        val matchedHistory = if (q.isEmpty()) history else history.filter { it.contains(q, ignoreCase = true) }
+        val baseRows = matchedHistory.map { SearchRow(it, true) }
+        searchAdapter.submit(baseRows)
+
+        suggestRunnable?.let { mainHandler.removeCallbacks(it) }
+        if (q.isEmpty()) return
+        val r = Runnable {
+            NativeYouTubeApi.fetchSuggestions(q) { sugg ->
+                if (searchInput.text.toString().trim() != q) return@fetchSuggestions
+                val histSet = matchedHistory.map { it.lowercase(Locale.US) }.toHashSet()
+                val merged = baseRows + sugg.filter { !histSet.contains(it.lowercase(Locale.US)) }.map { SearchRow(it, false) }
+                searchAdapter.submit(merged)
+            }
+        }
+        suggestRunnable = r
+        mainHandler.postDelayed(r, 220L)
+    }
+
+    private fun submitSearch(raw: String) {
+        val q = raw.trim()
+        if (q.isEmpty()) return
+        SearchHistoryStore.add(this, q)
+        currentSearchQuery = q
+        closeSearchOverlay()
+        runNativeSearch(q)
+    }
+
+    private fun updateChipStyles() {
+        chipViews.forEach { (name, tv) ->
+            val selected = (currentSearchQuery.isBlank() && name == activeChip)
+            tv.setTextColor(if (selected) Color.parseColor("#0F0F0F") else Color.parseColor("#F1F1F1"))
+            tv.background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                if (selected) {
+                    setColor(Color.WHITE)
+                } else {
+                    setColor(Color.parseColor("#1FFFFFFF"))
+                    setStroke(dp(1), Color.parseColor("#24FFFFFF"))
+                }
+            }
+        }
+    }
+
+    private fun loadChip(name: String) {
+        activeChip = name
+        topTitle.text = "PlayTube"
+        updateChipStyles()
+        swipeRefresh.isRefreshing = true
+        statusLabel.visibility = View.GONE
+        val onDone: (List<VideoItem>) -> Unit = { list ->
+            swipeRefresh.isRefreshing = false
+            videoAdapter.submit(list)
+            feedRecycler.scrollToPosition(0)
+            statusLabel.text = if (list.isEmpty()) "No videos loaded. Pull to refresh." else ""
+            statusLabel.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+        }
+        if (name == "All") NativeYouTubeApi.fetchHome(this, onDone)
+        else NativeYouTubeApi.search(name, onDone)
+    }
+
+    private fun runNativeSearch(query: String) {
+        topTitle.text = query
+        updateChipStyles()
+        swipeRefresh.isRefreshing = true
+        statusLabel.visibility = View.GONE
+        NativeYouTubeApi.search(query) { list ->
+            swipeRefresh.isRefreshing = false
+            videoAdapter.submit(list)
+            feedRecycler.scrollToPosition(0)
+            statusLabel.text = if (list.isEmpty()) "No results found." else ""
+            statusLabel.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    private fun buildPlayerUi() {
         playerContainer = FrameLayout(this).apply {
             visibility = View.GONE
             setBackgroundColor(Color.BLACK)
@@ -177,39 +603,30 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        playerWebView = createConfiguredWebView().apply {
+        playerWebView = createPlayerWebView().apply {
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
             addJavascriptInterface(object {
                 @JavascriptInterface
                 fun onVideoState(
-                    videoId: String,
-                    title: String,
-                    channel: String,
-                    playing: Boolean,
-                    posMs: Long,
-                    durMs: Long
+                    videoId: String, title: String, channel: String,
+                    playing: Boolean, posMs: Long, durMs: Long
                 ) {
                     PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
                     runOnUiThread {
                         btnPopupPlayPause.text = if (playing) "⏸" else "▶"
                         updatePopupProgress(posMs, durMs)
-                        if (playing && isPlayerVisible) {
-                            startBackgroundService()
-                        }
+                        if (playing && isPlayerVisible) startBackgroundService()
                     }
                 }
             }, "PlayTubeBridge")
 
             webChromeClient = object : WebChromeClient() {
-                override fun getDefaultVideoPoster(): Bitmap {
-                    return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-                }
+                override fun getDefaultVideoPoster(): Bitmap =
+                    Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                     if (view == null) return
-                    if (isPopupMode) {
-                        expandFromPopup()
-                    }
+                    if (isPopupMode) expandFromPopup()
                     if (customFullscreenView != null) {
                         callback?.onCustomViewHidden()
                         return
@@ -235,9 +652,7 @@ class MainActivity : AppCompatActivity() {
                     keepVideoPlayingAfterRotate()
                 }
 
-                override fun onHideCustomView() {
-                    exitFullscreen()
-                }
+                override fun onHideCustomView() = exitFullscreen()
             }
 
             webViewClient = object : WebViewClient() {
@@ -248,8 +663,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val u = request?.url?.toString().orEmpty()
-                    return isBlockedUrl(u)
+                    return isBlockedUrl(request?.url?.toString().orEmpty())
                 }
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -263,7 +677,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Swipe down on top video area -> Open YouTube-Style In-App Popup
             var downY = 0f
             var downX = 0f
             var trackSwipe = false
@@ -271,8 +684,7 @@ class MainActivity : AppCompatActivity() {
                 if (!isPopupMode && customFullscreenView == null) {
                     when (ev.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
-                            downY = ev.rawY
-                            downX = ev.rawX
+                            downY = ev.rawY; downX = ev.rawX
                             trackSwipe = ev.y < dp(260)
                         }
                         MotionEvent.ACTION_MOVE -> {
@@ -294,7 +706,6 @@ class MainActivity : AppCompatActivity() {
         }
         playerContainer.addView(playerWebView)
 
-        // YouTube-Style Transparent Popup Overlay (Drag anywhere to move, Tap to expand)
         popupOverlay = FrameLayout(this).apply {
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
@@ -303,8 +714,8 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        fun makeCircleBtn(iconText: String, gravity: Int, onClick: () -> Unit): TextView {
-            return TextView(this).apply {
+        fun makeCircleBtn(iconText: String, gravity: Int, onClick: () -> Unit): TextView =
+            TextView(this).apply {
                 text = iconText
                 textSize = 15f
                 setTypeface(null, Typeface.BOLD)
@@ -320,23 +731,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 setOnClickListener { onClick() }
             }
-        }
 
         btnPopupPlayPause = makeCircleBtn("⏸", Gravity.TOP or Gravity.START) {
             executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
         }
-        val btnClose = makeCircleBtn("✕", Gravity.TOP or Gravity.END) {
-            closePlayer()
-        }
+        val btnClose = makeCircleBtn("✕", Gravity.TOP or Gravity.END) { closePlayer() }
 
-        // Bottom Red Progress Bar inside Popup
         val progressTrack = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#55FFFFFF"))
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(3),
-                Gravity.BOTTOM
-            )
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM)
         }
         popupProgressFill = View(this).apply {
             setBackgroundColor(Color.parseColor("#FF0000"))
@@ -348,38 +751,25 @@ class MainActivity : AppCompatActivity() {
             )
         }
         progressTrack.addView(popupProgressFill)
-
         popupOverlay.addView(btnPopupPlayPause)
         popupOverlay.addView(btnClose)
         popupOverlay.addView(progressTrack)
 
-        // Drag anywhere on popup to move, single tap to expand
-        var dX = 0f
-        var dY = 0f
-        var startRawX = 0f
-        var startRawY = 0f
-        var moved = false
+        var dX = 0f; var dY = 0f; var sx = 0f; var sy = 0f; var moved = false
         popupOverlay.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    dX = playerContainer.x - ev.rawX
-                    dY = playerContainer.y - ev.rawY
-                    startRawX = ev.rawX
-                    startRawY = ev.rawY
-                    moved = false
+                    dX = playerContainer.x - ev.rawX; dY = playerContainer.y - ev.rawY
+                    sx = ev.rawX; sy = ev.rawY; moved = false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (abs(ev.rawX - startRawX) > dp(6) || abs(ev.rawY - startRawY) > dp(6)) {
-                        moved = true
-                    }
+                    if (abs(ev.rawX - sx) > dp(6) || abs(ev.rawY - sy) > dp(6)) moved = true
                     val maxX = (rootContainer.width - playerContainer.width).toFloat().coerceAtLeast(0f)
                     val maxY = (rootContainer.height - playerContainer.height).toFloat().coerceAtLeast(0f)
                     playerContainer.x = (ev.rawX + dX).coerceIn(dp(6).toFloat(), (maxX - dp(6)).coerceAtLeast(0f))
                     playerContainer.y = (ev.rawY + dY).coerceIn(dp(6).toFloat(), (maxY - dp(6)).coerceAtLeast(0f))
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) expandFromPopup()
-                }
+                MotionEvent.ACTION_UP -> if (!moved) expandFromPopup()
             }
             true
         }
@@ -387,7 +777,6 @@ class MainActivity : AppCompatActivity() {
         playerContainer.addView(popupOverlay)
         rootContainer.addView(playerContainer)
 
-        // 3. Dedicated Fullscreen Container (prevents black screen in Landscape)
         fullscreenContainer = FrameLayout(this).apply {
             visibility = View.GONE
             setBackgroundColor(Color.BLACK)
@@ -398,51 +787,44 @@ class MainActivity : AppCompatActivity() {
             )
         }
         rootContainer.addView(fullscreenContainer)
+    }
 
-        setContentView(rootContainer)
-
-        PlayBridge.commandListener = { cmd, argMs ->
-            runOnUiThread { executeMediaCommand(cmd, argMs) }
-        }
-
+    private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
                     customFullscreenView != null -> exitFullscreen()
+                    searchOverlay.visibility == View.VISIBLE -> closeSearchOverlay()
                     isPlayerVisible && !isPopupMode -> {
                         val curUrl = playerWebView.url.orEmpty()
                         if (curUrl.contains("/shorts/")) {
-                            if (playerWebView.canGoBack()) {
+                            val hist = playerWebView.copyBackForwardList()
+                            val prevUrl = if (hist.currentIndex > 0) hist.getItemAtIndex(hist.currentIndex - 1).url.orEmpty() else ""
+                            if (prevUrl.contains("/watch")) {
                                 playerWebView.evaluateJavascript("try{sessionStorage.setItem('pt_need_resume','1');}catch(e){}", null)
                                 playerWebView.goBack()
-                            } else {
-                                closePlayer()
-                            }
-                        } else {
-                            enterInAppPopup()
-                        }
+                            } else closePlayer()
+                        } else enterInAppPopup()
                     }
-                    browseWebView.canGoBack() -> browseWebView.goBack()
+                    currentSearchQuery.isNotBlank() -> {
+                        currentSearchQuery = ""
+                        loadChip(activeChip)
+                    }
                     else -> moveTaskToBack(true)
                 }
             }
         })
-
-        browseWebView.loadUrl("https://m.youtube.com/")
     }
 
     private fun updatePopupProgress(posMs: Long, durMs: Long) {
         if (!isPopupMode || durMs <= 0L) return
-        val frac = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
         popupProgressFill.pivotX = 0f
-        popupProgressFill.scaleX = frac
+        popupProgressFill.scaleX = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (isPlayerVisible) {
-            keepVideoPlayingAfterRotate()
-        }
+        if (isPlayerVisible) keepVideoPlayingAfterRotate()
     }
 
     private fun keepVideoPlayingAfterRotate() {
@@ -453,35 +835,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createConfiguredWebView(): WebView {
-        return object : WebView(this) {
-            override fun onWindowVisibilityChanged(visibility: Int) {
-                super.onWindowVisibilityChanged(View.VISIBLE)
-            }
-        }.apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            setBackgroundColor(Color.parseColor("#0F0F0F"))
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.databaseEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            settings.cacheMode = WebSettings.LOAD_DEFAULT
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            settings.setSupportZoom(false)
-            settings.userAgentString =
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-            }
-            CookieManager.getInstance().setAcceptCookie(true)
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    private fun createPlayerWebView(): WebView = object : WebView(this) {
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(View.VISIBLE)
         }
+    }.apply {
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        setBackgroundColor(Color.parseColor("#0F0F0F"))
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.databaseEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        settings.cacheMode = WebSettings.LOAD_DEFAULT
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
+        settings.setSupportZoom(false)
+        settings.userAgentString =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
     }
 
     private fun openVideoInPlayer(url: String) {
@@ -498,21 +874,17 @@ class MainActivity : AppCompatActivity() {
     private fun enterInAppPopup() {
         if (!isPlayerVisible) return
         if (customFullscreenView != null) exitFullscreen()
-        browseWebView.evaluateJavascript("(function(){document.querySelectorAll('video').forEach(function(v){try{v.pause();}catch(e){}});})();", null)
         val wasPlaying = PlayBridge.isPlaying
         isPopupMode = true
-        val popW = dp(216)
-        val popH = dp(122)
+        val popW = dp(216); val popH = dp(122)
         playerContainer.layoutParams = FrameLayout.LayoutParams(popW, popH)
         playerContainer.x = (rootContainer.width - popW - dp(10)).toFloat().coerceAtLeast(0f)
         playerContainer.y = (rootContainer.height - popH - dp(68)).toFloat().coerceAtLeast(0f)
         playerContainer.invalidateOutline()
-
         btnPopupPlayPause.text = if (wasPlaying) "⏸" else "▶"
         popupOverlay.visibility = View.VISIBLE
         popupOverlay.bringToFront()
         updatePopupProgress(PlayBridge.positionMs, PlayBridge.durationMs)
-
         playerWebView.evaluateJavascript(
             "(function(){window.__ptPopupLockUntil=Date.now()+2500;document.documentElement.classList.add('pt-popup-mode');window.scrollTo(0,0);})();",
             null
@@ -522,26 +894,19 @@ class MainActivity : AppCompatActivity() {
                 playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&v.paused&&!v.ended)v.play().catch(function(){});})();", null)
             }, 350L)
         }
-        updateSwipeRefreshEnabled(browseWebView.scrollY)
     }
 
     private fun expandFromPopup() {
         isPopupMode = false
         popupOverlay.visibility = View.GONE
-        playerContainer.x = 0f
-        playerContainer.y = 0f
-        playerContainer.layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
+        playerContainer.x = 0f; playerContainer.y = 0f
+        playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         playerContainer.invalidateOutline()
         val resetJs = "(function(){document.documentElement.classList.remove('pt-popup-mode');var v=document.querySelector('video');if(v){v.style.width='100%';v.style.height='100%';v.style.left='0px';v.style.top='0px';}window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));})();"
         playerWebView.evaluateJavascript(resetJs, null)
         playerContainer.requestLayout()
         playerWebView.requestLayout()
         playerWebView.postDelayed({ playerWebView.evaluateJavascript(resetJs, null) }, 160L)
-        playerWebView.postDelayed({ playerWebView.evaluateJavascript("(function(){window.dispatchEvent(new Event('resize'));})();", null) }, 400L)
-        updateSwipeRefreshEnabled(browseWebView.scrollY)
     }
 
     private fun closePlayer() {
@@ -553,46 +918,19 @@ class MainActivity : AppCompatActivity() {
         playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})();", null)
         playerWebView.loadUrl("about:blank")
         PlayBridge.update("", "PlayTube", "YouTube", false, 0L, 0L)
-        try {
-            stopService(Intent(this, BackgroundPlayService::class.java))
-        } catch (_: Exception) {}
-        updateSwipeRefreshEnabled(browseWebView.scrollY)
+        try { stopService(Intent(this, BackgroundPlayService::class.java)) } catch (_: Exception) {}
     }
 
     private fun executeMediaCommand(cmd: String, argMs: Long) {
         when (cmd) {
             "STOP" -> closePlayer()
-            "PLAY" -> playerWebView.evaluateJavascript(
-                "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play().catch(function(){});}})();",
-                null
-            )
-            "PAUSE" -> playerWebView.evaluateJavascript(
-                "(function(){window.__ptKeepPlayingUntil=0;window.__ptPopupLockUntil=0;var v=document.querySelector('video');if(v){v.pause();}})();",
-                null
-            )
-            "NEXT" -> playerWebView.evaluateJavascript(
-                "(function(){var b=document.querySelector('.ytp-next-button, button[aria-label*=\"Next\"]');if(b){b.click();}else{var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=v.duration-0.5;}}})();",
-                null
-            )
-            "PREV" -> playerWebView.evaluateJavascript(
-                "(function(){var b=document.querySelector('.ytp-prev-button, button[aria-label*=\"Previous\"]');if(b){b.click();}else{var v=document.querySelector('video');if(v){v.currentTime=0;}}})();",
-                null
-            )
-            "SEEK" -> {
-                val sec = argMs / 1000.0
-                playerWebView.evaluateJavascript(
-                    "(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=$sec;}})();",
-                    null
-                )
-            }
-            "FWD" -> playerWebView.evaluateJavascript(
-                "(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=Math.min(v.duration,v.currentTime+10);}})();",
-                null
-            )
-            "REW" -> playerWebView.evaluateJavascript(
-                "(function(){var v=document.querySelector('video');if(v){v.currentTime=Math.max(0,v.currentTime-10);}})();",
-                null
-            )
+            "PLAY" -> playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play().catch(function(){});}})();", null)
+            "PAUSE" -> playerWebView.evaluateJavascript("(function(){window.__ptKeepPlayingUntil=0;window.__ptPopupLockUntil=0;var v=document.querySelector('video');if(v){v.pause();}})();", null)
+            "NEXT" -> playerWebView.evaluateJavascript("(function(){var b=document.querySelector('.ytp-next-button, button[aria-label*=\"Next\"]');if(b){b.click();}else{var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=v.duration-0.5;}}})();", null)
+            "PREV" -> playerWebView.evaluateJavascript("(function(){var b=document.querySelector('.ytp-prev-button, button[aria-label*=\"Previous\"]');if(b){b.click();}else{var v=document.querySelector('video');if(v){v.currentTime=0;}}})();", null)
+            "SEEK" -> playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=${argMs / 1000.0};}})();", null)
+            "FWD" -> playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=Math.min(v.duration,v.currentTime+10);}})();", null)
+            "REW" -> playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.currentTime=Math.max(0,v.currentTime-10);}})();", null)
         }
     }
 
@@ -601,25 +939,11 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().flush()
     }
 
-    private fun isHomeUrl(url: String?): Boolean {
-        if (url.isNullOrBlank()) return false
-        val clean = url.substringBefore("#").substringBefore("?").trimEnd('/')
-        return clean == "https://m.youtube.com" || clean == "https://www.youtube.com"
-    }
-
-    private fun updateSwipeRefreshEnabled(scrollY: Int) {
-        val browsingVisible = !isPlayerVisible || isPopupMode
-        swipeRefresh.isEnabled = (browsingVisible && isHomeUrl(browseUrl) && scrollY == 0 && customFullscreenView == null)
-    }
-
     private fun startBackgroundService() {
         try {
             val i = Intent(this, BackgroundPlayService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ContextCompat.startForegroundService(this, i)
-            } else {
-                startService(i)
-            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, i)
+            else startService(i)
         } catch (_: Exception) {}
     }
 
@@ -630,343 +954,33 @@ class MainActivity : AppCompatActivity() {
         try { customViewCallback?.onCustomViewHidden() } catch (_: Exception) {}
         customViewCallback = null
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        playerWebView.postDelayed({
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }, 400L)
-        WindowCompat.getInsetsController(window, window.decorView)
-            .show(WindowInsetsCompat.Type.systemBars())
+        playerWebView.postDelayed({ requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }, 400L)
+        WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
         keepVideoPlayingAfterRotate()
     }
 
-    private fun emptyResponse(): WebResourceResponse = WebResourceResponse(
-        "text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0))
-    )
+    private fun emptyResponse() = WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
     private fun isBlockedUrl(url: String): Boolean {
         val u = url.lowercase(Locale.US)
-        return u.startsWith("intent://") || u.startsWith("vnd.youtube") ||
-            u.startsWith("market://") || u.contains("accounts.google.com") || u.contains("/servicelogin")
+        return u.startsWith("intent://") || u.startsWith("vnd.youtube") || u.startsWith("market://") ||
+            u.contains("accounts.google.com") || u.contains("/servicelogin")
     }
 
     private fun isAdOrTrackerUrl(url: String): Boolean {
         val u = url.lowercase(Locale.US)
-        return u.contains("doubleclick.net") ||
-            u.contains("googlesyndication.com") ||
-            u.contains("googleadservices.com") ||
-            u.contains("adservice.google.") ||
-            u.contains("google-analytics.com") ||
-            u.contains("googletagmanager.com") ||
-            u.contains("play.google.com/log") ||
-            u.contains("/youtubei/v1/log_event") ||
-            u.contains("/pagead/") ||
-            u.contains("/api/stats/ads") ||
-            u.contains("/youtubei/v1/player/ad_break") ||
-            u.contains("/get_midroll_info") ||
-            u.contains("/api/stats/qoe") ||
-            u.contains("/csi_204") ||
-            u.contains("/ptracking")
+        return u.contains("doubleclick.net") || u.contains("googlesyndication.com") || u.contains("googleadservices.com") ||
+            u.contains("adservice.google.") || u.contains("google-analytics.com") || u.contains("googletagmanager.com") ||
+            u.contains("play.google.com/log") || u.contains("/youtubei/v1/log_event") || u.contains("/pagead/") ||
+            u.contains("/api/stats/ads") || u.contains("/youtubei/v1/player/ad_break") || u.contains("/get_midroll_info") ||
+            u.contains("/api/stats/qoe") || u.contains("/csi_204") || u.contains("/ptracking")
     }
-
-    private fun buildBrowseJs(): String = """
-        (function() {
-            if (window.__ptBrowseHooked) return;
-            window.__ptBrowseHooked = true;
-
-            function injectCss() {
-            (function injectRoundedIcons() {
-                if (!document.head || document.getElementById('pt-rounded-icons')) return;
-                var rs = document.createElement('style');
-                rs.id = 'pt-rounded-icons';
-                rs.textContent = 'ytm-profile-icon, .profile-icon-img, ytm-channel-thumbnail-with-link-renderer img, .yt-spec-avatar-shape__avatar-size-medium { border-radius: 50% !important; overflow: hidden !important; } ytm-mobile-topbar-renderer button, ytm-pivot-bar-item-renderer, .icon-button, ytm-slim-video-action-bar-renderer button, .yt-spec-button-shape-next { border-radius: 999px !important; } ytm-chip-cloud-chip-renderer .chip-container, ytm-comment-teaser-renderer { border-radius: 16px !important; } ';
-                document.head.appendChild(rs);
-            })();
-
-                if (!document.head || document.getElementById('pt-browse-css')) return;
-                var s = document.createElement('style');
-                s.id = 'pt-browse-css';
-                s.textContent =
-                    'ytm-pivot-bar-item-renderer:last-child, ytm-topbar-menu-button-renderer, ytm-app-banner, .open-app-button, a[href*="accounts.google.com"], ytm-upsell-dialog-renderer, ytm-mealbar-promo-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-ad-slot-renderer, ad-slot-renderer { display: none !important; } ' +
-                    'ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(255, 255, 255, 0.42) !important; backdrop-filter: blur(10px) !important; -webkit-backdrop-filter: blur(10px) !important; border-color: rgba(0, 0, 0, 0.08) !important; } ' +
-                    'ytm-chip-cloud-chip-renderer .chip-container { border-radius: 12px !important; background: rgba(0, 0, 0, 0.06) !important; border: 1px solid rgba(0, 0, 0, 0.08) !important; } ' +
-                    '@media (prefers-color-scheme: dark) { ytm-mobile-topbar-renderer, .mobile-topbar-header, ytm-pivot-bar-renderer { background: rgba(18, 18, 24, 0.42) !important; border-color: rgba(255, 255, 255, 0.14) !important; } ytm-chip-cloud-chip-renderer .chip-container { background: rgba(255, 255, 255, 0.10) !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; } } ' +
-                    'html[dark] ytm-mobile-topbar-renderer, html[dark] .mobile-topbar-header, html[dark] ytm-pivot-bar-renderer { background: rgba(18, 18, 24, 0.42) !important; border-color: rgba(255, 255, 255, 0.14) !important; } ' +
-                    'ytm-media-item .media-item-thumbnail-container, ytm-thumbnail-overlay-time-status-renderer, .video-thumbnail-container-large { border-radius: 14px !important; overflow: hidden !important; }';
-                document.head.appendChild(s);
-            }
-            injectCss();
-            setInterval(function() {
-                injectCss();
-                if (location.pathname.indexOf('/shorts/') === 0) return;
-                var vids = document.querySelectorAll('video');
-                for (var i = 0; i < vids.length; i++) {
-                    if (!vids[i].paused) try { vids[i].pause(); } catch(e) {}
-                }
-            }, 1200);
-
-
-            (function() {
-                if (window.__ptSwipeSearch) return;
-                window.__ptSwipeSearch = true;
-                var KEY = 'pt_del_q';
-                var ROW_SEL = 'li.sbsb_c, ytm-search-suggestion-renderer, yt-search-suggestion-renderer, [role="option"], .sbsb_b > li, [class*="search-suggestion"], [class*="searchbox-suggestion"], [class*="SearchboxComponentSuggestion"], [class*="SuggestionComponent"], .suggestion-item';
-                var REM_SEL = 'button[aria-label*="Remove"], button[aria-label*="Delete"], button[aria-label*="remove"], button[aria-label*="delete"], button[aria-label*="દૂર"], button[aria-label*="હટાવો"], button[aria-label*="हटा"], .sbsb_i, a.sbsb_i, button[class*="remove"], button[class*="delete"]';
-                var BAD_SEL = 'ytm-media-item, ytm-video-with-context-renderer, ytm-rich-item-renderer, ytm-compact-video-renderer, ytm-reel-item-renderer';
-                function norm(s) {
-                    return String(s || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-                }
-                function getDel() {
-                    try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch(e) { return []; }
-                }
-                function scrubStore(q) {
-                    if (!q) return;
-                    [localStorage, sessionStorage].forEach(function(st) {
-                        try {
-                            Object.keys(st).forEach(function(k) {
-                                if (k === KEY || k.indexOf('pt_') === 0) return;
-                                var v = st.getItem(k);
-                                if (!v || v.toLowerCase().indexOf(q) === -1) return;
-                                try {
-                                    var parsed = JSON.parse(v);
-                                    if (Array.isArray(parsed)) {
-                                        var flt = parsed.filter(function(x) {
-                                            var txt = typeof x === 'string' ? x : (x && (x.query || x.text || x.q || x[0]) ? (x.query || x.text || x.q || x[0]) : JSON.stringify(x));
-                                            return norm(txt) !== q;
-                                        });
-                                        if (flt.length !== parsed.length) st.setItem(k, JSON.stringify(flt));
-                                    } else if (parsed && typeof parsed === 'object' && k.toLowerCase().indexOf('search') !== -1) {
-                                        st.removeItem(k);
-                                    }
-                                } catch(e2) {
-                                    if (k.toLowerCase().indexOf('search') !== -1 || k.toLowerCase().indexOf('history') !== -1) st.removeItem(k);
-                                }
-                            });
-                        } catch(e) {}
-                    });
-                }
-                function addDel(q) {
-                    q = norm(q);
-                    if (!q) return;
-                    try {
-                        var a = getDel();
-                        if (a.indexOf(q) === -1) {
-                            a.push(q);
-                            if (a.length > 500) a = a.slice(-500);
-                            localStorage.setItem(KEY, JSON.stringify(a));
-                        }
-                    } catch(e) {}
-                    scrubStore(q);
-                }
-                getDel().forEach(scrubStore);
-                function filterSuggestData(data) {
-                    try {
-                        var del = getDel();
-                        if (!del.length || !Array.isArray(data) || !Array.isArray(data[1])) return data;
-                        data[1] = data[1].filter(function(item) {
-                            var raw = Array.isArray(item) ? item[0] : (typeof item === 'string' ? item : '');
-                            var t = norm(raw);
-                            return !t || del.indexOf(t) === -1;
-                        });
-                    } catch(e) {}
-                    return data;
-                }
-                function wrapJsonpCb(src) {
-                    try {
-                        if (!src || src.indexOf('/complete/search') === -1) return;
-                        var m = src.match(/[?&](?:callback|jsonp)=([^&]+)/i);
-                        if (!m) return;
-                        var path = decodeURIComponent(m[1]).split('.');
-                        var obj = window;
-                        for (var i = 0; i < path.length - 1; i++) {
-                            if (!obj || !obj[path[i]]) return;
-                            obj = obj[path[i]];
-                        }
-                        var fnName = path[path.length - 1];
-                        var origFn = obj && obj[fnName];
-                        if (typeof origFn === 'function' && !origFn.__ptWrapped) {
-                            var wrapped = function(data) { return origFn.call(this, filterSuggestData(data)); };
-                            wrapped.__ptWrapped = true;
-                            obj[fnName] = wrapped;
-                        }
-                    } catch(e) {}
-                }
-                ['appendChild', 'insertBefore'].forEach(function(mName) {
-                    var orig = Node.prototype[mName];
-                    if (!orig) return;
-                    Node.prototype[mName] = function(node) {
-                        try { if (node && node.tagName === 'SCRIPT' && node.src) wrapJsonpCb(node.src); } catch(e) {}
-                        return orig.apply(this, arguments);
-                    };
-                });
-                if (window.fetch) {
-                    var origF = window.fetch;
-                    window.fetch = function() {
-                        var u = (arguments[0] && arguments[0].url) ? arguments[0].url : String(arguments[0] || '');
-                        if (u.indexOf('/complete/search') !== -1) {
-                            return origF.apply(this, arguments).then(function(res) {
-                                return res.clone().text().then(function(txt) {
-                                    var si = txt.indexOf('['), ei = txt.lastIndexOf(']');
-                                    if (si !== -1 && ei > si) {
-                                        var out = txt.slice(0, si) + JSON.stringify(filterSuggestData(JSON.parse(txt.slice(si, ei + 1)))) + txt.slice(ei + 1);
-                                        return new Response(out, { status: res.status, statusText: res.statusText, headers: res.headers });
-                                    }
-                                    return res;
-                                }).catch(function() { return res; });
-                            });
-                        }
-                        return origF.apply(this, arguments);
-                    };
-                }
-                if (window.XMLHttpRequest) {
-                    var oxo = XMLHttpRequest.prototype.open;
-                    XMLHttpRequest.prototype.open = function(m, u) { this.__ptSu = String(u || ''); return oxo.apply(this, arguments); };
-                    var desc = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText');
-                    if (desc && desc.get) {
-                        Object.defineProperty(XMLHttpRequest.prototype, 'responseText', {
-                            get: function() {
-                                var txt = desc.get.call(this);
-                                try {
-                                    if (this.__ptSu && this.__ptSu.indexOf('/complete/search') !== -1 && txt) {
-                                        var si = txt.indexOf('['), ei = txt.lastIndexOf(']');
-                                        if (si !== -1 && ei > si) return txt.slice(0, si) + JSON.stringify(filterSuggestData(JSON.parse(txt.slice(si, ei + 1)))) + txt.slice(ei + 1);
-                                    }
-                                } catch(e) {}
-                                return txt;
-                            }, configurable: true
-                        });
-                    }
-                }
-                function getQ(row) {
-                    try {
-                        var cl = row.cloneNode(true);
-                        cl.querySelectorAll(REM_SEL + ', button').forEach(function(x){ x.remove(); });
-                        var t = norm(cl.textContent);
-                        if (t) return t;
-                    } catch(e) {}
-                    return norm(row.innerText || row.textContent);
-                }
-                function getRow(t) {
-                    if (t && t.nodeType === 3) t = t.parentElement;
-                    if (!t || !t.closest || t.closest('input,' + BAD_SEL + ',' + REM_SEL)) return null;
-                    var r = t.closest(ROW_SEL);
-                    if (r) return r;
-                    var inp = document.querySelector('input[name="search_query"], input.searchbox-input, input[type="search"]');
-                    if (!inp || inp.offsetParent === null) return null;
-                    var box = t.closest('.sbsb_a, .sbsb_b, [role="listbox"], ytm-searchbox-suggestions-renderer, .searchbox-suggestions, [class*="suggestions"], [class*="Suggestions"]');
-                    if (!box) return null;
-                    var el = t;
-                    while (el && el.parentElement && el.parentElement !== box) el = el.parentElement;
-                    if (el && el.tagName !== 'UL' && el.tagName !== 'OL' && el.offsetHeight > 24 && el.offsetHeight < 110 && !el.querySelector('li, [role="option"]')) return el;
-                    return null;
-                }
-                function hideDeleted() {
-                    var a = getDel();
-                    if (!a.length) return;
-                    var rows = document.querySelectorAll(ROW_SEL);
-                    for (var i = 0; i < rows.length; i++) {
-                        var r = rows[i];
-                        if (r.closest && r.closest(BAD_SEL)) continue;
-                        var q = getQ(r);
-                        if (q && a.indexOf(q) !== -1) {
-                            r.setAttribute('data-pt-hidden', '1');
-                            r.style.setProperty('display', 'none', 'important');
-                        } else if (r.getAttribute('data-pt-hidden') === '1') {
-                            r.removeAttribute('data-pt-hidden');
-                            r.style.removeProperty('display');
-                            r.style.transform = ''; r.style.opacity = '';
-                            r.style.backgroundColor = ''; r.style.transition = '';
-                        }
-                    }
-                }
-                var mo = new MutationObserver(function() {
-                    var inp = document.querySelector('input[name="search_query"], input.searchbox-input, input[type="search"]');
-                    if (inp && inp.offsetParent !== null) hideDeleted();
-                });
-                if (document.documentElement) mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-                document.addEventListener('focusin', hideDeleted, true);
-                var act = null, sx = 0, sy = 0, dx = 0, swp = false;
-                document.addEventListener('touchstart', function(e) {
-                    if (!e.touches || e.touches.length !== 1) return;
-                    act = getRow(e.target);
-                    if (!act) return;
-                    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-                    dx = 0; swp = false;
-                }, { passive: true, capture: true });
-                document.addEventListener('touchmove', function(e) {
-                    if (!act || !e.touches || e.touches.length !== 1) return;
-                    dx = e.touches[0].clientX - sx;
-                    var dy = e.touches[0].clientY - sy;
-                    if (!swp) {
-                        if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { act = null; return; }
-                        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) swp = true;
-                        else return;
-                    }
-                    if (e.cancelable) e.preventDefault();
-                    var p = Math.min(1, Math.abs(dx) / 140);
-                    act.style.transition = 'none';
-                    act.style.transform = 'translateX(' + dx + 'px)';
-                    act.style.opacity = String(1 - p * 0.55);
-                    act.style.backgroundColor = 'rgba(220,38,38,' + (p * 0.35).toFixed(2) + ')';
-                }, { passive: false, capture: true });
-                function finish() {
-                    if (!act) return;
-                    var r = act; act = null;
-                    if (!swp) return;
-                    swp = false;
-                    var th = Math.min(90, Math.max(60, (r.offsetWidth || 300) * 0.28));
-                    if (Math.abs(dx) >= th) {
-                        window.__ptBlockClickUntil = Date.now() + 450;
-                        addDel(getQ(r));
-                        r.style.transition = 'transform 0.2s ease, opacity 0.2s ease';
-                        r.style.transform = 'translateX(' + (dx > 0 ? '110%' : '-110%') + ')';
-                        r.style.opacity = '0';
-                        setTimeout(function() {
-                            var rb = r.querySelector(REM_SEL);
-                            if (rb) {
-                                var pb = window.__ptBlockClickUntil;
-                                window.__ptBlockClickUntil = 0;
-                                try { rb.click(); } catch(e) {}
-                                window.__ptBlockClickUntil = pb;
-                            }
-                            r.setAttribute('data-pt-hidden', '1');
-                            r.style.transform = ''; r.style.opacity = '';
-                            r.style.backgroundColor = ''; r.style.transition = '';
-                            r.style.setProperty('display', 'none', 'important');
-                        }, 190);
-                    } else {
-                        r.style.transition = 'transform 0.18s ease, opacity 0.18s ease';
-                        r.style.transform = ''; r.style.opacity = ''; r.style.backgroundColor = '';
-                    }
-                }
-                document.addEventListener('touchend', finish, { passive: true, capture: true });
-                document.addEventListener('touchcancel', finish, { passive: true, capture: true });
-                document.addEventListener('click', function(e) {
-                    if (window.__ptBlockClickUntil && Date.now() < window.__ptBlockClickUntil) {
-                        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-                    }
-                }, true);
-            })();
-
-            document.addEventListener('click', function(e) {
-                var a = e.target && e.target.closest ? e.target.closest('a[href*="/watch"]') : null;
-                if (a && a.getAttribute('href') && window.BrowseBridge) {
-                    e.preventDefault();
-                    e.stopImmediatePropagation();
-                    BrowseBridge.openVideo(a.getAttribute('href'));
-                }
-            }, true);
-        })();
-    """.trimIndent()
 
     private fun buildPlayerJs(): String = """
         (function() {
             if (window.__ptPlayerHooked) return;
             window.__ptPlayerHooked = true;
-
-            try {
-                var exp = Date.now() + 31536000000;
-                localStorage.setItem('yt-player-quality', JSON.stringify({ data: 'tiny', expiration: exp, creation: Date.now() }));
-            } catch(e) {}
-
+            try { localStorage.setItem('yt-player-quality', JSON.stringify({ data: 'tiny', expiration: Date.now() + 31536000000, creation: Date.now() })); } catch(e) {}
             try {
                 Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
                 Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
@@ -974,24 +988,16 @@ class MainActivity : AppCompatActivity() {
                 document.addEventListener('webkitvisibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
             } catch(e) {}
-
-            // Block YouTube auto-pause & resize glitches during Back -> Popup transition
             try {
                 var origPause = HTMLMediaElement.prototype.pause;
                 HTMLMediaElement.prototype.pause = function() {
-                    if (window.__ptPopupLockUntil && Date.now() < window.__ptPopupLockUntil) {
-                        return;
-                    }
+                    if (window.__ptPopupLockUntil && Date.now() < window.__ptPopupLockUntil) return;
                     return origPause.apply(this, arguments);
                 };
                 window.addEventListener('resize', function(e) {
-                    if (document.documentElement.classList.contains('pt-popup-mode')) {
-                        e.stopImmediatePropagation();
-                    }
+                    if (document.documentElement.classList.contains('pt-popup-mode')) e.stopImmediatePropagation();
                 }, true);
             } catch(e) {}
-
-            // 3-Layer Ad-Stripper (Response.prototype.json + JSON.parse + XHR + fetch)
             function stripAds(obj) {
                 if (!obj || typeof obj !== 'object') return obj;
                 try {
@@ -1000,23 +1006,17 @@ class MainActivity : AppCompatActivity() {
                     if (obj.adSlots) obj.adSlots = [];
                     if (obj.adBreakParams) delete obj.adBreakParams;
                     if (obj.adBreakHeartbeatParams) delete obj.adBreakHeartbeatParams;
-                    if (obj.playerResponse && typeof obj.playerResponse === 'object') {
-                        stripAds(obj.playerResponse);
-                    }
+                    if (obj.playerResponse && typeof obj.playerResponse === 'object') stripAds(obj.playerResponse);
                 } catch(e) {}
                 return obj;
             }
             if (window.ytInitialPlayerResponse) stripAds(window.ytInitialPlayerResponse);
-
             var origParse = JSON.parse;
             JSON.parse = function() {
                 var res = origParse.apply(this, arguments);
-                if (res && typeof res === 'object' && (res.adPlacements || res.playerAds || res.adSlots || res.playerResponse)) {
-                    stripAds(res);
-                }
+                if (res && typeof res === 'object' && (res.adPlacements || res.playerAds || res.adSlots || res.playerResponse)) stripAds(res);
                 return res;
             };
-
             if (window.Response && Response.prototype && Response.prototype.json) {
                 var origResJson = Response.prototype.json;
                 Response.prototype.json = function() {
@@ -1026,13 +1026,9 @@ class MainActivity : AppCompatActivity() {
                     });
                 };
             }
-
             if (window.XMLHttpRequest) {
                 var origOpen = XMLHttpRequest.prototype.open;
-                XMLHttpRequest.prototype.open = function(method, url) {
-                    this.__ptUrl = String(url || '');
-                    return origOpen.apply(this, arguments);
-                };
+                XMLHttpRequest.prototype.open = function(m, u) { this.__ptUrl = String(u || ''); return origOpen.apply(this, arguments); };
                 var origSend = XMLHttpRequest.prototype.send;
                 XMLHttpRequest.prototype.send = function() {
                     if (this.__ptUrl && (this.__ptUrl.indexOf('/player/ad_break') !== -1 || this.__ptUrl.indexOf('/get_midroll_info') !== -1)) {
@@ -1042,7 +1038,6 @@ class MainActivity : AppCompatActivity() {
                     return origSend.apply(this, arguments);
                 };
             }
-
             var origFetch = window.fetch;
             if (origFetch) {
                 window.fetch = function() {
@@ -1051,25 +1046,14 @@ class MainActivity : AppCompatActivity() {
                         return origFetch.apply(this, arguments).then(function(res) {
                             return res.clone().json().then(function(data) {
                                 stripAds(data);
-                                return new Response(JSON.stringify(data), {
-                                    status: res.status, statusText: res.statusText, headers: res.headers
-                                });
+                                return new Response(JSON.stringify(data), { status: res.status, statusText: res.statusText, headers: res.headers });
                             }).catch(function() { return res; });
                         });
                     }
                     return origFetch.apply(this, arguments);
                 };
             }
-
             function injectCss() {
-            (function injectRoundedIcons() {
-                if (!document.head || document.getElementById('pt-rounded-icons')) return;
-                var rs = document.createElement('style');
-                rs.id = 'pt-rounded-icons';
-                rs.textContent = 'ytm-profile-icon, .profile-icon-img, ytm-channel-thumbnail-with-link-renderer img, .yt-spec-avatar-shape__avatar-size-medium { border-radius: 50% !important; overflow: hidden !important; } ytm-mobile-topbar-renderer button, ytm-pivot-bar-item-renderer, .icon-button, ytm-slim-video-action-bar-renderer button, .yt-spec-button-shape-next { border-radius: 999px !important; } ytm-chip-cloud-chip-renderer .chip-container, ytm-comment-teaser-renderer { border-radius: 16px !important; } ';
-                document.head.appendChild(rs);
-            })();
-
                 if (!document.head || document.getElementById('pt-player-css')) return;
                 var s = document.createElement('style');
                 s.id = 'pt-player-css';
@@ -1085,153 +1069,75 @@ class MainActivity : AppCompatActivity() {
                 document.head.appendChild(s);
             }
             injectCss();
-
-            var lastAppliedVid = '';
+            var lastAppliedVid = '', wasAd = false, lastSync = 0;
             function apply144pOnce(p, vid) {
                 if (!p || !vid || lastAppliedVid === vid) return;
-                try {
-                    if (typeof p.setPlaybackQuality === 'function') {
-                        p.setPlaybackQuality('tiny');
-                    }
-                    lastAppliedVid = vid;
-                } catch(e) {}
+                try { if (typeof p.setPlaybackQuality === 'function') p.setPlaybackQuality('tiny'); lastAppliedVid = vid; } catch(e) {}
             }
-
-            var wasAd = false;
-            function handleAdsAndUnmute() {
-                if (location.pathname.indexOf('/shorts/') === 0) return;
-                var p = document.querySelector('#movie_player, .html5-video-player');
-                var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
-                var v = document.querySelector('video');
-                if (isAd) {
-                    wasAd = true;
-                    var skip = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[class*="skip"]');
-                    if (skip) try { skip.click(); } catch(e) {}
-                    if (v && isFinite(v.duration) && v.duration > 0.2) {
-                        v.muted = true;
-                        try { v.currentTime = v.duration; v.playbackRate = 16.0; } catch(e) {}
-                    }
-                } else if (v) {
-                    if (wasAd) {
-                        wasAd = false;
-                        try {
-                            v.playbackRate = 1.0;
-                            v.muted = false;
-                            if (p && typeof p.unMute === 'function') p.unMute();
-                            if (v.paused && !v.ended) v.play().catch(function(){});
-                        } catch(e) {}
-                    } else {
-                        if (v.playbackRate !== 1.0) {
-                            try { v.playbackRate = 1.0; } catch(e) {}
-                        }
-                        if (v.muted) {
-                            try {
-                                v.muted = false;
-                                if (p && typeof p.unMute === 'function') p.unMute();
-                            } catch(e) {}
-                        }
-                    }
-                }
-            }
-
-            function hookVideo(v) {
-                if (!v || v.__ptFast) return;
-                v.__ptFast = true;
-                v.addEventListener('pause', function() {
-                    if (location.pathname.indexOf('/shorts/') === 0) return;
-                    var p = document.querySelector('#movie_player, .html5-video-player');
-                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
-                    if (!isAd && !v.ended && Date.now() < (window.__ptKeepPlayingUntil || 0)) {
-                        setTimeout(function() {
-                            if (v.paused && !v.ended) {
-                                v.muted = false;
-                                v.play().catch(function(){});
-                            }
-                        }, 150);
-                    }
-                });
-                v.addEventListener('loadedmetadata', function() {
-                    if (location.pathname.indexOf('/shorts/') === 0) return;
-                    var p = document.querySelector('#movie_player, .html5-video-player');
-                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
-                    var vid = '';
-                    try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
-                    if (!isAd) {
-                        apply144pOnce(p, vid);
-                        if (v.paused && !v.ended) {
-                            v.muted = false;
-                            v.play().catch(function(){});
-                        }
-                    }
-                });
-            }
-
-            var lastSync = 0;
             setInterval(function() {
                 injectCss();
-                handleAdsAndUnmute();
-                try {
-                    window._lact = Date.now();
-                    var dlgs = document.querySelectorAll('ytm-confirm-dialog-renderer, tp-yt-paper-dialog, .yt-confirm-dialog-renderer');
-                    for (var d = 0; d < dlgs.length; d++) {
-                        var txt = (dlgs[d].innerText || '').toLowerCase();
-                        if (txt.indexOf('continue') !== -1 || txt.indexOf('paused') !== -1 || txt.indexOf('watching') !== -1) {
-                            var okBtn = dlgs[d].querySelector('button[aria-label*="Yes"], button[aria-label*="Continue"], .yt-spec-button-shape-next--filled, button');
-                            if (okBtn) okBtn.click();
-                            var vv = document.querySelector('video');
-                            if (vv && vv.paused && !vv.ended) vv.play().catch(function(){});
+                if (location.pathname.indexOf('/shorts/') !== 0) {
+                    var p = document.querySelector('#movie_player, .html5-video-player');
+                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
+                    var v = document.querySelector('video');
+                    if (isAd) {
+                        wasAd = true;
+                        var skip = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[class*="skip"]');
+                        if (skip) try { skip.click(); } catch(e) {}
+                        if (v && isFinite(v.duration) && v.duration > 0.2) { v.muted = true; try { v.currentTime = v.duration; v.playbackRate = 16.0; } catch(e) {} }
+                    } else if (v) {
+                        if (wasAd) {
+                            wasAd = false;
+                            try { v.playbackRate = 1.0; v.muted = false; if (p && p.unMute) p.unMute(); if (v.paused && !v.ended) v.play().catch(function(){}); } catch(e) {}
+                        } else {
+                            if (v.playbackRate !== 1.0) try { v.playbackRate = 1.0; } catch(e) {}
+                            if (v.muted) try { v.muted = false; if (p && p.unMute) p.unMute(); } catch(e) {}
                         }
                     }
-                    var v5 = document.querySelector('video');
-                    if (v5 && !v5.paused && !v5.ended) {
-                        if (!window.__pt5hStart) window.__pt5hStart = Date.now();
-                        if (Date.now() - window.__pt5hStart >= 18000000) {
-                            window.__pt5hStart = 0;
-                            v5.pause();
-                        }
-                    } else {
-                        window.__pt5hStart = 0;
-                    }
-                } catch(e) {}
-                var p = document.querySelector('#movie_player, .html5-video-player');
-                var v = document.querySelector('video');
-                if (v) {
-                    hookVideo(v);
+                    try {
+                        window._lact = Date.now();
+                        document.querySelectorAll('ytm-confirm-dialog-renderer, tp-yt-paper-dialog, .yt-confirm-dialog-renderer').forEach(function(d) {
+                            var t = (d.innerText || '').toLowerCase();
+                            if (t.indexOf('continue') !== -1 || t.indexOf('paused') !== -1 || t.indexOf('watching') !== -1) {
+                                var b = d.querySelector('button[aria-label*="Yes"], button[aria-label*="Continue"], .yt-spec-button-shape-next--filled, button');
+                                if (b) b.click();
+                                if (v && v.paused && !v.ended) v.play().catch(function(){});
+                            }
+                        });
+                        if (v && !v.paused && !v.ended) {
+                            if (!window.__pt5hStart) window.__pt5hStart = Date.now();
+                            if (Date.now() - window.__pt5hStart >= 18000000) { window.__pt5hStart = 0; v.pause(); }
+                        } else { window.__pt5hStart = 0; }
+                    } catch(e) {}
+                }
+                var p2 = document.querySelector('#movie_player, .html5-video-player');
+                var v2 = document.querySelector('video');
+                if (v2 && window.PlayTubeBridge) {
                     var vid = '';
                     try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
-                    if (p && vid) apply144pOnce(p, vid);
-
-                    if (window.PlayTubeBridge) {
-                        var now = Date.now();
-                        var playing = !v.paused && !v.ended;
-                        if (window.__ptLastVid !== vid || window.__ptLastPlaying !== playing || (now - lastSync > 1000)) {
-                            window.__ptLastVid = vid;
-                            window.__ptLastPlaying = playing;
-                            lastSync = now;
-                            var tEl = document.querySelector('h2.slim-video-information-title, .slim-video-information-title, h1');
-                            var cEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .yt-core-attributed-string');
-                            var title = tEl ? tEl.innerText.trim() : document.title.replace(' - YouTube', '').trim();
-                            var ch = cEl ? cEl.innerText.trim() : 'YouTube';
-                            var posMs = Math.floor((v.currentTime || 0) * 1000);
-                            var durMs = Math.floor((isFinite(v.duration) ? v.duration : 0) * 1000);
-                            PlayTubeBridge.onVideoState(vid, title || 'PlayTube', ch || 'YouTube', playing, posMs, durMs);
-                            if (location.pathname === '/watch' && vid) {
-                                try {
-                                    if (sessionStorage.getItem('pt_need_resume') === '1' && sessionStorage.getItem('pt_resume_vid') === vid) {
-                                        var savedT = parseFloat(sessionStorage.getItem('pt_resume_time') || '0');
-                                        if (savedT > 2 && v.readyState >= 1) {
-                                            sessionStorage.removeItem('pt_need_resume');
-                                            if (Math.abs(v.currentTime - savedT) > 2) {
-                                                v.currentTime = savedT;
-                                            }
-                                            if (v.paused && !v.ended) v.play().catch(function(){});
-                                        }
-                                    } else if (v.currentTime > 2) {
-                                        sessionStorage.setItem('pt_resume_vid', vid);
-                                        sessionStorage.setItem('pt_resume_time', String(v.currentTime));
+                    if (p2 && vid) apply144pOnce(p2, vid);
+                    var now = Date.now(), playing = !v2.paused && !v2.ended;
+                    if (window.__ptLastVid !== vid || window.__ptLastPlaying !== playing || (now - lastSync > 1000)) {
+                        window.__ptLastVid = vid; window.__ptLastPlaying = playing; lastSync = now;
+                        var tEl = document.querySelector('h2.slim-video-information-title, .slim-video-information-title, h1');
+                        var cEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .yt-core-attributed-string');
+                        var title = tEl ? tEl.innerText.trim() : document.title.replace(' - YouTube', '').trim();
+                        var ch = cEl ? cEl.innerText.trim() : 'YouTube';
+                        PlayTubeBridge.onVideoState(vid, title || 'PlayTube', ch || 'YouTube', playing, Math.floor((v2.currentTime || 0) * 1000), Math.floor((isFinite(v2.duration) ? v2.duration : 0) * 1000));
+                        if (location.pathname === '/watch' && vid) {
+                            try {
+                                if (sessionStorage.getItem('pt_need_resume') === '1' && sessionStorage.getItem('pt_resume_vid') === vid) {
+                                    var st = parseFloat(sessionStorage.getItem('pt_resume_time') || '0');
+                                    if (st > 2 && v2.readyState >= 1) {
+                                        sessionStorage.removeItem('pt_need_resume');
+                                        if (Math.abs(v2.currentTime - st) > 2) v2.currentTime = st;
+                                        if (v2.paused && !v2.ended) v2.play().catch(function(){});
                                     }
-                                } catch(e) {}
-                            }
+                                } else if (v2.currentTime > 2) {
+                                    sessionStorage.setItem('pt_resume_vid', vid);
+                                    sessionStorage.setItem('pt_resume_time', String(v2.currentTime));
+                                }
+                            } catch(e) {}
                         }
                     }
                 }
