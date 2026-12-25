@@ -445,6 +445,9 @@ class MainActivity : AppCompatActivity() {
         navHomeLabel.setTypeface(null, if (homeActive) Typeface.BOLD else Typeface.NORMAL)
 
         navShortsIcon.setImageDrawable(AppIcons.shorts(dp(22), shortsActive, if (shortsActive) p.textPrimary else p.textMuted))
+        val popIcon = if (homeActive) navHomeIcon else navShortsIcon
+        popIcon.animate().cancel(); popIcon.scaleX = 0.86f; popIcon.scaleY = 0.86f
+        popIcon.animate().scaleX(1f).scaleY(1f).setDuration(180L).setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).withLayer().start()
         navShortsLabel.setTextColor(if (shortsActive) p.textPrimary else p.textMuted)
         navShortsLabel.setTypeface(null, if (shortsActive) Typeface.BOLD else Typeface.NORMAL)
     }
@@ -521,9 +524,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun openSearchOverlay() {
         searchOverlay.animate().cancel()
-        searchOverlay.alpha = 0f; searchOverlay.translationY = dp(18).toFloat()
+        searchOverlay.alpha = 0f; searchOverlay.translationY = dp(24).toFloat(); searchOverlay.scaleX = 0.96f; searchOverlay.scaleY = 0.96f
         searchOverlay.visibility = View.VISIBLE; searchOverlay.bringToFront()
-        searchOverlay.animate().alpha(1f).translationY(0f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
+        searchOverlay.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(210L).setInterpolator(DecelerateInterpolator(1.6f)).withLayer().start()
         searchInput.setText(currentSearchQuery); searchInput.setSelection(searchInput.text.length)
         refreshSearchList(searchInput.text.toString())
         searchInput.post {
@@ -535,8 +538,9 @@ class MainActivity : AppCompatActivity() {
     private fun closeSearchOverlay() {
         if (searchOverlay.visibility != View.VISIBLE) return
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(searchInput.windowToken, 0)
-        searchOverlay.animate().alpha(0f).translationY(dp(14).toFloat()).setDuration(130L).withEndAction {
-            searchOverlay.visibility = View.GONE; searchOverlay.alpha = 1f; searchOverlay.translationY = 0f
+        searchOverlay.animate().cancel()
+        searchOverlay.animate().alpha(0f).translationY(dp(18).toFloat()).scaleX(0.96f).scaleY(0.96f).setDuration(155L).setInterpolator(DecelerateInterpolator(1.4f)).withLayer().withEndAction {
+            searchOverlay.visibility = View.GONE; searchOverlay.alpha = 1f; searchOverlay.translationY = 0f; searchOverlay.scaleX = 1f; searchOverlay.scaleY = 1f
         }.start()
     }
 
@@ -942,7 +946,7 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyTheme()
-        if (isPlayerVisible) keepVideoPlayingAfterRotate()
+        if (isPlayerVisible && PlayBridge.isPlaying) keepVideoPlayingAfterRotate()
         if (isPopupMode) {
             rootContainer.post {
                 val maxX = (rootContainer.width - playerContainer.width).toFloat().coerceAtLeast(0f)
@@ -954,9 +958,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun keepVideoPlayingAfterRotate() {
-        playerWebView.evaluateJavascript("(function(){window.__ptKeepPlayingUntil=Date.now()+2500;})();", null)
-        val js = "(function(){var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.muted=false;v.play().catch(function(){});}})();"
-        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 300L)
+        playerWebView.evaluateJavascript("(function(){window.__ptKeepPlayingUntil=Date.now()+3500;})();", null)
+        val js = "(function(){if(!window.__ptKeepPlayingUntil||Date.now()>window.__ptKeepPlayingUntil)return;var v=document.querySelector('video');var p=document.querySelector('#movie_player,.html5-video-player');if(v&&v.paused&&!v.ended){v.muted=false;if(p&&typeof p.playVideo==='function'){try{p.playVideo();}catch(e){}}v.play().catch(function(){});}})();"
+        longArrayOf(150L, 450L, 900L, 1450L).forEach { delay ->
+            playerWebView.postDelayed({ if (isPlayerVisible) playerWebView.evaluateJavascript(js, null) }, delay)
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -983,9 +989,12 @@ class MainActivity : AppCompatActivity() {
         isPlayerVisible = true
         isPopupMode = false
         popupOverlay.visibility = View.GONE
-        playerContainer.x = 0f; playerContainer.y = 0f; playerContainer.scaleX = 1f; playerContainer.scaleY = 1f
+        playerContainer.animate().cancel()
+        playerContainer.x = 0f; playerContainer.y = 0f
         playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         playerContainer.invalidateOutline()
+        playerContainer.scaleX = 0.88f; playerContainer.scaleY = 0.88f; playerContainer.translationY = dp(36).toFloat(); playerContainer.alpha = 0.78f
+        playerContainer.animate().scaleX(1f).scaleY(1f).translationY(0f).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).withLayer().start()
         setPlayerBoxFull(inShorts)
 
         if (!inShorts) {
@@ -1002,11 +1011,12 @@ class MainActivity : AppCompatActivity() {
             currentWatchVid = ""
         }
 
-        playerContainer.alpha = 0f
+        playerContainer.animate().cancel()
+        playerContainer.alpha = 0f; playerContainer.translationY = dp(42).toFloat(); playerContainer.scaleX = 0.96f; playerContainer.scaleY = 0.96f
         playerContainer.visibility = View.VISIBLE
         playerContainer.elevation = dp(14).toFloat()
         playerContainer.bringToFront()
-        playerContainer.animate().alpha(1f).setDuration(150L).start()
+        playerContainer.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).withLayer().setDuration(150L).start()
         playerWebView.onResume()
         playerWebView.loadUrl(fullUrl)
     }
@@ -1021,11 +1031,13 @@ class MainActivity : AppCompatActivity() {
         playerContainer.layoutParams = FrameLayout.LayoutParams(popW, popH)
         playerContainer.x = (rootContainer.width - popW - dp(12)).toFloat().coerceAtLeast(0f)
         playerContainer.y = (rootContainer.height - popH - dp(68)).toFloat().coerceAtLeast(0f)
-        playerContainer.scaleX = 0.88f; playerContainer.scaleY = 0.88f
+        playerContainer.animate().cancel()
+        playerContainer.scaleX = 1.18f; playerContainer.scaleY = 1.18f; playerContainer.translationY = -dp(64).toFloat(); playerContainer.alpha = 0.72f
         playerContainer.invalidateOutline()
-        playerContainer.animate().scaleX(1f).scaleY(1f).setDuration(170L).setInterpolator(DecelerateInterpolator()).start()
+        playerContainer.animate().scaleX(1f).scaleY(1f).translationY(0f).alpha(1f).setDuration(230L).setInterpolator(DecelerateInterpolator(1.8f)).withLayer().start()
         btnPopupPlayPause.setImageDrawable(if (wasPlaying) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
-        popupOverlay.visibility = View.VISIBLE; popupOverlay.bringToFront()
+        popupOverlay.alpha = 0f; popupOverlay.visibility = View.VISIBLE; popupOverlay.bringToFront()
+        popupOverlay.animate().alpha(1f).setDuration(180L).withLayer().start()
         updatePopupProgress(PlayBridge.positionMs, PlayBridge.durationMs)
         playerWebView.evaluateJavascript("(function(){window.__ptPopupLockUntil=Date.now()+2500;document.documentElement.classList.add('pt-popup-mode');window.scrollTo(0,0);})();", null)
         if (wasPlaying) {
@@ -1049,7 +1061,14 @@ class MainActivity : AppCompatActivity() {
     private fun closePlayer() {
         if (customFullscreenView != null) exitFullscreen()
         isPlayerVisible = false; isPopupMode = false; currentWatchVid = ""; updateNavTabs("home")
-        popupOverlay.visibility = View.GONE; playerContainer.visibility = View.GONE
+        popupOverlay.visibility = View.GONE
+        playerContainer.animate().cancel()
+        playerContainer.animate().alpha(0f).scaleX(0.90f).scaleY(0.90f).translationY(dp(34).toFloat()).setDuration(165L).setInterpolator(DecelerateInterpolator(1.5f)).withLayer().withEndAction {
+            if (!isPlayerVisible) {
+                playerContainer.visibility = View.GONE
+                playerContainer.alpha = 1f; playerContainer.scaleX = 1f; playerContainer.scaleY = 1f; playerContainer.translationY = 0f
+            }
+        }.start()
         watchRelatedAdapter.submit(emptyList())
         playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})();", null)
         playerWebView.loadUrl("about:blank")
@@ -1116,6 +1135,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun exitFullscreen() {
+        val wasPlaying = PlayBridge.isPlaying
+        if (wasPlaying) {
+            playerWebView.evaluateJavascript("(function(){window.__ptKeepPlayingUntil=Date.now()+3500;})();", null)
+        }
         fullscreenContainer.removeAllViews(); fullscreenContainer.visibility = View.GONE
         fsGestures?.reset(); applyFullscreenZoom(false)
         customFullscreenView = null
@@ -1123,7 +1146,7 @@ class MainActivity : AppCompatActivity() {
         customViewCallback = null
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         applyFullscreenCutout(false)
-        keepVideoPlayingAfterRotate()
+        if (wasPlaying) keepVideoPlayingAfterRotate()
     }
 
     private fun emptyResponse() = WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
@@ -1339,7 +1362,7 @@ class MainActivity : AppCompatActivity() {
             function safePlay(v, p) {
                 try {
                     unmuteVideo(v, p);
-                    if (v && v.paused && !v.ended) { v.play().catch(function(){}); }
+                    if (v && v.paused && !v.ended) { if (p && typeof p.playVideo === 'function') { try { p.playVideo(); } catch(e) {} } v.play().catch(function(){}); }
                 } catch(e) {}
             }
             window.__ptSafePlay = function() {

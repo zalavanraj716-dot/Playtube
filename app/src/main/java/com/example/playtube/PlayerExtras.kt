@@ -27,6 +27,12 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import android.graphics.Outline
+import android.view.ViewOutlineProvider
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import java.util.Collections
 
 object YoutubeLinkHelper {
     private val urlRegex = Regex("""https?://(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)/[^\s]+""", RegexOption.IGNORE_CASE)
@@ -440,7 +446,7 @@ object QueueSheet {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(22))
+            setPadding(dp(16), dp(14), dp(16), dp(22))
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
                 cornerRadii = floatArrayOf(dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), 0f, 0f, 0f, 0f)
                 setStroke(dp(1), p.barStroke)
@@ -455,16 +461,18 @@ object QueueSheet {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
-        header.addView(TextView(ctx).apply {
-            text = "Up Next Queue (${queue.size})"; textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+        val titleTv = TextView(ctx).apply {
+            text = "Up Next Queue (${queue.size})"; textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
+        }
+        header.addView(titleTv)
         if (queue.isNotEmpty()) {
             header.addView(TextView(ctx).apply {
-                text = "Clear"; textSize = 12f; setTypeface(null, Typeface.BOLD)
+                text = "Clear"; textSize = 13f; setTypeface(null, Typeface.BOLD)
                 setTextColor(if (p.isDark) Color.parseColor("#FF7A7A") else Color.parseColor("#CC1F2F"))
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(if (p.isDark) Color.parseColor("#2E1A20") else Color.parseColor("#1CE62235")) }
+                setPadding(dp(14), dp(7), dp(14), dp(7))
+                background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(if (p.isDark) Color.parseColor("#2E1A20") else Color.parseColor("#1CE62235")) }
+                AppTheme.attachBounce(this)
                 setOnClickListener { onClearAll(); dialog.dismiss() }
             })
         }
@@ -473,43 +481,157 @@ object QueueSheet {
         if (queue.isEmpty()) {
             root.addView(TextView(ctx).apply {
                 text = "Queue is empty. Tap 3 dots (⋮) on any video to add it here."
-                textSize = 13f; setTextColor(p.textSecondary); setPadding(dp(4), dp(12), dp(4), dp(12))
+                textSize = 14f; setTextColor(p.textSecondary); setPadding(dp(4), dp(16), dp(4), dp(16))
             })
         } else {
-            queue.forEachIndexed { idx, v ->
-                val row = LinearLayout(ctx).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), dp(10), dp(8), dp(10))
-                    background = AppTheme.glassRect(p.cardTop, p.cardBot, p.cardStroke, dp(14).toFloat(), dp(1))
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) }
+            root.addView(TextView(ctx).apply {
+                text = "ગીતને દબાવીને ઉપર-નીચે સ્વાઈપ કરીને ક્રમ બદલો"
+                textSize = 11.5f; setTextColor(p.textMuted)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+            })
+
+            lateinit var touchHelper: ItemTouchHelper
+            class QVH(
+                val row: LinearLayout,
+                val dragHandle: TextView,
+                val thumb: ImageView,
+                val title: TextView,
+                val sub: TextView,
+                val btnRemove: ImageView
+            ) : RecyclerView.ViewHolder(row)
+
+            val adapter = object : RecyclerView.Adapter<QVH>() {
+                override fun getItemCount(): Int = queue.size
+
+                override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): QVH {
+                    val row = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(10), dp(12), dp(8), dp(12))
+                        background = AppTheme.glassRect(p.cardTop, p.cardBot, p.cardStroke, dp(16).toFloat(), dp(1))
+                        layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(9)
+                        }
+                    }
+                    val dragHandle = TextView(ctx).apply {
+                        text = "≡"; textSize = 22f; setTextColor(p.textMuted); gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(dp(30), dp(44)).apply { marginEnd = dp(8) }
+                    }
+                    val thumb = ImageView(ctx).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setBackgroundColor(p.avatarBg)
+                        outlineProvider = object : ViewOutlineProvider() {
+                            override fun getOutline(view: View, outline: Outline) {
+                                outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
+                            }
+                        }
+                        clipToOutline = true
+                        layoutParams = LinearLayout.LayoutParams(dp(86), dp(50)).apply { marginEnd = dp(12) }
+                    }
+                    val textCol = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                    }
+                    val title = TextView(ctx).apply {
+                        textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                        maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                    }
+                    val sub = TextView(ctx).apply {
+                        textSize = 12f; setTextColor(p.textSecondary)
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) }
+                    }
+                    textCol.addView(title); textCol.addView(sub)
+
+                    val btnRemove = ImageView(ctx).apply {
+                        scaleType = ImageView.ScaleType.CENTER
+                        setImageDrawable(AppIcons.close(dp(18), p.textSecondary))
+                        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+                        AppTheme.attachBounce(this)
+                    }
+
+                    row.addView(dragHandle); row.addView(thumb); row.addView(textCol); row.addView(btnRemove)
+                    return QVH(row, dragHandle, thumb, title, sub, btnRemove)
                 }
-                row.addView(TextView(ctx).apply {
-                    text = "${idx + 1}."; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
-                    layoutParams = LinearLayout.LayoutParams(dp(24), ViewGroup.LayoutParams.WRAP_CONTENT)
-                })
-                row.addView(TextView(ctx).apply {
-                    text = v.title; textSize = 13f; setTextColor(p.textPrimary); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
-                    setOnClickListener { dialog.dismiss(); onPlayItem(idx) }
-                })
-                row.addView(ImageView(ctx).apply {
-                    scaleType = ImageView.ScaleType.CENTER
-                    setImageDrawable(AppIcons.close(dp(15), p.textSecondary))
-                    layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
-                    setOnClickListener { onRemoveItem(idx); dialog.dismiss() }
-                })
-                root.addView(row)
+
+                override fun onBindViewHolder(holder: QVH, position: Int) {
+                    val v = queue[position]
+                    holder.title.text = v.title
+                    holder.sub.text = "#${position + 1} • ${v.channel.ifBlank { "YouTube" }}"
+                    ThumbLoader.load("https://i.ytimg.com/vi/${v.id}/mqdefault.jpg", holder.thumb)
+
+                    holder.dragHandle.setOnTouchListener { _, ev ->
+                        if (ev.actionMasked == MotionEvent.ACTION_DOWN) touchHelper.startDrag(holder)
+                        false
+                    }
+                    val playClick = View.OnClickListener {
+                        val idx = holder.bindingAdapterPosition
+                        if (idx in queue.indices) {
+                            dialog.dismiss()
+                            onPlayItem(idx)
+                        }
+                    }
+                    holder.thumb.setOnClickListener(playClick)
+                    holder.title.setOnClickListener(playClick)
+                    holder.sub.setOnClickListener(playClick)
+
+                    holder.btnRemove.setOnClickListener {
+                        val idx = holder.bindingAdapterPosition
+                        if (idx in queue.indices) {
+                            onRemoveItem(idx)
+                            notifyItemRemoved(idx)
+                            notifyItemRangeChanged(idx, queue.size - idx)
+                            titleTv.text = "Up Next Queue (${queue.size})"
+                            if (queue.isEmpty()) dialog.dismiss()
+                        }
+                    }
+                }
             }
+
+            val recycler = RecyclerView(ctx).apply {
+                layoutManager = LinearLayoutManager(ctx)
+                this.adapter = adapter
+                isNestedScrollingEnabled = true
+                val maxH = (ctx.resources.displayMetrics.heightPixels * 0.56f).toInt()
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH)
+            }
+
+            touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
+                override fun isLongPressDragEnabled(): Boolean = true
+                override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean {
+                    val from = vh.bindingAdapterPosition
+                    val to = target.bindingAdapterPosition
+                    if (from != RecyclerView.NO_POSITION && to != RecyclerView.NO_POSITION) {
+                        Collections.swap(queue, from, to)
+                        adapter.notifyItemMoved(from, to)
+                        return true
+                    }
+                    return false
+                }
+                override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {}
+                override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
+                    super.onSelectedChanged(vh, actionState)
+                    if (actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+                        vh?.itemView?.animate()?.scaleX(1.03f)?.scaleY(1.03f)?.alpha(0.92f)?.setDuration(120L)?.withLayer()?.start()
+                    }
+                }
+                override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+                    super.clearView(rv, vh)
+                    vh.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120L).withLayer().start()
+                    adapter.notifyDataSetChanged()
+                }
+            })
+            touchHelper.attachToRecyclerView(recycler)
+            root.addView(recycler)
         }
 
-        val scroll = ScrollView(ctx).apply { addView(root); translationY = dp(32).toFloat(); alpha = 0f }
-        dialog.setContentView(scroll)
+        root.translationY = dp(40).toFloat(); root.alpha = 0f
+        dialog.setContentView(root)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             setGravity(Gravity.BOTTOM)
         }
         dialog.show()
-        scroll.animate().translationY(0f).alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
+        root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.6f)).withLayer().start()
     }
 }
