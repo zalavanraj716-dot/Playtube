@@ -123,17 +123,45 @@ object PlayerJsBuilder {
                 Document.prototype.webkitCancelFullScreen = exitNativeFs;
             } catch(e) {}
 
-            // Single clean pause guard during rotation & popup transition
+            // Smart Auto-Pause Blocker: only allow pause on real user tap or explicit pause command
             try {
+                window.__ptAutoRecoverCount = 0;
+                window.__ptLastRecoverAt = 0;
                 var origPause = HTMLMediaElement.prototype.pause;
                 HTMLMediaElement.prototype.pause = function() {
                     var now = Date.now();
-                    if (!window.__ptUserPaused && (now < window.__ptPopupLockUntil || now < window.__ptRotLockUntil)) {
+                    if (window.__ptUserPaused || this.ended) {
+                        return origPause.apply(this, arguments);
+                    }
+                    var inLock = (now < window.__ptPopupLockUntil || now < window.__ptRotLockUntil);
+                    var recentTouch = (now - (window.__ptLastTouch || 0) <= 450);
+                    if (inLock || !recentTouch) {
                         return;
                     }
                     return origPause.apply(this, arguments);
                 };
-                document.addEventListener('play', function() { window.__ptUserPaused = 0; }, true);
+                document.addEventListener('play', function() {
+                    window.__ptUserPaused = 0;
+                    window.__ptAutoRecoverCount = 0;
+                }, true);
+                document.addEventListener('pause', function(e) {
+                    var v = e.target;
+                    if (!v || v.tagName !== 'VIDEO' || v.ended || window.__ptUserPaused) return;
+                    var now = Date.now();
+                    var inLock = (now < window.__ptPopupLockUntil || now < window.__ptRotLockUntil);
+                    var recentTouch = (now - (window.__ptLastTouch || 0) <= 450);
+                    if (!inLock && recentTouch) return;
+                    if (now - window.__ptLastRecoverAt > 5000) window.__ptAutoRecoverCount = 0;
+                    if (window.__ptAutoRecoverCount >= 5) return;
+                    window.__ptAutoRecoverCount++;
+                    window.__ptLastRecoverAt = now;
+                    setTimeout(function() {
+                        if (v.paused && !v.ended && !window.__ptUserPaused) {
+                            v.muted = false;
+                            v.play().catch(function(){});
+                        }
+                    }, 120);
+                }, true);
                 window.addEventListener('resize', function(e) {
                     if (document.documentElement.classList.contains('pt-popup-mode')) e.stopImmediatePropagation();
                 }, true);
@@ -152,6 +180,35 @@ object PlayerJsBuilder {
             };
 
             // Native Video Settings Bridge (replaces clipped portrait web sheet)
+            window.__ptRunControl = function(kind) {
+                var v = document.querySelector('video');
+                var p = document.querySelector('#movie_player, .html5-video-player');
+                if (kind === 'fullscreen') {
+                    window.__ptFs = !window.__ptFs;
+                    window.__ptRotLockUntil = Date.now() + 1800;
+                    if (window.PlayTubeBridge && PlayTubeBridge.toggleFullscreen) PlayTubeBridge.toggleFullscreen(window.__ptFs);
+                    return;
+                }
+                if (kind === 'mute') {
+                    if (v) v.muted = !v.muted;
+                    return;
+                }
+                if (kind === 'next') {
+                    var nb = document.querySelector('.ytp-next-button, button[aria-label*="Next" i]');
+                    if (nb) { try { nb.click(); return; } catch(e) {} }
+                    if (window.PlayTubeBridge && PlayTubeBridge.onVideoEnded) PlayTubeBridge.onVideoEnded();
+                    return;
+                }
+                if (kind === 'prev') {
+                    var pb = document.querySelector('.ytp-prev-button, button[aria-label*="Previous" i]');
+                    if (pb) { try { pb.click(); return; } catch(e) {} }
+                    if (v) v.currentTime = 0;
+                    return;
+                }
+                if (kind === 'captions') {
+                    window.__ptToggleCaptions();
+                }
+            };
             window.__ptOpenNativeSettings = function() {
                 var p = document.querySelector('#movie_player, .html5-video-player');
                 var v = document.querySelector('video');
@@ -500,9 +557,9 @@ object VideoSettingsSheet {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(22))
+            setPadding(dp(18), dp(16), dp(18), dp(18))
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
-                cornerRadii = floatArrayOf(dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), 0f, 0f, 0f, 0f)
+                cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), p.barStroke)
             }
         }
@@ -589,6 +646,31 @@ object VideoSettingsSheet {
         })
         root.addView(actRow)
 
+        root.addView(sectionTitle("Player Buttons"))
+        val extraScroll = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false }
+        val extraRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val extraCmds = listOf(
+            "Fullscreen" to "fullscreen",
+            "Mute / Unmute" to "mute",
+            "Prev" to "prev",
+            "Next" to "next"
+        )
+        extraCmds.forEach { (lbl, cmd) ->
+            extraRow.addView(makeChip(lbl, false) {
+                dialog.dismiss()
+                (ctx as? MainActivity)?.let { act ->
+                    act.runOnUiThread {
+                        val wvField = MainActivity::class.java.getDeclaredField("playerWebView")
+                        wvField.isAccessible = true
+                        val wv = wvField.get(act) as? android.webkit.WebView
+                        wv?.evaluateJavascript("window.__ptRunControl&&window.__ptRunControl('$cmd');", null)
+                    }
+                }
+            })
+        }
+        extraScroll.addView(extraRow)
+        root.addView(extraScroll)
+
         val scroll = ScrollView(ctx).apply {
             addView(root)
             translationY = dp(40).toFloat()
@@ -597,8 +679,9 @@ object VideoSettingsSheet {
         dialog.setContentView(scroll)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            setGravity(Gravity.BOTTOM)
+            val w = (ctx.resources.displayMetrics.widthPixels * 0.92f).toInt()
+            setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.CENTER)
         }
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
