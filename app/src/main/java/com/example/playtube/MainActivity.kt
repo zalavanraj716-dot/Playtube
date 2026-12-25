@@ -785,7 +785,6 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         val watchScrollWrap = android.widget.ScrollView(this).apply {
-            fillViewport = true
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         val watchScrollInner = LinearLayout(this).apply {
