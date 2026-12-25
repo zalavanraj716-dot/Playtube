@@ -958,13 +958,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun keepVideoPlayingAfterRotate() {
+        playerWebView.onResume()
+        playerWebView.resumeTimers()
         val js = """(function(){
-            window.__ptKeepPlayingUntil = Date.now() + 5000;
+            window.__ptKeepPlayingUntil = Date.now() + 4500;
             if (window.__ptRotTimer) clearInterval(window.__ptRotTimer);
-            var tries = 0;
+            var tries = 0, lastClick = 0;
             window.__ptRotTimer = setInterval(function(){
                 tries++;
-                if (!window.__ptKeepPlayingUntil || Date.now() > window.__ptKeepPlayingUntil || tries > 22) {
+                if (!window.__ptKeepPlayingUntil || Date.now() > window.__ptKeepPlayingUntil || tries > 18) {
                     clearInterval(window.__ptRotTimer); window.__ptRotTimer = null; return;
                 }
                 var v = document.querySelector('video');
@@ -973,8 +975,13 @@ class MainActivity : AppCompatActivity() {
                     v.muted = false;
                     if (p && typeof p.playVideo === 'function') { try { p.playVideo(); } catch(e) {} }
                     v.play().catch(function(){});
+                    var now = Date.now();
+                    if (now - lastClick > 700) {
+                        var btn = document.querySelector('#player-control-overlay button[aria-label="Play"], button[aria-label*="Play video"], .player-controls-middle button[aria-label*="Play"], .ytp-play-button[aria-label*="Play"]');
+                        if (btn) { lastClick = now; try { btn.click(); } catch(e) {} }
+                    }
                 }
-            }, 220);
+            }, 250);
         })();""".trimIndent()
         playerWebView.evaluateJavascript(js, null)
     }
