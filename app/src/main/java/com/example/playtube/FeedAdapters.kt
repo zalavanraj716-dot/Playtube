@@ -35,6 +35,7 @@ class VideoFeedAdapter(
     private val seenIds = HashSet<String>()
     private var isDark = true
     private var headerView: View? = null
+    private var lastAnimatedPos = -1
 
     fun setHeaderView(v: View?) {
         headerView = v
@@ -51,6 +52,7 @@ class VideoFeedAdapter(
     fun submit(list: List<VideoItem>) {
         items.clear()
         seenIds.clear()
+        lastAnimatedPos = -1
         list.forEach { if (seenIds.add(it.id)) items.add(it) }
         notifyDataSetChanged()
     }
