@@ -711,10 +711,40 @@ class MainActivity : AppCompatActivity() {
                 var ROW_SEL = 'li.sbsb_c, ytm-search-suggestion-renderer, yt-search-suggestion-renderer, [role="option"], .sbsb_b > li, [class*="search-suggestion"], [class*="searchbox-suggestion"], [class*="SearchboxComponentSuggestion"], [class*="SuggestionComponent"], .suggestion-item';
                 var REM_SEL = 'button[aria-label*="Remove"], button[aria-label*="Delete"], button[aria-label*="remove"], button[aria-label*="delete"], button[aria-label*="દૂર"], button[aria-label*="હટાવો"], button[aria-label*="हटा"], .sbsb_i, a.sbsb_i, button[class*="remove"], button[class*="delete"]';
                 var BAD_SEL = 'ytm-media-item, ytm-video-with-context-renderer, ytm-rich-item-renderer, ytm-compact-video-renderer, ytm-reel-item-renderer';
+                function norm(s) {
+                    return String(s || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+                }
                 function getDel() {
                     try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch(e) { return []; }
                 }
+                function scrubStore(q) {
+                    if (!q) return;
+                    [localStorage, sessionStorage].forEach(function(st) {
+                        try {
+                            Object.keys(st).forEach(function(k) {
+                                if (k === KEY || k.indexOf('pt_') === 0) return;
+                                var v = st.getItem(k);
+                                if (!v || v.toLowerCase().indexOf(q) === -1) return;
+                                try {
+                                    var parsed = JSON.parse(v);
+                                    if (Array.isArray(parsed)) {
+                                        var flt = parsed.filter(function(x) {
+                                            var txt = typeof x === 'string' ? x : (x && (x.query || x.text || x.q || x[0]) ? (x.query || x.text || x.q || x[0]) : JSON.stringify(x));
+                                            return norm(txt) !== q;
+                                        });
+                                        if (flt.length !== parsed.length) st.setItem(k, JSON.stringify(flt));
+                                    } else if (parsed && typeof parsed === 'object' && k.toLowerCase().indexOf('search') !== -1) {
+                                        st.removeItem(k);
+                                    }
+                                } catch(e2) {
+                                    if (k.toLowerCase().indexOf('search') !== -1 || k.toLowerCase().indexOf('history') !== -1) st.removeItem(k);
+                                }
+                            });
+                        } catch(e) {}
+                    });
+                }
                 function addDel(q) {
+                    q = norm(q);
                     if (!q) return;
                     try {
                         var a = getDel();
@@ -724,15 +754,95 @@ class MainActivity : AppCompatActivity() {
                             localStorage.setItem(KEY, JSON.stringify(a));
                         }
                     } catch(e) {}
+                    scrubStore(q);
+                }
+                getDel().forEach(scrubStore);
+                function filterSuggestData(data) {
+                    try {
+                        var del = getDel();
+                        if (!del.length || !Array.isArray(data) || !Array.isArray(data[1])) return data;
+                        data[1] = data[1].filter(function(item) {
+                            var raw = Array.isArray(item) ? item[0] : (typeof item === 'string' ? item : '');
+                            var t = norm(raw);
+                            return !t || del.indexOf(t) === -1;
+                        });
+                    } catch(e) {}
+                    return data;
+                }
+                function wrapJsonpCb(src) {
+                    try {
+                        if (!src || src.indexOf('/complete/search') === -1) return;
+                        var m = src.match(/[?&](?:callback|jsonp)=([^&]+)/i);
+                        if (!m) return;
+                        var path = decodeURIComponent(m[1]).split('.');
+                        var obj = window;
+                        for (var i = 0; i < path.length - 1; i++) {
+                            if (!obj || !obj[path[i]]) return;
+                            obj = obj[path[i]];
+                        }
+                        var fnName = path[path.length - 1];
+                        var origFn = obj && obj[fnName];
+                        if (typeof origFn === 'function' && !origFn.__ptWrapped) {
+                            var wrapped = function(data) { return origFn.call(this, filterSuggestData(data)); };
+                            wrapped.__ptWrapped = true;
+                            obj[fnName] = wrapped;
+                        }
+                    } catch(e) {}
+                }
+                ['appendChild', 'insertBefore'].forEach(function(mName) {
+                    var orig = Node.prototype[mName];
+                    if (!orig) return;
+                    Node.prototype[mName] = function(node) {
+                        try { if (node && node.tagName === 'SCRIPT' && node.src) wrapJsonpCb(node.src); } catch(e) {}
+                        return orig.apply(this, arguments);
+                    };
+                });
+                if (window.fetch) {
+                    var origF = window.fetch;
+                    window.fetch = function() {
+                        var u = (arguments[0] && arguments[0].url) ? arguments[0].url : String(arguments[0] || '');
+                        if (u.indexOf('/complete/search') !== -1) {
+                            return origF.apply(this, arguments).then(function(res) {
+                                return res.clone().text().then(function(txt) {
+                                    var si = txt.indexOf('['), ei = txt.lastIndexOf(']');
+                                    if (si !== -1 && ei > si) {
+                                        var out = txt.slice(0, si) + JSON.stringify(filterSuggestData(JSON.parse(txt.slice(si, ei + 1)))) + txt.slice(ei + 1);
+                                        return new Response(out, { status: res.status, statusText: res.statusText, headers: res.headers });
+                                    }
+                                    return res;
+                                }).catch(function() { return res; });
+                            });
+                        }
+                        return origF.apply(this, arguments);
+                    };
+                }
+                if (window.XMLHttpRequest) {
+                    var oxo = XMLHttpRequest.prototype.open;
+                    XMLHttpRequest.prototype.open = function(m, u) { this.__ptSu = String(u || ''); return oxo.apply(this, arguments); };
+                    var desc = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText');
+                    if (desc && desc.get) {
+                        Object.defineProperty(XMLHttpRequest.prototype, 'responseText', {
+                            get: function() {
+                                var txt = desc.get.call(this);
+                                try {
+                                    if (this.__ptSu && this.__ptSu.indexOf('/complete/search') !== -1 && txt) {
+                                        var si = txt.indexOf('['), ei = txt.lastIndexOf(']');
+                                        if (si !== -1 && ei > si) return txt.slice(0, si) + JSON.stringify(filterSuggestData(JSON.parse(txt.slice(si, ei + 1)))) + txt.slice(ei + 1);
+                                    }
+                                } catch(e) {}
+                                return txt;
+                            }, configurable: true
+                        });
+                    }
                 }
                 function getQ(row) {
                     try {
                         var cl = row.cloneNode(true);
                         cl.querySelectorAll(REM_SEL + ', button').forEach(function(x){ x.remove(); });
-                        var t = (cl.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                        var t = norm(cl.textContent);
                         if (t) return t;
                     } catch(e) {}
-                    return (row.innerText || row.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                    return norm(row.innerText || row.textContent);
                 }
                 function getRow(t) {
                     if (t && t.nodeType === 3) t = t.parentElement;
@@ -749,8 +859,6 @@ class MainActivity : AppCompatActivity() {
                     return null;
                 }
                 function hideDeleted() {
-                    var inp = document.querySelector('input[name="search_query"], input.searchbox-input, input[type="search"]');
-                    if (!inp || inp.offsetParent === null) return;
                     var a = getDel();
                     if (!a.length) return;
                     var rows = document.querySelectorAll(ROW_SEL);
@@ -769,7 +877,12 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                setInterval(hideDeleted, 600);
+                var mo = new MutationObserver(function() {
+                    var inp = document.querySelector('input[name="search_query"], input.searchbox-input, input[type="search"]');
+                    if (inp && inp.offsetParent !== null) hideDeleted();
+                });
+                if (document.documentElement) mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+                document.addEventListener('focusin', hideDeleted, true);
                 var act = null, sx = 0, sy = 0, dx = 0, swp = false;
                 document.addEventListener('touchstart', function(e) {
                     if (!e.touches || e.touches.length !== 1) return;
