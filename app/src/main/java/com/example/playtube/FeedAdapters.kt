@@ -105,7 +105,7 @@ class VideoFeedAdapter(
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3))
-            background = AppTheme.glassRect(Color.parseColor("#BF1A1A24"), Color.parseColor("#CC0D0D14"), Color.parseColor("#38FFFFFF"), dp(8).toFloat(), dp(1))
+            background = AppTheme.glassRect(Color.parseColor("#BF1A1A24"), Color.parseColor("#CC0D0D14"), Color.parseColor("#38FFFFFF"), dp(ctx, 8).toFloat(), dp(ctx, 1))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
                 setMargins(0, 0, dp(ctx, 8), dp(ctx, 8))
             }
