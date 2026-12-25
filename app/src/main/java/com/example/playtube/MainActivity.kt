@@ -120,6 +120,8 @@ class MainActivity : AppCompatActivity() {
     private var currentWatchVid = ""
     private var currentWatchTitle = ""
     private var relatedReqId = 0
+    private val playQueue = mutableListOf<VideoItem>()
+    private var btnWatchQueue: TextView? = null
 
     private var isPlayerVisible = false
     private var isPopupMode = false
@@ -164,6 +166,7 @@ class MainActivity : AppCompatActivity() {
             onZoomChanged = { zoomed -> applyFullscreenZoom(zoomed) }
         )
 
+        AppPrefs.purgeAllHistory(this)
         applyTheme()
         loadChip("All")
         handleIncomingIntent(intent)
@@ -233,7 +236,7 @@ class MainActivity : AppCompatActivity() {
         topTitle = TextView(this).apply {
             text = "PlayTube"; textSize = 19f; setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { currentSearchQuery = ""; loadChip("All") }
+            setOnClickListener { openSearchOverlay() }
         }
 
         btnSearch = ImageView(this).apply {
@@ -263,6 +266,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         topBar.addView(logoImg); topBar.addView(topTitle); topBar.addView(btnSearch); topBar.addView(btnSettings)
+        topBar.setOnClickListener { openSearchOverlay() }
+        logoImg.setOnClickListener { openSearchOverlay() }
         contentCol.addView(topBar)
 
         chipScroll = HorizontalScrollView(this).apply {
@@ -293,7 +298,7 @@ class MainActivity : AppCompatActivity() {
         val feedBox = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        videoAdapter = VideoFeedAdapter { item -> openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item) }
+        videoAdapter = VideoFeedAdapter(onMoreClick = { item -> showVideoOptions(item) }) { item -> openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item) }
         feedRecycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = videoAdapter
@@ -415,6 +420,7 @@ class MainActivity : AppCompatActivity() {
         watchTitleView.setTextColor(p.textPrimary)
         watchChannelView.setTextColor(p.textSecondary)
         watchUpNextLabel.setTextColor(p.textSecondary)
+        btnWatchQueue?.let { q -> q.setTextColor(p.textPrimary); q.background = AppTheme.glassRect(p.chipTop, p.chipBot, p.chipStroke, dp(12).toFloat(), dp(1)) }
         btnWatchMinimize.background = AppTheme.glassOval(p.iconTop, p.iconBot, p.iconStroke, dp(1))
         btnWatchMinimize.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
         btnWatchShare.background = AppTheme.glassOval(p.iconTop, p.iconBot, p.iconStroke, dp(1))
@@ -572,28 +578,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshSearchList(query: String) {
         val q = query.trim()
-        val history = SearchHistoryStore.getAll(this)
-        val matched = if (q.isEmpty()) history else history.filter { it.contains(q, ignoreCase = true) }
-        swipeHint.visibility = if (matched.isNotEmpty()) View.VISIBLE else View.GONE
-        val baseRows = matched.map { SearchRow(it, true) }
-        searchAdapter.submit(baseRows)
+        swipeHint.visibility = View.GONE
         suggestRunnable?.let { mainHandler.removeCallbacks(it) }
-        if (q.isEmpty()) return
+        if (q.isEmpty()) {
+            searchAdapter.submit(emptyList())
+            return
+        }
         val r = Runnable {
             NativeYouTubeApi.fetchSuggestions(q) { sugg ->
                 if (searchInput.text.toString().trim() != q) return@fetchSuggestions
-                val histSet = matched.map { it.lowercase(Locale.US) }.toHashSet()
-                searchAdapter.submit(baseRows + sugg.filter { !histSet.contains(it.lowercase(Locale.US)) }.map { SearchRow(it, false) })
+                searchAdapter.submit(sugg.map { SearchRow(it, false) })
             }
         }
         suggestRunnable = r
-        mainHandler.postDelayed(r, 220L)
+        mainHandler.postDelayed(r, 150L)
     }
 
     private fun submitSearch(raw: String) {
         val q = raw.trim()
         if (q.isEmpty()) return
-        SearchHistoryStore.add(this, q)
         currentSearchQuery = q
         closeSearchOverlay()
         runNativeSearch(q)
@@ -699,7 +702,7 @@ class MainActivity : AppCompatActivity() {
                     PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
                     if (videoId.length == 11 && videoId != lastSavedHistId && title.isNotBlank() && title != "PlayTube") {
                         lastSavedHistId = videoId; watchRelatedRecycler.recycledViewPool.clear()
-                        AppPrefs.addWatchHistory(this@MainActivity, videoId, title, channel)
+                        
                     }
                     runOnUiThread {
                         btnPopupPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
@@ -721,6 +724,10 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
+                }
+                @JavascriptInterface
+                fun onVideoEnded() {
+                    runOnUiThread { playNextFromQueue() }
                 }
             }, "PlayTubeBridge")
 
@@ -779,17 +786,14 @@ class MainActivity : AppCompatActivity() {
         playerBox.addView(playerWebView)
         watchShell.addView(playerBox)
 
-        // 100% Native Frosted Glass Watch Panel (Scrolls with Up Next!)
+        // 100% Native Frosted Glass Watch Panel (Header inside RecyclerView -> Full 60fps Scroll!)
         watchDetailsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        val watchScrollWrap = android.widget.ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        val watchScrollInner = LinearLayout(this).apply {
+        val watchHeaderBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
         watchMetaCard = LinearLayout(this).apply {
@@ -799,7 +803,6 @@ class MainActivity : AppCompatActivity() {
                 setMargins(dp(10), dp(8), dp(10), dp(4))
             }
         }
-
         watchTitleView = TextView(this).apply {
             text = "Loading..."; textSize = 15f; setTypeface(null, Typeface.BOLD)
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
@@ -831,7 +834,6 @@ class MainActivity : AppCompatActivity() {
             text = "YouTube"; textSize = 13f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
         }
-
         btnWatchMinimize = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
@@ -843,10 +845,7 @@ class MainActivity : AppCompatActivity() {
             AppTheme.attachBounce(this)
             setOnClickListener {
                 if (currentWatchVid.length == 11) {
-                    val si = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, "https://youtu.be/$currentWatchVid")
-                    }
+                    val si = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "https://youtu.be/$currentWatchVid") }
                     startActivity(Intent.createChooser(si, "Share Video"))
                 }
             }
@@ -856,27 +855,39 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             AppTheme.attachBounce(this); setOnClickListener { closePlayer() }
         }
-
         metaRow.addView(watchAvatarBox); metaRow.addView(watchChannelView)
         metaRow.addView(btnWatchMinimize); metaRow.addView(btnWatchShare); metaRow.addView(btnWatchClose)
         watchMetaCard.addView(metaRow)
-        watchScrollInner.addView(watchMetaCard)
+        watchHeaderBox.addView(watchMetaCard)
 
-        watchUpNextLabel = TextView(this).apply {
-            text = "Up Next"; textSize = 12f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(16), dp(6), dp(16), dp(2))
-        }
-        watchScrollInner.addView(watchUpNextLabel)
-
-        watchRelatedAdapter = VideoFeedAdapter { item -> openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item) }
-        watchRelatedRecycler = RecyclerView(this).apply {
-            layoutManager = LinearLayoutManager(this@MainActivity); adapter = watchRelatedAdapter
-            isNestedScrollingEnabled = false; clipToPadding = false; setPadding(0, dp(2), 0, dp(16))
+        val upNextRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(6), dp(12), dp(2))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        watchScrollInner.addView(watchRelatedRecycler)
-        watchScrollWrap.addView(watchScrollInner)
-        watchDetailsPanel.addView(watchScrollWrap)
+        watchUpNextLabel = TextView(this).apply {
+            text = "Up Next"; textSize = 12f; setTypeface(null, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        btnWatchQueue = TextView(this).apply {
+            text = "Queue (0)"; textSize = 11f; setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            AppTheme.attachBounce(this)
+            setOnClickListener { openQueuePopup() }
+        }
+        upNextRow.addView(watchUpNextLabel); upNextRow.addView(btnWatchQueue)
+        watchHeaderBox.addView(upNextRow)
+
+        watchRelatedAdapter = VideoFeedAdapter(onMoreClick = { item -> showVideoOptions(item) }) { item ->
+            openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item)
+        }
+        watchRelatedAdapter.setHeaderView(watchHeaderBox)
+        watchRelatedRecycler = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@MainActivity); adapter = watchRelatedAdapter
+            clipToPadding = false; setPadding(0, 0, 0, dp(20))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        watchDetailsPanel.addView(watchRelatedRecycler)
         watchShell.addView(watchDetailsPanel)
         playerContainer.addView(watchShell)
 
@@ -888,7 +899,7 @@ class MainActivity : AppCompatActivity() {
             ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER; setImageDrawable(icon)
                 background = AppTheme.glassOval(Color.parseColor("#B8242432"), Color.parseColor("#B812121A"), Color.parseColor("#55FFFFFF"), dp(1))
-                layoutParams = FrameLayout.LayoutParams(dp(34), dp(34), gravity).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) }
+                layoutParams = FrameLayout.LayoutParams(dp(28), dp(28), gravity).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
                 AppTheme.attachBounce(this); setOnClickListener { onClick() }
             }
 
@@ -979,10 +990,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun keepVideoPlayingAfterRotate() {
-        val js = "(function(){window.__ptKeepPlayingUntil=Date.now()+3500;if(window.__ptSafePlay){window.__ptSafePlay();}else{var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.muted=false;v.play().catch(function(){});}}})();"
-        playerWebView.evaluateJavascript(js, null)
-        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 220L)
-        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 650L)
+        val js = "(function(){window.__ptKeepPlayingUntil=Date.now()+1800;var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.muted=false;v.play().catch(function(){});}})();"
+        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 260L)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -1043,7 +1052,7 @@ class MainActivity : AppCompatActivity() {
         val wasPlaying = PlayBridge.isPlaying
         isPopupMode = true; updateNavTabs("home")
         setPlayerBoxFull(true)
-        val popW = dp(218); val popH = dp(124)
+        val popW = dp(176); val popH = dp(100)
         playerContainer.layoutParams = FrameLayout.LayoutParams(popW, popH)
         playerContainer.x = (rootContainer.width - popW - dp(12)).toFloat().coerceAtLeast(0f)
         playerContainer.y = (rootContainer.height - popH - dp(68)).toFloat().coerceAtLeast(0f)
@@ -1366,8 +1375,7 @@ class MainActivity : AppCompatActivity() {
             function safePlay(v, p) {
                 try {
                     unmuteVideo(v, p);
-                    if (p && typeof p.playVideo === 'function') p.playVideo();
-                    if (v && v.paused && !v.ended) v.play().catch(function(){});
+                    if (v && v.paused && !v.ended) { v.play().catch(function(){}); }
                 } catch(e) {}
             }
             window.__ptSafePlay = function() {
@@ -1383,7 +1391,6 @@ class MainActivity : AppCompatActivity() {
                 if ((p && p.classList.contains('paused-mode')) || stuckPlayBtn) {
                     try {
                         if (p) { p.classList.remove('paused-mode'); p.classList.add('playing-mode'); }
-                        if (p && typeof p.playVideo === 'function') p.playVideo();
                         v.dispatchEvent(new Event('playing'));
                     } catch(e) {}
                 }
@@ -1405,6 +1412,7 @@ class MainActivity : AppCompatActivity() {
             function hookVideo(v) {
                 if (!v || v.__ptFast) return;
                 v.__ptFast = true;
+                v.addEventListener('ended', function() { if (window.PlayTubeBridge && location.pathname.indexOf('/shorts/') !== 0) PlayTubeBridge.onVideoEnded(); });
                 v.addEventListener('play', function() { unmuteVideo(v, document.querySelector('#movie_player, .html5-video-player')); });
                 v.addEventListener('pause', function() {
                     if (location.pathname.indexOf('/shorts/') === 0) return;
@@ -1494,6 +1502,65 @@ class MainActivity : AppCompatActivity() {
             }, 650);
         })();
         """.trimIndent()
+    }
+
+
+    private fun updateQueueBadge() {
+        btnWatchQueue?.text = "Queue (${playQueue.size})"
+    }
+
+    private fun showVideoOptions(item: VideoItem) {
+        VideoOptionsSheet.show(
+            this,
+            item,
+            onPlayNext = {
+                playQueue.removeAll { it.id == item.id }
+                playQueue.add(0, item)
+                updateQueueBadge()
+                android.widget.Toast.makeText(this, "Playing next: ${item.title}", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onAddQueue = {
+                playQueue.removeAll { it.id == item.id }
+                playQueue.add(item)
+                updateQueueBadge()
+                android.widget.Toast.makeText(this, "Added to Queue (${playQueue.size})", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onShare = {
+                val si = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "https://youtu.be/${item.id}") }
+                startActivity(Intent.createChooser(si, "Share Video"))
+            }
+        )
+    }
+
+    private fun openQueuePopup() {
+        QueueSheet.show(
+            this,
+            playQueue,
+            onPlayItem = { idx ->
+                if (idx in playQueue.indices) {
+                    val v = playQueue.removeAt(idx)
+                    updateQueueBadge()
+                    openVideoInPlayer("https://m.youtube.com/watch?v=${v.id}", v)
+                }
+            },
+            onRemoveItem = { idx ->
+                if (idx in playQueue.indices) {
+                    playQueue.removeAt(idx)
+                    updateQueueBadge()
+                }
+            },
+            onClearAll = {
+                playQueue.clear()
+                updateQueueBadge()
+            }
+        )
+    }
+
+    private fun playNextFromQueue() {
+        if (playQueue.isEmpty()) return
+        val next = playQueue.removeAt(0)
+        updateQueueBadge()
+        openVideoInPlayer("https://m.youtube.com/watch?v=${next.id}", next)
     }
 
     override fun onDestroy() {

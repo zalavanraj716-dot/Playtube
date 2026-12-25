@@ -351,43 +351,6 @@ object PlayTubeSettingsSheet {
         styleSleep()
         root.addView(sleepRow)
 
-        // 5. Watch History
-        val hist = AppPrefs.getWatchHistory(ctx)
-        if (hist.isNotEmpty()) {
-            root.addView(sectionTitle("Recently Watched (${hist.size})"))
-            val histBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            hist.take(5).forEach { v ->
-                histBox.addView(TextView(ctx).apply {
-                    text = "• ${v.title}"; textSize = 13f; setTextColor(p.textPrimary); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                    setPadding(dp(6), dp(7), dp(6), dp(7))
-                    setOnClickListener { dialog.dismiss(); onOpenVideo("https://m.youtube.com/watch?v=${v.id}") }
-                })
-            }
-            root.addView(histBox)
-        }
-
-        // 6. Clear History Buttons
-        val btnRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) }
-        }
-        fun actionBtn(label: String, onClick: () -> Unit) = TextView(ctx).apply {
-            text = label; textSize = 12f; setTypeface(null, Typeface.BOLD)
-            setTextColor(if (p.isDark) Color.parseColor("#FF7A7A") else Color.parseColor("#CC1F2F"))
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(13).toFloat()
-                setColor(if (p.isDark) Color.parseColor("#2E1A20") else Color.parseColor("#1CE62235"))
-            }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
-            AppTheme.attachBounce(this)
-            setOnClickListener { onClick() }
-        }
-        btnRow.addView(actionBtn("Clear Search") { AppPrefs.clearSearchHistory(ctx); Toast.makeText(ctx, "Search cleared", Toast.LENGTH_SHORT).show(); dialog.dismiss() })
-        btnRow.addView(actionBtn("Clear Watch") { AppPrefs.clearWatchHistory(ctx); Toast.makeText(ctx, "Watch history cleared", Toast.LENGTH_SHORT).show(); dialog.dismiss() })
-        root.addView(btnRow)
-
         val scroll = ScrollView(ctx).apply {
             addView(root)
             translationY = dp(40).toFloat()
@@ -401,5 +364,152 @@ object PlayTubeSettingsSheet {
         }
         dialog.show()
         scroll.animate().translationY(0f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator()).start()
+    }
+}
+
+object VideoOptionsSheet {
+    fun show(
+        ctx: Context,
+        item: VideoItem,
+        onPlayNext: () -> Unit,
+        onAddQueue: () -> Unit,
+        onShare: () -> Unit
+    ) {
+        val p = AppTheme.of(ctx)
+        fun dp(v: Int) = AppTheme.dp(ctx, v)
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(22))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
+                cornerRadii = floatArrayOf(dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), 0f, 0f, 0f, 0f)
+                setStroke(dp(1), p.barStroke)
+            }
+        }
+        root.addView(View(ctx).apply {
+            background = GradientDrawable().apply { cornerRadius = dp(4).toFloat(); setColor(p.textMuted) }
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12) }
+        })
+        root.addView(TextView(ctx).apply {
+            text = item.title; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
+        })
+
+        fun optBtn(title: String, sub: String, onClick: () -> Unit) = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = AppTheme.glassRect(p.cardTop, p.cardBot, p.cardStroke, dp(14).toFloat(), dp(1))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+            addView(TextView(ctx).apply { text = title; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary) })
+            addView(TextView(ctx).apply { text = sub; textSize = 12f; setTextColor(p.textSecondary) })
+            AppTheme.attachBounce(this, 0.97f)
+            setOnClickListener { dialog.dismiss(); onClick() }
+        }
+
+        root.addView(optBtn("Play Next", "Play immediately after current video", onPlayNext))
+        root.addView(optBtn("Add to Queue", "Play automatically in order", onAddQueue))
+        root.addView(optBtn("Share Video", "Send YouTube link", onShare))
+
+        root.translationY = dp(32).toFloat(); root.alpha = 0f
+        dialog.setContentView(root)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.BOTTOM)
+        }
+        dialog.show()
+        root.animate().translationY(0f).alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
+    }
+}
+
+object QueueSheet {
+    fun show(
+        ctx: Context,
+        queue: MutableList<VideoItem>,
+        onPlayItem: (Int) -> Unit,
+        onRemoveItem: (Int) -> Unit,
+        onClearAll: () -> Unit
+    ) {
+        val p = AppTheme.of(ctx)
+        fun dp(v: Int) = AppTheme.dp(ctx, v)
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(22))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
+                cornerRadii = floatArrayOf(dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), 0f, 0f, 0f, 0f)
+                setStroke(dp(1), p.barStroke)
+            }
+        }
+        root.addView(View(ctx).apply {
+            background = GradientDrawable().apply { cornerRadius = dp(4).toFloat(); setColor(p.textMuted) }
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12) }
+        })
+
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        header.addView(TextView(ctx).apply {
+            text = "Up Next Queue (${queue.size})"; textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        if (queue.isNotEmpty()) {
+            header.addView(TextView(ctx).apply {
+                text = "Clear"; textSize = 12f; setTypeface(null, Typeface.BOLD)
+                setTextColor(if (p.isDark) Color.parseColor("#FF7A7A") else Color.parseColor("#CC1F2F"))
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(if (p.isDark) Color.parseColor("#2E1A20") else Color.parseColor("#1CE62235")) }
+                setOnClickListener { onClearAll(); dialog.dismiss() }
+            })
+        }
+        root.addView(header)
+
+        if (queue.isEmpty()) {
+            root.addView(TextView(ctx).apply {
+                text = "Queue is empty. Tap 3 dots (⋮) on any video to add it here."
+                textSize = 13f; setTextColor(p.textSecondary); setPadding(dp(4), dp(12), dp(4), dp(12))
+            })
+        } else {
+            queue.forEachIndexed { idx, v ->
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(10), dp(8), dp(10))
+                    background = AppTheme.glassRect(p.cardTop, p.cardBot, p.cardStroke, dp(14).toFloat(), dp(1))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) }
+                }
+                row.addView(TextView(ctx).apply {
+                    text = "${idx + 1}."; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
+                    layoutParams = LinearLayout.LayoutParams(dp(24), ViewGroup.LayoutParams.WRAP_CONTENT)
+                })
+                row.addView(TextView(ctx).apply {
+                    text = v.title; textSize = 13f; setTextColor(p.textPrimary); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                    setOnClickListener { dialog.dismiss(); onPlayItem(idx) }
+                })
+                row.addView(ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER
+                    setImageDrawable(AppIcons.close(dp(15), p.textSecondary))
+                    layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+                    setOnClickListener { onRemoveItem(idx); dialog.dismiss() }
+                })
+                root.addView(row)
+            }
+        }
+
+        val scroll = ScrollView(ctx).apply { addView(root); translationY = dp(32).toFloat(); alpha = 0f }
+        dialog.setContentView(scroll)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.BOTTOM)
+        }
+        dialog.show()
+        scroll.animate().translationY(0f).alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
     }
 }

@@ -54,25 +54,20 @@ object AppIcons {
     }
 
     fun logo(sizePx: Int): Drawable = vector(sizePx) { c, s ->
-        val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 1f * s, 24f * s, 23f * s, Color.parseColor("#DDF0FF"), Color.parseColor("#FBE3F2"), Shader.TileMode.CLAMP)
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, 0f, 24f * s, 24f * s, Color.parseColor("#E4F1FF"), Color.parseColor("#FEE8F4"), Shader.TileMode.CLAMP)
         }
-        c.drawRoundRect(RectF(0.8f * s, 1.8f * s, 23.2f * s, 22.2f * s), 6.5f * s, 6.5f * s, frame)
-        val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(2f * s, 3f * s, 22f * s, 21f * s, Color.parseColor("#D9FFFFFF"), Color.parseColor("#80EAF2FF"), Shader.TileMode.CLAMP)
+        c.drawRoundRect(RectF(1f * s, 1f * s, 23f * s, 23f * s), 6.5f * s, 6.5f * s, bg)
+        val triPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(8f * s, 6f * s, 18f * s, 18f * s, Color.parseColor("#FF5274"), Color.parseColor("#D1002E"), Shader.TileMode.CLAMP)
         }
-        c.drawRoundRect(RectF(2.4f * s, 3.4f * s, 21.6f * s, 20.6f * s), 5.0f * s, 5.0f * s, glass)
-        val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(4f * s, 6f * s, 20f * s, 18f * s, Color.parseColor("#FF5474"), Color.parseColor("#D6002E"), Shader.TileMode.CLAMP)
-        }
-        c.drawRoundRect(RectF(4.2f * s, 6.4f * s, 19.8f * s, 17.6f * s), 3.8f * s, 3.8f * s, pill)
         val tri = Path().apply {
-            moveTo(10.2f * s, 9.4f * s)
-            lineTo(15.2f * s, 12.0f * s)
-            lineTo(10.2f * s, 14.6f * s)
+            moveTo(9.0f * s, 6.8f * s)
+            lineTo(17.4f * s, 12.0f * s)
+            lineTo(9.0f * s, 17.2f * s)
             close()
         }
-        c.drawPath(tri, fillPaint(Color.WHITE))
+        c.drawPath(tri, triPaint)
     }
 
     fun search(sizePx: Int, color: Int = Color.WHITE): Drawable = vector(sizePx) { c, s ->
@@ -273,5 +268,26 @@ object AppIcons {
         c.drawCircle(17.5f * s, 18.2f * s, 2.5f * s, p)
         c.drawLine(8.8f * s, 10.7f * s, 15.2f * s, 7.1f * s, p)
         c.drawLine(8.8f * s, 13.3f * s, 15.2f * s, 16.9f * s, p)
+    }
+
+    fun moreVert(sizePx: Int, color: Int = Color.WHITE): Drawable = vector(sizePx) { c, s ->
+        val p = fillPaint(color)
+        c.drawCircle(12f * s, 6f * s, 1.8f * s, p)
+        c.drawCircle(12f * s, 12f * s, 1.8f * s, p)
+        c.drawCircle(12f * s, 18f * s, 1.8f * s, p)
+    }
+
+    fun queueList(sizePx: Int, color: Int = Color.WHITE): Drawable = vector(sizePx) { c, s ->
+        val p = strokePaint(color, 1.9f * s)
+        c.drawLine(4f * s, 6.5f * s, 16f * s, 6.5f * s, p)
+        c.drawLine(4f * s, 11.5f * s, 16f * s, 11.5f * s, p)
+        c.drawLine(4f * s, 16.5f * s, 11.5f * s, 16.5f * s, p)
+        val tri = Path().apply {
+            moveTo(15f * s, 14f * s)
+            lineTo(20f * s, 16.8f * s)
+            lineTo(15f * s, 19.6f * s)
+            close()
+        }
+        c.drawPath(tri, fillPaint(color))
     }
 }

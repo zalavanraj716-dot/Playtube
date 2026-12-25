@@ -27,12 +27,19 @@ class AspectRatio16x9Box(ctx: Context) : FrameLayout(ctx) {
 }
 
 class VideoFeedAdapter(
+    private val onMoreClick: ((VideoItem) -> Unit)? = null,
     private val onClick: (VideoItem) -> Unit
-) : RecyclerView.Adapter<VideoFeedAdapter.VH>() {
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private val items = mutableListOf<VideoItem>()
     private val seenIds = HashSet<String>()
     private var isDark = true
+    private var headerView: View? = null
+
+    fun setHeaderView(v: View?) {
+        headerView = v
+        notifyDataSetChanged()
+    }
 
     fun setDark(dark: Boolean) {
         if (isDark != dark) {
@@ -49,7 +56,8 @@ class VideoFeedAdapter(
     }
 
     fun append(list: List<VideoItem>) {
-        val start = items.size
+        val offset = if (headerView != null) 1 else 0
+        val start = items.size + offset
         var added = 0
         list.forEach {
             if (seenIds.add(it.id)) {
@@ -62,6 +70,12 @@ class VideoFeedAdapter(
 
     private fun dp(ctx: Context, v: Int): Int = AppTheme.dp(ctx, v)
 
+    override fun getItemViewType(position: Int): Int = if (headerView != null && position == 0) 0 else 1
+
+    override fun getItemCount(): Int = items.size + (if (headerView != null) 1 else 0)
+
+    class HeaderVH(val box: FrameLayout) : RecyclerView.ViewHolder(box)
+
     class VH(
         val card: LinearLayout,
         val thumbBox: FrameLayout,
@@ -71,11 +85,18 @@ class VideoFeedAdapter(
         val avatarLetter: TextView,
         val avatarImg: ImageView,
         val title: TextView,
-        val meta: TextView
+        val meta: TextView,
+        val moreBtn: ImageView
     ) : RecyclerView.ViewHolder(card)
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val ctx = parent.context
+        if (viewType == 0) {
+            val box = FrameLayout(ctx).apply {
+                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            return HeaderVH(box)
+        }
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 12))
@@ -94,40 +115,28 @@ class VideoFeedAdapter(
             }
             clipToOutline = true
         }
-
         val thumb = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-
         val badge = TextView(ctx).apply {
-            textSize = 11f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
             setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3))
             background = AppTheme.glassRect(Color.parseColor("#BF1A1A24"), Color.parseColor("#CC0D0D14"), Color.parseColor("#38FFFFFF"), dp(ctx, 8).toFloat(), dp(ctx, 1))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
                 setMargins(0, 0, dp(ctx, 8), dp(ctx, 8))
             }
         }
-        thumbBox.addView(thumb)
-        thumbBox.addView(badge)
-        card.addView(thumbBox)
+        thumbBox.addView(thumb); thumbBox.addView(badge); card.addView(thumbBox)
 
         val infoRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.TOP
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(ctx, 10)
-                setMargins(dp(ctx, 2), dp(ctx, 10), dp(ctx, 2), 0)
+                setMargins(dp(ctx, 2), dp(ctx, 10), 0, 0)
             }
         }
-
         val avatarBox = FrameLayout(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36)).apply {
-                marginEnd = dp(ctx, 10)
-                topMargin = dp(ctx, 2)
-            }
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36)).apply { marginEnd = dp(ctx, 10); topMargin = dp(ctx, 2) }
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) { outline.setOval(0, 0, view.width, view.height) }
             }
@@ -141,8 +150,7 @@ class VideoFeedAdapter(
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        avatarBox.addView(avatarLetter)
-        avatarBox.addView(avatarImg)
+        avatarBox.addView(avatarLetter); avatarBox.addView(avatarImg)
 
         val textCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -156,16 +164,35 @@ class VideoFeedAdapter(
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(ctx, 3) }
         }
         textCol.addView(title); textCol.addView(meta)
-        infoRow.addView(avatarBox); infoRow.addView(textCol)
-        card.addView(infoRow)
 
-        return VH(card, thumbBox, thumb, badge, avatarBox, avatarLetter, avatarImg, title, meta)
+        val moreBtn = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 34), dp(ctx, 34)).apply { marginStart = dp(ctx, 4) }
+            visibility = if (onMoreClick != null) View.VISIBLE else View.GONE
+            AppTheme.attachBounce(this)
+        }
+
+        infoRow.addView(avatarBox); infoRow.addView(textCol); infoRow.addView(moreBtn)
+        card.addView(infoRow)
+        return VH(card, thumbBox, thumb, badge, avatarBox, avatarLetter, avatarImg, title, meta, moreBtn)
     }
 
-    override fun onBindViewHolder(h: VH, pos: Int) {
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, pos: Int) {
+        if (holder is HeaderVH) {
+            val hv = headerView ?: return
+            if (hv.parent !== holder.box) {
+                (hv.parent as? ViewGroup)?.removeView(hv)
+                holder.box.removeAllViews()
+                holder.box.addView(hv)
+            }
+            return
+        }
+        val h = holder as VH
+        val idx = pos - (if (headerView != null) 1 else 0)
+        if (idx !in items.indices) return
         val ctx = h.card.context
         val p = AppTheme.palette(isDark)
-        val item = items[pos]
+        val item = items[idx]
         h.card.background = AppTheme.glassRect(p.cardTop, p.cardBot, p.cardStroke, dp(ctx, 18).toFloat(), dp(ctx, 1))
         h.thumbBox.setBackgroundColor(p.thumbBg)
         h.avatarBox.setBackgroundColor(p.avatarBg)
@@ -181,9 +208,14 @@ class VideoFeedAdapter(
         ThumbLoader.load(item.thumbUrl, h.thumb)
         ThumbLoader.load(item.channelThumbUrl, h.avatarImg)
         h.card.setOnClickListener { onClick(item) }
+        if (onMoreClick != null) {
+            h.moreBtn.visibility = View.VISIBLE
+            h.moreBtn.setImageDrawable(AppIcons.moreVert(dp(ctx, 18), p.textSecondary))
+            h.moreBtn.setOnClickListener { onMoreClick.invoke(item) }
+        } else {
+            h.moreBtn.visibility = View.GONE
+        }
     }
-
-    override fun getItemCount(): Int = items.size
 }
 
 class SearchSuggestionAdapter(
@@ -195,26 +227,11 @@ class SearchSuggestionAdapter(
     private var isDark = true
 
     fun setDark(dark: Boolean) {
-        if (isDark != dark) {
-            isDark = dark
-            notifyDataSetChanged()
-        }
+        if (isDark != dark) { isDark = dark; notifyDataSetChanged() }
     }
 
     fun submit(list: List<SearchRow>) {
-        rows.clear()
-        rows.addAll(list)
-        notifyDataSetChanged()
-    }
-
-    fun isHistoryAt(pos: Int): Boolean = pos in rows.indices && rows[pos].isHistory
-    fun getItemAt(pos: Int): SearchRow? = rows.getOrNull(pos)
-
-    fun removeAt(pos: Int) {
-        if (pos in rows.indices) {
-            rows.removeAt(pos)
-            notifyItemRemoved(pos)
-        }
+        rows.clear(); rows.addAll(list); notifyDataSetChanged()
     }
 
     private fun dp(ctx: Context, v: Int): Int = AppTheme.dp(ctx, v)
@@ -224,8 +241,7 @@ class SearchSuggestionAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val ctx = parent.context
         val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(ctx, 14), dp(ctx, 11), dp(ctx, 10), dp(ctx, 11))
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
@@ -249,13 +265,9 @@ class SearchSuggestionAdapter(
         val ctx = h.row.context
         val p = AppTheme.palette(isDark)
         val item = rows[pos]
-        h.row.alpha = 1f
         h.row.setBackgroundColor(p.bg)
         h.icon.background = AppTheme.glassOval(p.iconTop, p.iconBot, p.iconStroke, dp(ctx, 1))
-        h.icon.setImageDrawable(
-            if (item.isHistory) AppIcons.history(dp(ctx, 17), p.textSecondary)
-            else AppIcons.search(dp(ctx, 16), p.textSecondary)
-        )
+        h.icon.setImageDrawable(AppIcons.search(dp(ctx, 16), p.textSecondary))
         h.label.setTextColor(p.textPrimary)
         h.label.text = item.text
         h.fillBtn.setImageDrawable(AppIcons.fillUpLeft(dp(ctx, 19), p.textMuted))
