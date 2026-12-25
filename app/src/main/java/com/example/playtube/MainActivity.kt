@@ -954,8 +954,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun keepVideoPlayingAfterRotate() {
-        val js = "(function(){window.__ptKeepPlayingUntil=Date.now()+1800;var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.muted=false;v.play().catch(function(){});}})();"
-        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 260L)
+        playerWebView.evaluateJavascript("(function(){window.__ptKeepPlayingUntil=Date.now()+2500;})();", null)
+        val js = "(function(){var v=document.querySelector('video');if(v&&v.paused&&!v.ended){v.muted=false;v.play().catch(function(){});}})();"
+        playerWebView.postDelayed({ playerWebView.evaluateJavascript(js, null) }, 300L)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -1121,7 +1122,6 @@ class MainActivity : AppCompatActivity() {
         try { customViewCallback?.onCustomViewHidden() } catch (_: Exception) {}
         customViewCallback = null
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        playerWebView.postDelayed({ requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }, 400L)
         applyFullscreenCutout(false)
         keepVideoPlayingAfterRotate()
     }
@@ -1171,7 +1171,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 var origPause = HTMLMediaElement.prototype.pause;
                 HTMLMediaElement.prototype.pause = function() {
-                    if (window.__ptPopupLockUntil && Date.now() < window.__ptPopupLockUntil) return;
+                    if ((window.__ptPopupLockUntil && Date.now() < window.__ptPopupLockUntil) || (window.__ptKeepPlayingUntil && Date.now() < window.__ptKeepPlayingUntil)) return;
                     return origPause.apply(this, arguments);
                 };
                 window.addEventListener('resize', function(e) {
