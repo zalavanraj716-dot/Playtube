@@ -32,11 +32,25 @@ class VideoFeedAdapter(
 ) : RecyclerView.Adapter<VideoFeedAdapter.VH>() {
 
     private val items = mutableListOf<VideoItem>()
+    private val seenIds = HashSet<String>()
 
     fun submit(list: List<VideoItem>) {
         items.clear()
-        items.addAll(list)
+        seenIds.clear()
+        list.forEach { if (seenIds.add(it.id)) items.add(it) }
         notifyDataSetChanged()
+    }
+
+    fun append(list: List<VideoItem>) {
+        val start = items.size
+        var added = 0
+        list.forEach {
+            if (seenIds.add(it.id)) {
+                items.add(it)
+                added++
+            }
+        }
+        if (added > 0) notifyItemRangeInserted(start, added)
     }
 
     private fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()

@@ -28,6 +28,7 @@ data class VideoItem(
 )
 
 data class SearchRow(val text: String, val isHistory: Boolean)
+data class FeedPage(val items: List<VideoItem>, val continuation: String? = null, val endpoint: String = "browse")
 
 object SearchHistoryStore {
     private const val PREF = "playtube_native_prefs"
@@ -120,24 +121,31 @@ object NativeYouTubeApi {
             ?: CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty()
     } catch (_: Exception) { "" }
 
-    fun fetchHome(ctx: Context, onResult: (List<VideoItem>) -> Unit) {
+    fun fetchHome(ctx: Context, onResult: (FeedPage) -> Unit) {
         pool.execute {
             val cookie = getCookie()
-            var items = fetchWebInitialData("https://www.youtube.com/", cookie)
-            if (items.size < 5) items = postInnerTube("browse", """{"browseId":"FEwhat_to_watch"}""", cookie)
-            if (items.size < 5) {
+            var page = fetchWebInitialData("https://www.youtube.com/", cookie)
+            if (page.items.size < 5) page = postInnerTube("browse", """{"browseId":"FEwhat_to_watch"}""", cookie)
+            if (page.items.size < 5) {
                 val lastQ = SearchHistoryStore.getAll(ctx).firstOrNull()
                 val fallbackQ = if (!lastQ.isNullOrBlank()) lastQ else "trending music gujarati hindi"
-                items = postInnerTube("search", """{"query":${JSONObject.quote(fallbackQ)}}""", cookie)
+                page = postInnerTube("search", """{"query":${JSONObject.quote(fallbackQ)}}""", cookie)
             }
-            main.post { onResult(items) }
+            main.post { onResult(page) }
         }
     }
 
-    fun search(query: String, onResult: (List<VideoItem>) -> Unit) {
+    fun search(query: String, onResult: (FeedPage) -> Unit) {
         pool.execute {
-            val items = postInnerTube("search", """{"query":${JSONObject.quote(query)}}""", getCookie())
-            main.post { onResult(items) }
+            val page = postInnerTube("search", """{"query":${JSONObject.quote(query)}}""", getCookie())
+            main.post { onResult(page) }
+        }
+    }
+
+    fun fetchNextPage(endpoint: String, token: String, onResult: (FeedPage) -> Unit) {
+        pool.execute {
+            val page = postInnerTube(endpoint, """{"continuation":${JSONObject.quote(token)}}""", getCookie())
+            main.post { onResult(page) }
         }
     }
 
@@ -168,7 +176,7 @@ object NativeYouTubeApi {
         }
     }
 
-    private fun fetchWebInitialData(urlStr: String, cookie: String): List<VideoItem> {
+    private fun fetchWebInitialData(urlStr: String, cookie: String): FeedPage {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -178,14 +186,15 @@ object NativeYouTubeApi {
                 setRequestProperty("Accept-Language", "en-IN,en;q=0.9")
                 if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
             }
-            if (conn.responseCode !in 200..299) return emptyList()
+            if (conn.responseCode !in 200..299) return FeedPage(emptyList(), null, "browse")
             val html = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
-            val jsonStr = extractJsonAfter(html, "var ytInitialData = ") ?: return emptyList()
+            val jsonStr = extractJsonAfter(html, "var ytInitialData = ") ?: return FeedPage(emptyList(), null, "browse")
+            val obj = JSONObject(jsonStr)
             val out = mutableListOf<VideoItem>()
-            collectVideos(JSONObject(jsonStr), out, HashSet())
-            out
+            collectVideos(obj, out, HashSet())
+            FeedPage(out, findContinuation(obj), "browse")
         } catch (_: Exception) {
-            emptyList()
+            FeedPage(emptyList(), null, "browse")
         } finally { conn?.disconnect() }
     }
 
@@ -217,7 +226,7 @@ object NativeYouTubeApi {
         return null
     }
 
-    private fun postInnerTube(endpoint: String, extraFields: String, cookie: String): List<VideoItem> {
+    private fun postInnerTube(endpoint: String, extraFields: String, cookie: String): FeedPage {
         var conn: HttpURLConnection? = null
         return try {
             val bodyJson = """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20241201.00.00","hl":"en","gl":"IN"}},${extraFields.trim().removePrefix("{").removeSuffix("}")}}"""
@@ -232,14 +241,42 @@ object NativeYouTubeApi {
                 if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
             }
             conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
-            if (conn.responseCode !in 200..299) return emptyList()
+            if (conn.responseCode !in 200..299) return FeedPage(emptyList(), null, endpoint)
             val text = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            val obj = JSONObject(text)
             val out = mutableListOf<VideoItem>()
-            collectVideos(JSONObject(text), out, HashSet())
-            out
+            collectVideos(obj, out, HashSet())
+            FeedPage(out, findContinuation(obj), endpoint)
         } catch (_: Exception) {
-            emptyList()
+            FeedPage(emptyList(), null, endpoint)
         } finally { conn?.disconnect() }
+    }
+
+    private fun findContinuation(node: Any?): String? {
+        when (node) {
+            is JSONObject -> {
+                val tok1 = node.optJSONObject("continuationItemRenderer")
+                    ?.optJSONObject("continuationEndpoint")
+                    ?.optJSONObject("continuationCommand")
+                    ?.optString("token", "").orEmpty()
+                if (tok1.isNotBlank()) return tok1
+                val tok2 = node.optJSONObject("nextContinuationData")?.optString("continuation", "").orEmpty()
+                if (tok2.isNotBlank()) return tok2
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    val v = node.opt(keys.next())
+                    if (v is JSONObject || v is JSONArray) {
+                        val r = findContinuation(v)
+                        if (!r.isNullOrBlank()) return r
+                    }
+                }
+            }
+            is JSONArray -> for (i in 0 until node.length()) {
+                val r = findContinuation(node.opt(i))
+                if (!r.isNullOrBlank()) return r
+            }
+        }
+        return null
     }
 
     private fun readText(obj: JSONObject?): String {
@@ -253,7 +290,7 @@ object NativeYouTubeApi {
     }
 
     private fun collectVideos(node: Any?, out: MutableList<VideoItem>, seen: HashSet<String>) {
-        if (out.size >= 40) return
+        if (out.size >= 60) return
         when (node) {
             is JSONObject -> {
                 val keys = node.keys()

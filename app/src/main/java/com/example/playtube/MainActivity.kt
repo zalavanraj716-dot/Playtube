@@ -94,6 +94,10 @@ class MainActivity : AppCompatActivity() {
     private var activeTab = "home"
     private var activeChip = "All"
     private var currentSearchQuery = ""
+    private var nextContinuation: String? = null
+    private var nextEndpoint = "browse"
+    private var isLoadingMore = false
+    private var feedRequestId = 0
 
     private val chipList = listOf("All", "Music", "Mixes", "Gujarati", "Trending", "Live", "Gaming", "News")
     private val chipViews = LinkedHashMap<String, TextView>()
@@ -251,6 +255,15 @@ class MainActivity : AppCompatActivity() {
         feedBox.addView(feedRecycler)
         feedBox.addView(statusLabel)
         swipeRefresh.addView(feedBox)
+        swipeRefresh.setOnChildScrollUpCallback { _, _ -> feedRecycler.canScrollVertically(-1) }
+        feedRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dy <= 0 || isLoadingMore || nextContinuation.isNullOrBlank()) return
+                val lm = rv.layoutManager as? LinearLayoutManager ?: return
+                val total = lm.itemCount
+                if (total > 0 && lm.findLastVisibleItemPosition() >= total - 5) loadMoreVideos()
+            }
+        })
         swipeRefresh.setOnRefreshListener {
             if (currentSearchQuery.isNotBlank()) runNativeSearch(currentSearchQuery)
             else loadChip(activeChip)
@@ -573,18 +586,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun loadMoreVideos() {
+        val token = nextContinuation ?: return
+        if (isLoadingMore) return
+        isLoadingMore = true
+        val reqId = feedRequestId
+        NativeYouTubeApi.fetchNextPage(nextEndpoint, token) { page ->
+            if (reqId == feedRequestId) {
+                isLoadingMore = false
+                nextContinuation = page.continuation
+                if (page.items.isNotEmpty()) videoAdapter.append(page.items)
+            }
+        }
+    }
+
     private fun loadChip(name: String) {
         activeChip = name
         topTitle.text = "PlayTube"
         updateChipStyles()
         swipeRefresh.isRefreshing = true
         statusLabel.visibility = View.GONE
-        val onDone: (List<VideoItem>) -> Unit = { list ->
-            swipeRefresh.isRefreshing = false
-            videoAdapter.submit(list)
-            feedRecycler.scrollToPosition(0)
-            statusLabel.text = if (list.isEmpty()) "No videos loaded. Pull to refresh." else ""
-            statusLabel.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+        nextContinuation = null
+        isLoadingMore = false
+        val reqId = ++feedRequestId
+        val onDone: (FeedPage) -> Unit = { page ->
+            if (reqId == feedRequestId) {
+                swipeRefresh.isRefreshing = false
+                nextContinuation = page.continuation
+                nextEndpoint = page.endpoint
+                videoAdapter.submit(page.items)
+                feedRecycler.scrollToPosition(0)
+                statusLabel.text = if (page.items.isEmpty()) "No videos loaded. Pull to refresh." else ""
+                statusLabel.visibility = if (page.items.isEmpty()) View.VISIBLE else View.GONE
+            }
         }
         if (name == "All") NativeYouTubeApi.fetchHome(this, onDone)
         else NativeYouTubeApi.search(name, onDone)
@@ -595,14 +629,22 @@ class MainActivity : AppCompatActivity() {
         updateChipStyles()
         swipeRefresh.isRefreshing = true
         statusLabel.visibility = View.GONE
-        NativeYouTubeApi.search(query) { list ->
-            swipeRefresh.isRefreshing = false
-            videoAdapter.submit(list)
-            feedRecycler.scrollToPosition(0)
-            statusLabel.text = if (list.isEmpty()) "No results found." else ""
-            statusLabel.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+        nextContinuation = null
+        isLoadingMore = false
+        val reqId = ++feedRequestId
+        NativeYouTubeApi.search(query) { page ->
+            if (reqId == feedRequestId) {
+                swipeRefresh.isRefreshing = false
+                nextContinuation = page.continuation
+                nextEndpoint = page.endpoint
+                videoAdapter.submit(page.items)
+                feedRecycler.scrollToPosition(0)
+                statusLabel.text = if (page.items.isEmpty()) "No results found." else ""
+                statusLabel.visibility = if (page.items.isEmpty()) View.VISIBLE else View.GONE
+            }
         }
     }
+
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun buildPlayerUi() {
