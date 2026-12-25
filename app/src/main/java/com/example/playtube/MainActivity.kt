@@ -677,11 +677,11 @@ class MainActivity : AppCompatActivity() {
                         updatePopupProgress(posMs, durMs)
                         if (playing && isPlayerVisible && !isPopupMode && !PlayBridge.serviceRunning) startBackgroundService()
                         if (isPlayerVisible && !isPopupMode && !url.orEmpty().contains("/shorts/") && videoId.length == 11) {
-                            if (title.isNotBlank() && title != "PlayTube") {
+                            if (title.isNotBlank() && title != "PlayTube" && title != "YouTube") {
                                 currentWatchTitle = title
                                 watchTitleView.text = title
                             }
-                            if (channel.isNotBlank()) {
+                            if (channel.isNotBlank() && channel != "YouTube") {
                                 watchChannelView.text = channel
                                 watchAvatarLetter.text = channel.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
                             }
@@ -709,7 +709,7 @@ class MainActivity : AppCompatActivity() {
                     view.setBackgroundColor(Color.BLACK)
                     fullscreenContainer.removeAllViews()
                     fullscreenContainer.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                    fullscreenContainer.visibility = View.VISIBLE; fullscreenContainer.bringToFront()
+                    fullscreenContainer.alpha = 0f; fullscreenContainer.visibility = View.VISIBLE; fullscreenContainer.bringToFront(); fullscreenContainer.animate().alpha(1f).setDuration(150L).withLayer().start()
                     fsGestures?.reset(); fsGestures?.attachHud(fullscreenContainer)
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                     applyFullscreenCutout(true)
@@ -958,11 +958,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun keepVideoPlayingAfterRotate() {
-        playerWebView.evaluateJavascript("(function(){window.__ptKeepPlayingUntil=Date.now()+3500;})();", null)
-        val js = "(function(){if(!window.__ptKeepPlayingUntil||Date.now()>window.__ptKeepPlayingUntil)return;var v=document.querySelector('video');var p=document.querySelector('#movie_player,.html5-video-player');if(v&&v.paused&&!v.ended){v.muted=false;if(p&&typeof p.playVideo==='function'){try{p.playVideo();}catch(e){}}v.play().catch(function(){});}})();"
-        longArrayOf(150L, 450L, 900L, 1450L).forEach { delay ->
-            playerWebView.postDelayed({ if (isPlayerVisible) playerWebView.evaluateJavascript(js, null) }, delay)
-        }
+        val js = """(function(){
+            window.__ptKeepPlayingUntil = Date.now() + 5000;
+            if (window.__ptRotTimer) clearInterval(window.__ptRotTimer);
+            var tries = 0;
+            window.__ptRotTimer = setInterval(function(){
+                tries++;
+                if (!window.__ptKeepPlayingUntil || Date.now() > window.__ptKeepPlayingUntil || tries > 22) {
+                    clearInterval(window.__ptRotTimer); window.__ptRotTimer = null; return;
+                }
+                var v = document.querySelector('video');
+                var p = document.querySelector('#movie_player, .html5-video-player');
+                if (v && v.paused && !v.ended) {
+                    v.muted = false;
+                    if (p && typeof p.playVideo === 'function') { try { p.playVideo(); } catch(e) {} }
+                    v.play().catch(function(){});
+                }
+            }, 220);
+        })();""".trimIndent()
+        playerWebView.evaluateJavascript(js, null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -1485,9 +1499,9 @@ class MainActivity : AppCompatActivity() {
                     if (window.__ptLastVid !== vid || window.__ptLastPlaying !== playing || (now - lastSync > 1000)) {
                         window.__ptLastVid = vid; window.__ptLastPlaying = playing; lastSync = now;
                         var tEl = document.querySelector('h2.slim-video-information-title, .slim-video-information-title, h1');
-                        var cEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .yt-core-attributed-string');
+                        var cEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .yt-core-attributed-string, ytm-slim-owner-renderer a, ytm-video-owner-renderer .yt-core-attributed-string');
                         var title = tEl ? tEl.innerText.trim() : document.title.replace(' - YouTube', '').trim();
-                        var ch = cEl ? cEl.innerText.trim() : 'YouTube';
+                        var ch = (cEl && cEl.innerText.trim()) ? cEl.innerText.trim().split('\n')[0] : ((window.ytInitialPlayerResponse && ytInitialPlayerResponse.videoDetails && ytInitialPlayerResponse.videoDetails.author) ? ytInitialPlayerResponse.videoDetails.author : 'YouTube');
                         PlayTubeBridge.onVideoState(vid, title || 'PlayTube', ch || 'YouTube', playing, Math.floor((v2.currentTime || 0) * 1000), Math.floor((isFinite(v2.duration) ? v2.duration : 0) * 1000));
                     }
                 }
