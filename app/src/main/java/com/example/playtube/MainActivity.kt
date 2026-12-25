@@ -698,13 +698,13 @@ class MainActivity : AppCompatActivity() {
                 fun onVideoState(videoId: String, title: String, channel: String, playing: Boolean, posMs: Long, durMs: Long) {
                     PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
                     if (videoId.length == 11 && videoId != lastSavedHistId && title.isNotBlank() && title != "PlayTube") {
-                        lastSavedHistId = videoId
+                        lastSavedHistId = videoId; watchRelatedRecycler.recycledViewPool.clear()
                         AppPrefs.addWatchHistory(this@MainActivity, videoId, title, channel)
                     }
                     runOnUiThread {
                         btnPopupPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
                         updatePopupProgress(posMs, durMs)
-                        if (playing && isPlayerVisible && !PlayBridge.serviceRunning) startBackgroundService()
+                        if (playing && isPlayerVisible && !isPopupMode && !PlayBridge.serviceRunning) startBackgroundService()
                         if (isPlayerVisible && !isPopupMode && !url.orEmpty().contains("/shorts/") && videoId.length == 11) {
                             if (title.isNotBlank() && title != "PlayTube") {
                                 currentWatchTitle = title
@@ -779,10 +779,18 @@ class MainActivity : AppCompatActivity() {
         playerBox.addView(playerWebView)
         watchShell.addView(playerBox)
 
-        // 100% Native Frosted Glass Watch Panel (Matches Home Light/Dark Mode!)
+        // 100% Native Frosted Glass Watch Panel (Scrolls with Up Next!)
         watchDetailsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val watchScrollWrap = android.widget.NestedScrollView(this).apply {
+            fillViewport = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val watchScrollInner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
         watchMetaCard = LinearLayout(this).apply {
@@ -853,21 +861,23 @@ class MainActivity : AppCompatActivity() {
         metaRow.addView(watchAvatarBox); metaRow.addView(watchChannelView)
         metaRow.addView(btnWatchMinimize); metaRow.addView(btnWatchShare); metaRow.addView(btnWatchClose)
         watchMetaCard.addView(metaRow)
-        watchDetailsPanel.addView(watchMetaCard)
+        watchScrollInner.addView(watchMetaCard)
 
         watchUpNextLabel = TextView(this).apply {
             text = "Up Next"; textSize = 12f; setTypeface(null, Typeface.BOLD)
             setPadding(dp(16), dp(6), dp(16), dp(2))
         }
-        watchDetailsPanel.addView(watchUpNextLabel)
+        watchScrollInner.addView(watchUpNextLabel)
 
         watchRelatedAdapter = VideoFeedAdapter { item -> openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item) }
         watchRelatedRecycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@MainActivity); adapter = watchRelatedAdapter
-            clipToPadding = false; setPadding(0, dp(2), 0, dp(16))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            isNestedScrollingEnabled = false; clipToPadding = false; setPadding(0, dp(2), 0, dp(16))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        watchDetailsPanel.addView(watchRelatedRecycler)
+        watchScrollInner.addView(watchRelatedRecycler)
+        watchScrollWrap.addView(watchScrollInner)
+        watchDetailsPanel.addView(watchScrollWrap)
         watchShell.addView(watchDetailsPanel)
         playerContainer.addView(watchShell)
 
