@@ -1107,7 +1107,7 @@ class MainActivity : AppCompatActivity() {
         when (cmd) {
             "STOP" -> closePlayer()
             "PLAY" -> playerWebView.evaluateJavascript("(function(){if(window.__ptSafePlay){window.__ptSafePlay();}else{var v=document.querySelector('video');if(v){v.muted=false;v.play().catch(function(){});}}})();", null)
-            "PAUSE" -> playerWebView.evaluateJavascript("(function(){window.__ptKeepPlayingUntil=0;window.__ptPopupLockUntil=0;var v=document.querySelector('video');if(v){v.pause();}})();", null)
+            "PAUSE" -> playerWebView.evaluateJavascript("(function(){window.__ptKeepPlayingUntil=0;window.__ptPopupLockUntil=0;window.__ptUserPaused=1;var v=document.querySelector('video');if(v){v.pause();}})();", null)
             "NEXT" -> playerWebView.evaluateJavascript("(function(){var b=document.querySelector('.ytp-next-button, button[aria-label*=\"Next\"]');if(b){b.click();}else{var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=v.duration-0.5;}}})();", null)
             "PREV" -> playerWebView.evaluateJavascript("(function(){var b=document.querySelector('.ytp-prev-button, button[aria-label*=\"Previous\"]');if(b){b.click();}else{var v=document.querySelector('video');if(v){v.currentTime=0;}}})();", null)
             "SEEK" -> playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=${argMs / 1000.0};}})();", null)
@@ -1218,6 +1218,18 @@ class MainActivity : AppCompatActivity() {
                 document.addEventListener('webkitfullscreenchange', onFsCh, true);
             } catch(e) {}
             try {
+                var ptTries = [];
+                document.addEventListener('play', function() { window.__ptUserPaused = 0; }, true);
+                document.addEventListener('pause', function(e) {
+                    var v = e.target;
+                    if (!v || v.tagName !== 'VIDEO' || v.ended || window.__ptUserPaused) return;
+                    var inRotLock = window.__ptKeepPlayingUntil && Date.now() < window.__ptKeepPlayingUntil;
+                    if (!inRotLock && Date.now() - (window.__ptLastTouch || 0) < 1500) return;
+                    ptTries = ptTries.filter(function(t) { return Date.now() - t < 10000; });
+                    if (ptTries.length >= 3) return;
+                    ptTries.push(Date.now());
+                    setTimeout(function() { if (v.paused && !v.ended && !window.__ptUserPaused) v.play().catch(function(){}); }, 300);
+                }, true);
                 var origPause = HTMLMediaElement.prototype.pause;
                 HTMLMediaElement.prototype.pause = function() {
                     if ((window.__ptPopupLockUntil && Date.now() < window.__ptPopupLockUntil) || (window.__ptKeepPlayingUntil && Date.now() < window.__ptKeepPlayingUntil)) return;
@@ -1491,7 +1503,7 @@ class MainActivity : AppCompatActivity() {
                         var limitMs = window.__ptSleepMs || 0;
                         if (limitMs > 0 && v && !v.paused && !v.ended) {
                             if (!window.__pt5hStart) window.__pt5hStart = Date.now();
-                            if (Date.now() - window.__pt5hStart >= limitMs) { window.__pt5hStart = 0; v.pause(); }
+                            if (Date.now() - window.__pt5hStart >= limitMs) { window.__pt5hStart = 0; window.__ptUserPaused = 1; v.pause(); }
                         } else window.__pt5hStart = 0;
                     } catch(e) {}
                 }
