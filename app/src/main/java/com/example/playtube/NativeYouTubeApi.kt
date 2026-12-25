@@ -113,12 +113,18 @@ object ThumbLoader {
 object NativeYouTubeApi {
     private val pool = Executors.newFixedThreadPool(3)
     private val main = Handler(Looper.getMainLooper())
-    private const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    private const val DESK_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    private fun getCookie(): String = try {
+        CookieManager.getInstance().getCookie("https://www.youtube.com")
+            ?: CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty()
+    } catch (_: Exception) { "" }
 
     fun fetchHome(ctx: Context, onResult: (List<VideoItem>) -> Unit) {
         pool.execute {
-            val cookie = try { CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty() } catch (_: Exception) { "" }
-            var items = postInnerTube("browse", """{"browseId":"FEwhat_to_watch"}""", cookie)
+            val cookie = getCookie()
+            var items = fetchWebInitialData("https://www.youtube.com/", cookie)
+            if (items.size < 5) items = postInnerTube("browse", """{"browseId":"FEwhat_to_watch"}""", cookie)
             if (items.size < 5) {
                 val lastQ = SearchHistoryStore.getAll(ctx).firstOrNull()
                 val fallbackQ = if (!lastQ.isNullOrBlank()) lastQ else "trending music gujarati hindi"
@@ -130,8 +136,7 @@ object NativeYouTubeApi {
 
     fun search(query: String, onResult: (List<VideoItem>) -> Unit) {
         pool.execute {
-            val cookie = try { CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty() } catch (_: Exception) { "" }
-            val items = postInnerTube("search", """{"query":${JSONObject.quote(query)}}""", cookie)
+            val items = postInnerTube("search", """{"query":${JSONObject.quote(query)}}""", getCookie())
             main.post { onResult(items) }
         }
     }
@@ -142,11 +147,10 @@ object NativeYouTubeApi {
             var conn: HttpURLConnection? = null
             try {
                 val enc = URLEncoder.encode(query, "UTF-8")
-                val url = URL("https://suggestqueries-clients6.youtube.com/complete/search?client=firefox&ds=yt&q=$enc")
-                conn = (url.openConnection() as HttpURLConnection).apply {
+                conn = (URL("https://suggestqueries-clients6.youtube.com/complete/search?client=firefox&ds=yt&q=$enc").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 4000
                     readTimeout = 4000
-                    setRequestProperty("User-Agent", UA)
+                    setRequestProperty("User-Agent", DESK_UA)
                 }
                 if (conn.responseCode in 200..299) {
                     val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
@@ -159,11 +163,58 @@ object NativeYouTubeApi {
                     }
                 }
             } catch (_: Exception) {
-            } finally {
-                conn?.disconnect()
-            }
+            } finally { conn?.disconnect() }
             main.post { onResult(out) }
         }
+    }
+
+    private fun fetchWebInitialData(urlStr: String, cookie: String): List<VideoItem> {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", DESK_UA)
+                setRequestProperty("Accept-Language", "en-IN,en;q=0.9")
+                if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
+            }
+            if (conn.responseCode !in 200..299) return emptyList()
+            val html = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            val jsonStr = extractJsonAfter(html, "var ytInitialData = ") ?: return emptyList()
+            val out = mutableListOf<VideoItem>()
+            collectVideos(JSONObject(jsonStr), out, HashSet())
+            out
+        } catch (_: Exception) {
+            emptyList()
+        } finally { conn?.disconnect() }
+    }
+
+    private fun extractJsonAfter(src: String, marker: String): String? {
+        val idx = src.indexOf(marker)
+        if (idx < 0) return null
+        val start = src.indexOf('{', idx + marker.length)
+        if (start < 0) return null
+        var depth = 0
+        var inStr = false
+        var esc = false
+        for (i in start until src.length) {
+            val ch = src[i]
+            if (inStr) {
+                if (esc) esc = false
+                else if (ch == '\\') esc = true
+                else if (ch == '"') inStr = false
+            } else {
+                when (ch) {
+                    '"' -> inStr = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) return src.substring(start, i + 1)
+                    }
+                }
+            }
+        }
+        return null
     }
 
     private fun postInnerTube(endpoint: String, extraFields: String, cookie: String): List<VideoItem> {
@@ -176,7 +227,7 @@ object NativeYouTubeApi {
                 connectTimeout = 9000
                 readTimeout = 9000
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("User-Agent", UA)
+                setRequestProperty("User-Agent", DESK_UA)
                 setRequestProperty("Origin", "https://www.youtube.com")
                 if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
             }
@@ -184,14 +235,11 @@ object NativeYouTubeApi {
             if (conn.responseCode !in 200..299) return emptyList()
             val text = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
             val out = mutableListOf<VideoItem>()
-            val seen = HashSet<String>()
-            collectVideos(JSONObject(text), out, seen)
+            collectVideos(JSONObject(text), out, HashSet())
             out
         } catch (_: Exception) {
             emptyList()
-        } finally {
-            conn?.disconnect()
-        }
+        } finally { conn?.disconnect() }
     }
 
     private fun readText(obj: JSONObject?): String {
@@ -212,7 +260,7 @@ object NativeYouTubeApi {
                 while (keys.hasNext()) {
                     val k = keys.next()
                     val v = node.opt(k)
-                    if ((k == "videoRenderer" || k == "compactVideoRenderer") && v is JSONObject) {
+                    if ((k == "videoRenderer" || k == "compactVideoRenderer" || k == "videoWithContextRenderer") && v is JSONObject) {
                         parseVideoRenderer(v, out, seen)
                     } else if (k == "lockupViewModel" && v is JSONObject) {
                         parseLockup(v, out, seen)
@@ -221,23 +269,20 @@ object NativeYouTubeApi {
                     }
                 }
             }
-            is JSONArray -> {
-                for (i in 0 until node.length()) collectVideos(node.opt(i), out, seen)
-            }
+            is JSONArray -> for (i in 0 until node.length()) collectVideos(node.opt(i), out, seen)
         }
     }
 
     private fun parseVideoRenderer(o: JSONObject, out: MutableList<VideoItem>, seen: HashSet<String>) {
         val vid = o.optString("videoId", "")
         if (vid.length != 11 || !seen.add(vid)) return
-        val title = readText(o.optJSONObject("title")).trim()
+        val title = readText(o.optJSONObject("title")).ifBlank { readText(o.optJSONObject("headline")) }.trim()
         if (title.isBlank()) return
         val ch = readText(o.optJSONObject("ownerText"))
             .ifBlank { readText(o.optJSONObject("longBylineText")) }
             .ifBlank { readText(o.optJSONObject("shortBylineText")) }
             .ifBlank { "YouTube" }
-        val views = readText(o.optJSONObject("shortViewCountText"))
-            .ifBlank { readText(o.optJSONObject("viewCountText")) }
+        val views = readText(o.optJSONObject("shortViewCountText")).ifBlank { readText(o.optJSONObject("viewCountText")) }
         val pub = readText(o.optJSONObject("publishedTimeText"))
         val meta = listOf(ch, views, pub).filter { it.isNotBlank() }.joinToString(" • ")
         var dur = readText(o.optJSONObject("lengthText"))
@@ -253,7 +298,10 @@ object NativeYouTubeApi {
         val chThumb = o.optJSONObject("channelThumbnailSupportedRenderers")
             ?.optJSONObject("channelThumbnailWithLinkRenderer")
             ?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
-            ?.optJSONObject(0)?.optString("url", "").orEmpty()
+            ?.optJSONObject(0)?.optString("url", "")
+            ?.ifBlank {
+                o.optJSONObject("channelThumbnail")?.optJSONArray("thumbnails")?.optJSONObject(0)?.optString("url", "")
+            }.orEmpty()
         out.add(VideoItem(vid, title, ch, meta, dur, "https://i.ytimg.com/vi/$vid/hqdefault.jpg", chThumb))
     }
 
@@ -288,6 +336,10 @@ object NativeYouTubeApi {
                 }
             }
         }
-        out.add(VideoItem(vid, title, ch, meta, dur, "https://i.ytimg.com/vi/$vid/hqdefault.jpg"))
+        val chThumb = m.optJSONObject("image")?.optJSONObject("decoratedAvatarViewModel")
+            ?.optJSONObject("avatar")?.optJSONObject("avatarViewModel")
+            ?.optJSONObject("image")?.optJSONArray("sources")
+            ?.optJSONObject(0)?.optString("url", "").orEmpty()
+        out.add(VideoItem(vid, title, ch, meta, dur, "https://i.ytimg.com/vi/$vid/hqdefault.jpg", chThumb))
     }
 }

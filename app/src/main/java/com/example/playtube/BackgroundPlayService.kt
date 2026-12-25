@@ -28,6 +28,7 @@ object PlayBridge {
     @Volatile var title: String = "PlayTube"
     @Volatile var artist: String = "YouTube"
     @Volatile var isPlaying: Boolean = false
+    @Volatile var serviceRunning: Boolean = false
     @Volatile var positionMs: Long = 0L
     @Volatile var durationMs: Long = 0L
     @Volatile var commandListener: ((String, Long) -> Unit)? = null
@@ -84,9 +85,11 @@ class BackgroundPlayService : Service() {
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PlayTube::BgPlayLock")
                 wakeLock?.setReferenceCounted(false)
             }
-            if (wakeLock?.isHeld == false) wakeLock?.acquire(fiveHourMs)
-            mainHandler.removeCallbacks(autoStopRunnable)
-            mainHandler.postDelayed(autoStopRunnable, fiveHourMs)
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire(fiveHourMs)
+                mainHandler.removeCallbacks(autoStopRunnable)
+                mainHandler.postDelayed(autoStopRunnable, fiveHourMs)
+            }
         } catch (_: Exception) {}
     }
     private fun releaseWakeLock() {
@@ -128,6 +131,7 @@ class BackgroundPlayService : Service() {
         if (intent?.action == ACTION_STOP) {
             releaseWakeLock()
             isStopping = true
+            PlayBridge.serviceRunning = false
             PlayBridge.serviceUpdater = null
             mainHandler.removeCallbacksAndMessages(null)
             mediaSession.isActive = false
@@ -143,6 +147,7 @@ class BackgroundPlayService : Service() {
             return START_NOT_STICKY
         }
         isStopping = false
+        PlayBridge.serviceRunning = true
         when (intent?.action) {
             ACTION_PLAY -> PlayBridge.commandListener?.invoke("PLAY", 0L)
             ACTION_PAUSE -> PlayBridge.commandListener?.invoke("PAUSE", 0L)
@@ -293,6 +298,7 @@ class BackgroundPlayService : Service() {
 
     override fun onDestroy() {
         isStopping = true
+            PlayBridge.serviceRunning = false
         PlayBridge.serviceUpdater = null
         mainHandler.removeCallbacksAndMessages(null)
         getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)

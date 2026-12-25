@@ -39,6 +39,7 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -66,16 +67,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var topTitle: TextView
     private lateinit var chipsRow: LinearLayout
 
+    private lateinit var navHomeIcon: ImageView
+    private lateinit var navHomeLabel: TextView
+    private lateinit var navShortsIcon: ImageView
+    private lateinit var navShortsLabel: TextView
+
     private lateinit var searchOverlay: LinearLayout
     private lateinit var searchInput: EditText
-    private lateinit var searchClearX: TextView
+    private lateinit var searchClearX: ImageView
+    private lateinit var swipeHint: TextView
     private lateinit var searchRecycler: RecyclerView
     private lateinit var searchAdapter: SearchSuggestionAdapter
 
     private lateinit var playerContainer: FrameLayout
     private lateinit var playerWebView: WebView
     private lateinit var popupOverlay: FrameLayout
-    private lateinit var btnPopupPlayPause: TextView
+    private lateinit var btnPopupPlayPause: ImageView
     private lateinit var popupProgressFill: View
     private lateinit var fullscreenContainer: FrameLayout
 
@@ -84,6 +91,7 @@ class MainActivity : AppCompatActivity() {
 
     private var isPlayerVisible = false
     private var isPopupMode = false
+    private var activeTab = "home"
     private var activeChip = "All"
     private var currentSearchQuery = ""
 
@@ -111,15 +119,12 @@ class MainActivity : AppCompatActivity() {
 
         rootContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0F0F0F"))
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
         buildNativeBrowseUi()
-        buildNativeSearchOverlay()
         buildPlayerUi()
+        buildNativeSearchOverlay()
         setupBackNavigation()
 
         setContentView(rootContainer)
@@ -128,44 +133,32 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { executeMediaCommand(cmd, argMs) }
         }
 
+        updateNavTabs("home")
         loadChip("All")
     }
 
     private fun buildNativeBrowseUi() {
         val nativeShell = FrameLayout(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
         val contentCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        // Translucent Dark Top Bar
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#E6121218"))
+            setBackgroundColor(Color.parseColor("#EB121218"))
             setPadding(dp(14), dp(8), dp(12), dp(8))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
         }
 
-        val logoDot = TextView(this).apply {
-            text = "▶"
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(Color.parseColor("#FF0000"))
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(22)).apply { marginEnd = dp(8) }
+        val logoImg = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(AppIcons.logo(dp(30)))
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(26)).apply { marginEnd = dp(8) }
         }
 
         topTitle = TextView(this).apply {
@@ -180,32 +173,28 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val btnSearch = TextView(this).apply {
-            text = "🔍"
-            textSize = 18f
-            gravity = Gravity.CENTER
+        val btnSearch = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(AppIcons.search(dp(20)))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#1FFFFFFF"))
+                setColor(Color.parseColor("#22FFFFFF"))
+                setStroke(dp(1), Color.parseColor("#20FFFFFF"))
             }
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             setOnClickListener { openSearchOverlay() }
         }
 
-        topBar.addView(logoDot)
+        topBar.addView(logoImg)
         topBar.addView(topTitle)
         topBar.addView(btnSearch)
         contentCol.addView(topBar)
 
-        // Category Chips Bar
         val chipScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             setBackgroundColor(Color.parseColor("#0F0F0F"))
             setPadding(dp(10), dp(6), dp(10), dp(6))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         chipsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         chipList.forEach { name ->
@@ -214,10 +203,9 @@ class MainActivity : AppCompatActivity() {
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
                 setPadding(dp(14), dp(7), dp(14), dp(7))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(8)
+                }
                 setOnClickListener {
                     currentSearchQuery = ""
                     loadChip(name)
@@ -229,18 +217,14 @@ class MainActivity : AppCompatActivity() {
         chipScroll.addView(chipsRow)
         contentCol.addView(chipScroll)
 
-        // Native Video Feed
         swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             setColorSchemeColors(Color.RED, Color.WHITE)
-            setProgressBackgroundColorSchemeColor(Color.parseColor("#202020"))
+            setProgressBackgroundColorSchemeColor(Color.parseColor("#202026"))
         }
 
         val feedBox = FrameLayout(this).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
         videoAdapter = VideoFeedAdapter { item ->
@@ -252,10 +236,7 @@ class MainActivity : AppCompatActivity() {
             adapter = videoAdapter
             clipToPadding = false
             setPadding(0, dp(4), 0, dp(72))
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
         statusLabel = TextView(this).apply {
@@ -264,10 +245,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#AAAAAA"))
             gravity = Gravity.CENTER
             visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
         feedBox.addView(feedRecycler)
@@ -280,42 +258,50 @@ class MainActivity : AppCompatActivity() {
         contentCol.addView(swipeRefresh)
         nativeShell.addView(contentCol)
 
-        // Translucent Dark Bottom Bar (Home / Shorts)
+        val bottomBarWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            elevation = dp(8).toFloat()
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+        }
+        bottomBarWrap.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#22FFFFFF"))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+        })
+
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#E6121218"))
-            elevation = dp(8).toFloat()
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(56),
-                Gravity.BOTTOM
-            )
+            setBackgroundColor(Color.parseColor("#EB121218"))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58))
         }
 
-        fun makeNavTab(icon: String, label: String, onClick: () -> Unit): LinearLayout {
-            return LinearLayout(this).apply {
+        fun makeNavTab(label: String, onClick: () -> Unit): Triple<LinearLayout, ImageView, TextView> {
+            val iconView = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+            }
+            val textView = TextView(this).apply {
+                text = label
+                textSize = 11f
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(2)
+                }
+            }
+            val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                addView(TextView(this@MainActivity).apply {
-                    text = icon
-                    textSize = 18f
-                    setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER
-                })
-                addView(TextView(this@MainActivity).apply {
-                    text = label
-                    textSize = 11f
-                    setTextColor(Color.parseColor("#DDDDDD"))
-                    gravity = Gravity.CENTER
-                })
+                addView(iconView)
+                addView(textView)
                 setOnClickListener { onClick() }
             }
+            return Triple(col, iconView, textView)
         }
 
-        bottomBar.addView(makeNavTab("⌂", "Home") {
+        val (homeTab, hIcon, hLbl) = makeNavTab("Home") {
             closeSearchOverlay()
+            updateNavTabs("home")
             if (isPlayerVisible && !isPopupMode) {
                 if (playerWebView.url.orEmpty().contains("/shorts/")) closePlayer()
                 else enterInAppPopup()
@@ -326,15 +312,36 @@ class MainActivity : AppCompatActivity() {
             } else {
                 feedRecycler.smoothScrollToPosition(0)
             }
-        })
+        }
+        navHomeIcon = hIcon
+        navHomeLabel = hLbl
 
-        bottomBar.addView(makeNavTab("⚡", "Shorts") {
+        val (shortsTab, sIcon, sLbl) = makeNavTab("Shorts") {
             closeSearchOverlay()
+            updateNavTabs("shorts")
             openVideoInPlayer("https://m.youtube.com/shorts/")
-        })
+        }
+        navShortsIcon = sIcon
+        navShortsLabel = sLbl
 
-        nativeShell.addView(bottomBar)
+        bottomBar.addView(homeTab)
+        bottomBar.addView(shortsTab)
+        bottomBarWrap.addView(bottomBar)
+        nativeShell.addView(bottomBarWrap)
         rootContainer.addView(nativeShell)
+    }
+
+    private fun updateNavTabs(tab: String) {
+        activeTab = tab
+        val homeActive = (tab == "home")
+        val shortsActive = (tab == "shorts")
+        navHomeIcon.setImageDrawable(AppIcons.home(dp(23), homeActive, if (homeActive) Color.WHITE else Color.parseColor("#9A9AA6")))
+        navHomeLabel.setTextColor(if (homeActive) Color.WHITE else Color.parseColor("#9A9AA6"))
+        navHomeLabel.setTypeface(null, if (homeActive) Typeface.BOLD else Typeface.NORMAL)
+
+        navShortsIcon.setImageDrawable(AppIcons.shorts(dp(23), shortsActive, if (shortsActive) Color.WHITE else Color.parseColor("#9A9AA6")))
+        navShortsLabel.setTextColor(if (shortsActive) Color.WHITE else Color.parseColor("#9A9AA6"))
+        navShortsLabel.setTypeface(null, if (shortsActive) Typeface.BOLD else Typeface.NORMAL)
     }
 
     private fun buildNativeSearchOverlay() {
@@ -342,33 +349,28 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             setBackgroundColor(Color.parseColor("#0F0F0F"))
-            elevation = dp(10).toFloat()
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            elevation = dp(20).toFloat()
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
         val searchTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#18181D"))
+            setBackgroundColor(Color.parseColor("#16161C"))
             setPadding(dp(8), dp(8), dp(10), dp(8))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56))
         }
 
-        val btnBack = TextView(this).apply {
-            text = "←"
-            textSize = 22f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+        val btnBack = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(AppIcons.back(dp(22)))
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             setOnClickListener { closeSearchOverlay() }
         }
 
         searchInput = EditText(this).apply {
             hint = "Search YouTube"
-            setHintTextColor(Color.parseColor("#888888"))
+            setHintTextColor(Color.parseColor("#888894"))
             setTextColor(Color.WHITE)
             textSize = 15f
             isSingleLine = true
@@ -376,7 +378,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(14), dp(8), dp(14), dp(8))
             background = GradientDrawable().apply {
                 cornerRadius = dp(20).toFloat()
-                setColor(Color.parseColor("#26262E"))
+                setColor(Color.parseColor("#25252E"))
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
                 marginStart = dp(4)
@@ -401,20 +403,17 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
-        searchClearX = TextView(this).apply {
-            text = "✕"
-            textSize = 16f
-            setTextColor(Color.parseColor("#CCCCCC"))
-            gravity = Gravity.CENTER
+        searchClearX = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(AppIcons.close(dp(18), Color.parseColor("#CCCCCC")))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             setOnClickListener { searchInput.setText("") }
         }
 
-        val btnGo = TextView(this).apply {
-            text = "🔍"
-            textSize = 18f
-            gravity = Gravity.CENTER
+        val btnGo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(AppIcons.search(dp(20)))
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             setOnClickListener { submitSearch(searchInput.text.toString()) }
         }
@@ -425,11 +424,12 @@ class MainActivity : AppCompatActivity() {
         searchTop.addView(btnGo)
         searchOverlay.addView(searchTop)
 
-        val swipeHint = TextView(this).apply {
+        swipeHint = TextView(this).apply {
             text = "Swipe left or right on history to delete permanently"
             textSize = 11f
-            setTextColor(Color.parseColor("#777777"))
+            setTextColor(Color.parseColor("#787886"))
             setPadding(dp(16), dp(6), dp(16), dp(6))
+            visibility = View.GONE
         }
         searchOverlay.addView(swipeHint)
 
@@ -447,8 +447,10 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        // Native Left / Right Swipe to Permanently Delete Search History (Zero Flash)
-        val redPaint = Paint().apply { color = Color.parseColor("#CCDC2626") }
+        val redPaint = Paint().apply { color = Color.parseColor("#DC2626") }
+        val trashIcon = AppIcons.trash(dp(20), Color.WHITE)
+        val iconSize = dp(20)
+        val iconMargin = dp(20)
         ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT) {
             override fun getSwipeDirs(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int {
                 val pos = vh.bindingAdapterPosition
@@ -465,10 +467,24 @@ class MainActivity : AppCompatActivity() {
                 val v = vh.itemView
                 if (dX != 0f) {
                     val ratio = (abs(dX) / v.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    redPaint.alpha = (ratio * 200).toInt().coerceIn(40, 220)
-                    if (dX > 0) c.drawRect(v.left.toFloat(), v.top.toFloat(), v.left + dX, v.bottom.toFloat(), redPaint)
-                    else c.drawRect(v.right + dX, v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat(), redPaint)
-                    v.alpha = (1f - ratio * 0.5f).coerceIn(0.3f, 1f)
+                    redPaint.alpha = (ratio * 225).toInt().coerceIn(50, 235)
+                    val cy = (v.top + v.bottom) / 2
+                    val top = cy - iconSize / 2
+                    val bot = cy + iconSize / 2
+                    if (dX > 0) {
+                        c.drawRect(v.left.toFloat(), v.top.toFloat(), v.left + dX, v.bottom.toFloat(), redPaint)
+                        if (dX > iconMargin + iconSize) {
+                            trashIcon.setBounds(v.left + iconMargin, top, v.left + iconMargin + iconSize, bot)
+                            trashIcon.draw(c)
+                        }
+                    } else {
+                        c.drawRect(v.right + dX, v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat(), redPaint)
+                        if (-dX > iconMargin + iconSize) {
+                            trashIcon.setBounds(v.right - iconMargin - iconSize, top, v.right - iconMargin, bot)
+                            trashIcon.draw(c)
+                        }
+                    }
+                    v.alpha = (1f - ratio * 0.45f).coerceIn(0.35f, 1f)
                 }
                 super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive)
             }
@@ -483,6 +499,7 @@ class MainActivity : AppCompatActivity() {
                 val item = searchAdapter.getItemAt(pos) ?: return
                 SearchHistoryStore.remove(this@MainActivity, item.text)
                 searchAdapter.removeAt(pos)
+                if (SearchHistoryStore.getAll(this@MainActivity).isEmpty()) swipeHint.visibility = View.GONE
             }
         }).attachToRecyclerView(searchRecycler)
 
@@ -492,12 +509,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun openSearchOverlay() {
         searchOverlay.visibility = View.VISIBLE
+        searchOverlay.bringToFront()
         searchInput.setText(currentSearchQuery)
         searchInput.setSelection(searchInput.text.length)
-        searchInput.requestFocus()
         refreshSearchList(searchInput.text.toString())
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
+        searchInput.post {
+            searchInput.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     private fun closeSearchOverlay() {
@@ -511,6 +531,7 @@ class MainActivity : AppCompatActivity() {
         val q = query.trim()
         val history = SearchHistoryStore.getAll(this)
         val matchedHistory = if (q.isEmpty()) history else history.filter { it.contains(q, ignoreCase = true) }
+        swipeHint.visibility = if (matchedHistory.isNotEmpty()) View.VISIBLE else View.GONE
         val baseRows = matchedHistory.map { SearchRow(it, true) }
         searchAdapter.submit(baseRows)
 
@@ -543,9 +564,8 @@ class MainActivity : AppCompatActivity() {
             tv.setTextColor(if (selected) Color.parseColor("#0F0F0F") else Color.parseColor("#F1F1F1"))
             tv.background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
-                if (selected) {
-                    setColor(Color.WHITE)
-                } else {
+                if (selected) setColor(Color.WHITE)
+                else {
                     setColor(Color.parseColor("#1FFFFFFF"))
                     setStroke(dp(1), Color.parseColor("#24FFFFFF"))
                 }
@@ -597,10 +617,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             clipToOutline = true
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
         playerWebView = createPlayerWebView().apply {
@@ -613,16 +630,19 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
                     runOnUiThread {
-                        btnPopupPlayPause.text = if (playing) "⏸" else "▶"
+                        btnPopupPlayPause.setImageDrawable(
+                            if (playing) AppIcons.pause(dp(18)) else AppIcons.play(dp(18))
+                        )
                         updatePopupProgress(posMs, durMs)
-                        if (playing && isPlayerVisible) startBackgroundService()
+                        if (playing && isPlayerVisible && !PlayBridge.serviceRunning) {
+                            startBackgroundService()
+                        }
                     }
                 }
             }, "PlayTubeBridge")
 
             webChromeClient = object : WebChromeClient() {
-                override fun getDefaultVideoPoster(): Bitmap =
-                    Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                     if (view == null) return
@@ -635,13 +655,7 @@ class MainActivity : AppCompatActivity() {
                     customViewCallback = callback
                     view.setBackgroundColor(Color.BLACK)
                     fullscreenContainer.removeAllViews()
-                    fullscreenContainer.addView(
-                        view,
-                        FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                    )
+                    fullscreenContainer.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                     fullscreenContainer.visibility = View.VISIBLE
                     fullscreenContainer.bringToFront()
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -677,11 +691,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            var downY = 0f
-            var downX = 0f
-            var trackSwipe = false
+            var downY = 0f; var downX = 0f; var trackSwipe = false
             setOnTouchListener { _, ev ->
-                if (!isPopupMode && customFullscreenView == null) {
+                val inShorts = url.orEmpty().contains("/shorts/")
+                if (!isPopupMode && customFullscreenView == null && !inShorts) {
                     when (ev.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             downY = ev.rawY; downX = ev.rawX
@@ -708,23 +721,17 @@ class MainActivity : AppCompatActivity() {
 
         popupOverlay = FrameLayout(this).apply {
             visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        fun makeCircleBtn(iconText: String, gravity: Int, onClick: () -> Unit): TextView =
-            TextView(this).apply {
-                text = iconText
-                textSize = 15f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                this.gravity = Gravity.CENTER
+        fun makeCircleIconBtn(icon: android.graphics.drawable.Drawable, gravity: Int, onClick: () -> Unit): ImageView =
+            ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(icon)
                 background = GradientDrawable().apply {
                     setStroke(dp(1), Color.parseColor("#44FFFFFF"))
                     shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#99000000"))
+                    setColor(Color.parseColor("#AA000000"))
                 }
                 layoutParams = FrameLayout.LayoutParams(dp(34), dp(34), gravity).apply {
                     setMargins(dp(8), dp(8), dp(8), dp(8))
@@ -732,10 +739,10 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { onClick() }
             }
 
-        btnPopupPlayPause = makeCircleBtn("⏸", Gravity.TOP or Gravity.START) {
+        btnPopupPlayPause = makeCircleIconBtn(AppIcons.pause(dp(18)), Gravity.TOP or Gravity.START) {
             executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
         }
-        val btnClose = makeCircleBtn("✕", Gravity.TOP or Gravity.END) { closePlayer() }
+        val btnClose = makeCircleIconBtn(AppIcons.close(dp(16)), Gravity.TOP or Gravity.END) { closePlayer() }
 
         val progressTrack = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#55FFFFFF"))
@@ -745,10 +752,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#FF0000"))
             pivotX = 0f
             scaleX = 0f
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         progressTrack.addView(popupProgressFill)
         popupOverlay.addView(btnPopupPlayPause)
@@ -781,10 +785,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             setBackgroundColor(Color.BLACK)
             elevation = dp(24).toFloat()
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         rootContainer.addView(fullscreenContainer)
     }
@@ -866,6 +867,7 @@ class MainActivity : AppCompatActivity() {
         isPlayerVisible = true
         expandFromPopup()
         playerContainer.visibility = View.VISIBLE
+        playerContainer.elevation = dp(14).toFloat()
         playerContainer.bringToFront()
         playerWebView.onResume()
         playerWebView.loadUrl(fullUrl)
@@ -876,12 +878,13 @@ class MainActivity : AppCompatActivity() {
         if (customFullscreenView != null) exitFullscreen()
         val wasPlaying = PlayBridge.isPlaying
         isPopupMode = true
+        updateNavTabs("home")
         val popW = dp(216); val popH = dp(122)
         playerContainer.layoutParams = FrameLayout.LayoutParams(popW, popH)
         playerContainer.x = (rootContainer.width - popW - dp(10)).toFloat().coerceAtLeast(0f)
         playerContainer.y = (rootContainer.height - popH - dp(68)).toFloat().coerceAtLeast(0f)
         playerContainer.invalidateOutline()
-        btnPopupPlayPause.text = if (wasPlaying) "⏸" else "▶"
+        btnPopupPlayPause.setImageDrawable(if (wasPlaying) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
         popupOverlay.visibility = View.VISIBLE
         popupOverlay.bringToFront()
         updatePopupProgress(PlayBridge.positionMs, PlayBridge.durationMs)
@@ -913,10 +916,12 @@ class MainActivity : AppCompatActivity() {
         if (customFullscreenView != null) exitFullscreen()
         isPlayerVisible = false
         isPopupMode = false
+        updateNavTabs("home")
         popupOverlay.visibility = View.GONE
         playerContainer.visibility = View.GONE
         playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})();", null)
         playerWebView.loadUrl("about:blank")
+        PlayBridge.serviceRunning = false
         PlayBridge.update("", "PlayTube", "YouTube", false, 0L, 0L)
         try { stopService(Intent(this, BackgroundPlayService::class.java)) } catch (_: Exception) {}
     }
@@ -944,6 +949,7 @@ class MainActivity : AppCompatActivity() {
             val i = Intent(this, BackgroundPlayService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, i)
             else startService(i)
+            PlayBridge.serviceRunning = true
         } catch (_: Exception) {}
     }
 
@@ -1069,10 +1075,34 @@ class MainActivity : AppCompatActivity() {
                 document.head.appendChild(s);
             }
             injectCss();
+            document.addEventListener('DOMContentLoaded', injectCss);
             var lastAppliedVid = '', wasAd = false, lastSync = 0;
             function apply144pOnce(p, vid) {
                 if (!p || !vid || lastAppliedVid === vid) return;
                 try { if (typeof p.setPlaybackQuality === 'function') p.setPlaybackQuality('tiny'); lastAppliedVid = vid; } catch(e) {}
+            }
+            function hookVideo(v) {
+                if (!v || v.__ptFast) return;
+                v.__ptFast = true;
+                v.addEventListener('pause', function() {
+                    if (location.pathname.indexOf('/shorts/') === 0) return;
+                    var p = document.querySelector('#movie_player, .html5-video-player');
+                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
+                    if (!isAd && !v.ended && Date.now() < (window.__ptKeepPlayingUntil || 0)) {
+                        setTimeout(function() { if (v.paused && !v.ended) { v.muted = false; v.play().catch(function(){}); } }, 150);
+                    }
+                });
+                v.addEventListener('loadedmetadata', function() {
+                    if (location.pathname.indexOf('/shorts/') === 0) return;
+                    var p = document.querySelector('#movie_player, .html5-video-player');
+                    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
+                    var vid = '';
+                    try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
+                    if (!isAd) {
+                        apply144pOnce(p, vid);
+                        if (v.paused && !v.ended) { v.muted = false; v.play().catch(function(){}); }
+                    }
+                });
             }
             setInterval(function() {
                 injectCss();
@@ -1112,6 +1142,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 var p2 = document.querySelector('#movie_player, .html5-video-player');
                 var v2 = document.querySelector('video');
+                if (v2) hookVideo(v2);
                 if (v2 && window.PlayTubeBridge) {
                     var vid = '';
                     try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
