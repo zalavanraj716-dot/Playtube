@@ -897,7 +897,7 @@ class MainActivity : AppCompatActivity() {
                     playerContainer.x = (ev.rawX + dX).coerceIn(dp(6).toFloat(), (maxX - dp(6)).coerceAtLeast(0f))
                     playerContainer.y = (ev.rawY + dY).coerceIn(dp(6).toFloat(), (maxY - dp(6)).coerceAtLeast(0f))
                 }
-                MotionEvent.ACTION_UP -> if (!moved) expandFromPopup()
+                MotionEvent.ACTION_UP -> if (!moved) expandFromPopup() else AppPrefs.savePopupPos(this, playerContainer.x, playerContainer.y)
             }
             true
         }
@@ -946,7 +946,7 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyTheme()
-        if (isPlayerVisible && PlayBridge.isPlaying) keepVideoPlayingAfterRotate()
+        if (isPlayerVisible) keepVideoPlayingAfterRotate()
         if (isPopupMode) {
             rootContainer.post {
                 val maxX = (rootContainer.width - playerContainer.width).toFloat().coerceAtLeast(0f)
@@ -1029,8 +1029,12 @@ class MainActivity : AppCompatActivity() {
         setPlayerBoxFull(true)
         val popW = dp(176); val popH = dp(100)
         playerContainer.layoutParams = FrameLayout.LayoutParams(popW, popH)
-        playerContainer.x = (rootContainer.width - popW - dp(12)).toFloat().coerceAtLeast(0f)
-        playerContainer.y = (rootContainer.height - popH - dp(68)).toFloat().coerceAtLeast(0f)
+        val maxX = (rootContainer.width - popW - dp(6)).toFloat().coerceAtLeast(0f)
+        val maxY = (rootContainer.height - popH - dp(6)).toFloat().coerceAtLeast(0f)
+        val savedX = AppPrefs.getPopupX(this)
+        val savedY = AppPrefs.getPopupY(this)
+        playerContainer.x = if (savedX >= 0f) savedX.coerceIn(dp(6).toFloat(), maxX) else (rootContainer.width - popW - dp(12)).toFloat().coerceAtLeast(0f)
+        playerContainer.y = if (savedY >= 0f) savedY.coerceIn(dp(6).toFloat(), maxY) else (rootContainer.height - popH - dp(68)).toFloat().coerceAtLeast(0f)
         playerContainer.animate().cancel()
         playerContainer.scaleX = 1.18f; playerContainer.scaleY = 1.18f; playerContainer.translationY = -dp(64).toFloat(); playerContainer.alpha = 0.72f
         playerContainer.invalidateOutline()
@@ -1135,10 +1139,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun exitFullscreen() {
-        val wasPlaying = PlayBridge.isPlaying
-        if (wasPlaying) {
-            playerWebView.evaluateJavascript("(function(){window.__ptKeepPlayingUntil=Date.now()+3500;})();", null)
-        }
+        playerWebView.evaluateJavascript("(function(){window.__ptKeepPlayingUntil=Date.now()+4000;})();", null)
         fullscreenContainer.removeAllViews(); fullscreenContainer.visibility = View.GONE
         fsGestures?.reset(); applyFullscreenZoom(false)
         customFullscreenView = null
@@ -1146,7 +1147,8 @@ class MainActivity : AppCompatActivity() {
         customViewCallback = null
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         applyFullscreenCutout(false)
-        if (wasPlaying) keepVideoPlayingAfterRotate()
+        playerWebView.onResume()
+        if (isPlayerVisible) keepVideoPlayingAfterRotate()
     }
 
     private fun emptyResponse() = WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
@@ -1190,6 +1192,9 @@ class MainActivity : AppCompatActivity() {
                 document.addEventListener('webkitvisibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
                 window.addEventListener('blur', function(e) { e.stopImmediatePropagation(); }, true);
+                function onFsCh(){ window.__ptKeepPlayingUntil = Date.now() + 4000; setTimeout(function(){ if(window.__ptSafePlay) window.__ptSafePlay(); }, 180); setTimeout(function(){ if(window.__ptSafePlay) window.__ptSafePlay(); }, 550); }
+                document.addEventListener('fullscreenchange', onFsCh, true);
+                document.addEventListener('webkitfullscreenchange', onFsCh, true);
             } catch(e) {}
             try {
                 var origPause = HTMLMediaElement.prototype.pause;

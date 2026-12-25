@@ -42,4 +42,20 @@ object AppPrefs {
             .remove("watch_history_v1")
             .apply()
     }
+
+    private const val KEY_POPUP_X = "popup_pos_x"
+    private const val KEY_POPUP_Y = "popup_pos_y"
+
+    fun savePopupPos(ctx: Context, x: Float, y: Float) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .putFloat(KEY_POPUP_X, x)
+            .putFloat(KEY_POPUP_Y, y)
+            .apply()
+    }
+
+    fun getPopupX(ctx: Context): Float =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getFloat(KEY_POPUP_X, -1f)
+
+    fun getPopupY(ctx: Context): Float =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getFloat(KEY_POPUP_Y, -1f)
 }
