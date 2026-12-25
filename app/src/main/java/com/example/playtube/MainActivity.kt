@@ -514,42 +514,6 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        val redPaint = Paint().apply { color = Color.parseColor("#DC2626") }
-        val trashIcon = AppIcons.trash(dp(20), Color.WHITE)
-        val iconSize = dp(20); val iconMargin = dp(20)
-        ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT) {
-            override fun getSwipeDirs(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int {
-                val pos = vh.bindingAdapterPosition
-                return if (pos == RecyclerView.NO_POSITION || !searchAdapter.isHistoryAt(pos)) 0 else super.getSwipeDirs(rv, vh)
-            }
-            override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, t: RecyclerView.ViewHolder) = false
-            override fun onChildDraw(c: Canvas, rv: RecyclerView, vh: RecyclerView.ViewHolder, dX: Float, dY: Float, actionState: Int, isCurrentlyActive: Boolean) {
-                val v = vh.itemView
-                if (dX != 0f) {
-                    val ratio = (abs(dX) / v.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    redPaint.alpha = (ratio * 225).toInt().coerceIn(50, 235)
-                    val cy = (v.top + v.bottom) / 2
-                    val top = cy - iconSize / 2; val bot = cy + iconSize / 2
-                    if (dX > 0) {
-                        c.drawRect(v.left.toFloat(), v.top.toFloat(), v.left + dX, v.bottom.toFloat(), redPaint)
-                        if (dX > iconMargin + iconSize) { trashIcon.setBounds(v.left + iconMargin, top, v.left + iconMargin + iconSize, bot); trashIcon.draw(c) }
-                    } else {
-                        c.drawRect(v.right + dX, v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat(), redPaint)
-                        if (-dX > iconMargin + iconSize) { trashIcon.setBounds(v.right - iconMargin - iconSize, top, v.right - iconMargin, bot); trashIcon.draw(c) }
-                    }
-                    v.alpha = (1f - ratio * 0.45f).coerceIn(0.35f, 1f)
-                }
-                super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive)
-            }
-            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) { super.clearView(rv, vh); vh.itemView.alpha = 1f }
-            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
-                val pos = vh.bindingAdapterPosition
-                val item = searchAdapter.getItemAt(pos) ?: return
-                SearchHistoryStore.remove(this@MainActivity, item.text)
-                searchAdapter.removeAt(pos)
-                if (SearchHistoryStore.getAll(this@MainActivity).isEmpty()) swipeHint.visibility = View.GONE
-            }
-        }).attachToRecyclerView(searchRecycler)
 
         searchOverlay.addView(searchRecycler)
         rootContainer.addView(searchOverlay)
