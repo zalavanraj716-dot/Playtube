@@ -9,6 +9,14 @@ object AppPrefs {
     private const val KEY_QUALITY = "default_quality"
     private const val KEY_SLEEP_MIN = "sleep_timer_min"
     private const val KEY_WATCH_HIST = "watch_history_v1"
+    private const val KEY_DARK_MODE = "dark_mode_v1"
+
+    fun isDarkMode(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_DARK_MODE, true)
+
+    fun setDarkMode(ctx: Context, dark: Boolean) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(KEY_DARK_MODE, dark).apply()
+    }
 
     fun getQuality(ctx: Context): String =
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_QUALITY, "tiny") ?: "tiny"

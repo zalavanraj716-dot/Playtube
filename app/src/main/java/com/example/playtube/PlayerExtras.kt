@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -20,14 +19,14 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 object YoutubeLinkHelper {
     private val urlRegex = Regex("""https?://(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)/[^\s]+""", RegexOption.IGNORE_CASE)
@@ -42,7 +41,6 @@ object YoutubeLinkHelper {
         val uri = try { Uri.parse(raw.trim()) } catch (_: Exception) { return null }
         val host = uri.host?.lowercase() ?: return null
         if (!host.contains("youtube.com") && !host.contains("youtu.be")) return null
-
         val path = uri.path.orEmpty()
         if (host.contains("youtu.be")) {
             val id = path.trim('/').substringBefore('/')
@@ -89,6 +87,7 @@ object YoutubeLinkHelper {
 
 class FullscreenGestureController(
     private val activity: AppCompatActivity,
+    private val onPinchStart: () -> Unit,
     private val onZoomChanged: (Boolean) -> Unit
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -96,18 +95,14 @@ class FullscreenGestureController(
     private var hideTask: Runnable? = null
     private var isZoomed = false
     private var pinching = false
-    private var swipingMode = 0 // 0=none, 1=brightness, 2=volume
-    private var startX = 0f
-    private var startY = 0f
-    private var startVal = 0f
-    private var sendingCancel = false
+    private var sentCancel = false
 
     private val scaleDetector = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         private var factor = 1f
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
             pinching = true
-            swipingMode = 0
             factor = 1f
+            onPinchStart()
             return true
         }
         override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -124,7 +119,7 @@ class FullscreenGestureController(
             return true
         }
         override fun onScaleEnd(detector: ScaleGestureDetector) {
-            handler.postDelayed({ pinching = false }, 180L)
+            handler.postDelayed({ pinching = false; sentCancel = false }, 220L)
         }
     })
 
@@ -139,16 +134,10 @@ class FullscreenGestureController(
             setPadding(dp(16), dp(8), dp(16), dp(8))
             visibility = View.GONE
             elevation = dp(30).toFloat()
-            background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
-                setColor(Color.parseColor("#CC14141A"))
-                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            background = AppTheme.glassRect(Color.parseColor("#CC222230"), Color.parseColor("#CC14141E"), Color.parseColor("#44FFFFFF"), dp(20).toFloat(), dp(1))
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(24)
             }
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            ).apply { topMargin = dp(26) }
         }
         container.addView(hudView)
     }
@@ -156,10 +145,12 @@ class FullscreenGestureController(
     fun showHud(msg: String) {
         val h = hudView ?: return
         h.text = msg
+        h.alpha = 0f
         h.visibility = View.VISIBLE
         h.bringToFront()
+        h.animate().alpha(1f).setDuration(120L).start()
         hideTask?.let { handler.removeCallbacks(it) }
-        val r = Runnable { h.visibility = View.GONE }
+        val r = Runnable { h.animate().alpha(0f).setDuration(160L).withEndAction { h.visibility = View.GONE }.start() }
         hideTask = r
         handler.postDelayed(r, 1100L)
     }
@@ -167,69 +158,27 @@ class FullscreenGestureController(
     fun reset() {
         isZoomed = false
         pinching = false
-        swipingMode = 0
+        sentCancel = false
         hudView?.visibility = View.GONE
     }
 
     fun onTouchEvent(ev: MotionEvent, superDispatch: (MotionEvent) -> Boolean): Boolean {
-        if (sendingCancel) return false
         if (ev.pointerCount >= 2 || pinching) {
+            if (!sentCancel) {
+                sentCancel = true
+                onPinchStart()
+                val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                superDispatch(cancel)
+                cancel.recycle()
+            }
             scaleDetector.onTouchEvent(ev)
             if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
                 pinching = false
+                sentCancel = false
             }
             return true
         }
         scaleDetector.onTouchEvent(ev)
-        val dm = activity.resources.displayMetrics
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                startX = ev.rawX; startY = ev.rawY; swipingMode = 0
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val dx = ev.rawX - startX
-                val dy = startY - ev.rawY
-                if (swipingMode == 0 && startY > dm.heightPixels * 0.16f && startY < dm.heightPixels * 0.80f) {
-                    if (abs(dy) > dp(26) && abs(dy) > abs(dx) * 1.6f) {
-                        val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
-                        sendingCancel = true
-                        superDispatch(cancel)
-                        sendingCancel = false
-                        cancel.recycle()
-                        if (startX < dm.widthPixels * 0.5f) {
-                            swipingMode = 1
-                            val cur = activity.window.attributes.screenBrightness
-                            startVal = if (cur < 0f) 0.5f else cur
-                        } else {
-                            swipingMode = 2
-                            val am = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                            startVal = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
-                        }
-                    }
-                }
-                if (swipingMode == 1) {
-                    val v = (startVal + dy / (dm.heightPixels * 0.65f)).coerceIn(0.05f, 1f)
-                    val lp = activity.window.attributes
-                    lp.screenBrightness = v
-                    activity.window.attributes = lp
-                    showHud("Brightness ${(v * 100).roundToInt()}%")
-                    return true
-                } else if (swipingMode == 2) {
-                    val am = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                    val v = (startVal + dy / (dm.heightPixels * 0.65f)).coerceIn(0f, 1f)
-                    am.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).roundToInt(), 0)
-                    showHud("Volume ${(v * 100).roundToInt()}%")
-                    return true
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val wasSwiping = swipingMode != 0
-                swipingMode = 0
-                if (wasSwiping) return true
-            }
-        }
         return false
     }
 }
@@ -237,28 +186,30 @@ class FullscreenGestureController(
 object PlayTubeSettingsSheet {
     fun show(
         ctx: Context,
+        onThemeChanged: () -> Unit,
         onSettingsChanged: () -> Unit,
         onOpenVideo: (String) -> Unit
     ) {
-        fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
+        val p = AppTheme.of(ctx)
+        fun dp(v: Int) = AppTheme.dp(ctx, v)
         val dialog = Dialog(ctx)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(22))
-            background = GradientDrawable().apply {
-                cornerRadii = floatArrayOf(dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), 0f, 0f, 0f, 0f)
-                setColor(Color.parseColor("#16161C"))
+            setPadding(dp(18), dp(14), dp(18), dp(22))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
+                cornerRadii = floatArrayOf(dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), 0f, 0f, 0f, 0f)
+                setStroke(dp(1), p.barStroke)
             }
         }
 
         val handle = View(ctx).apply {
             background = GradientDrawable().apply {
                 cornerRadius = dp(4).toFloat()
-                setColor(Color.parseColor("#44FFFFFF"))
+                setColor(p.textMuted)
             }
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = dp(14)
             }
@@ -267,37 +218,75 @@ object PlayTubeSettingsSheet {
 
         fun sectionTitle(txt: String) = TextView(ctx).apply {
             text = txt
-            textSize = 13f
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#A5A5B4"))
+            setTextColor(p.textSecondary)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(12); bottomMargin = dp(8)
             }
         }
 
-        // 1. Default YouTube App Card
+        // 1. Appearance: Dark / Light Frosted Glass Switch
+        root.addView(sectionTitle("Appearance (Frosted Glass)"))
+        val themeRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        fun makeThemeBtn(isDarkBtn: Boolean, label: String): LinearLayout {
+            val active = (AppPrefs.isDarkMode(ctx) == isDarkBtn)
+            val fg = if (active) p.chipSelText else p.textPrimary
+            return LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = if (active) {
+                    GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+                } else {
+                    AppTheme.glassRect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                addView(ImageView(ctx).apply {
+                    setImageDrawable(if (isDarkBtn) AppIcons.moon(dp(18), fg) else AppIcons.sun(dp(18), fg))
+                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) }
+                })
+                addView(TextView(ctx).apply {
+                    text = label
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(fg)
+                })
+                AppTheme.attachBounce(this)
+                setOnClickListener {
+                    if (AppPrefs.isDarkMode(ctx) != isDarkBtn) {
+                        AppPrefs.setDarkMode(ctx, isDarkBtn)
+                        onThemeChanged()
+                        dialog.dismiss()
+                    }
+                }
+            }
+        }
+        themeRow.addView(makeThemeBtn(true, "Dark Mode"))
+        themeRow.addView(makeThemeBtn(false, "Light Mode"))
+        root.addView(themeRow)
+
+        // 2. Default YouTube App Card
         val defCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(Color.parseColor("#24242E"))
-                setStroke(dp(1), Color.parseColor("#28FFFFFF"))
+            background = AppTheme.glassRect(p.cardTop, p.cardBot, p.cardStroke, dp(16).toFloat(), dp(1))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(12)
             }
             addView(TextView(ctx).apply {
                 text = "Set PlayTube as Default YouTube App"
-                textSize = 15f
+                textSize = 14f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.WHITE)
+                setTextColor(p.textPrimary)
             })
             addView(TextView(ctx).apply {
-                text = "Tap here -> Supported web addresses -> Turn ON all youtube.com links"
+                text = "Tap -> Supported web addresses -> Turn ON youtube.com links"
                 textSize = 12f
-                setTextColor(Color.parseColor("#A8A8B6"))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(3)
-                }
+                setTextColor(p.textSecondary)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) }
             })
+            AppTheme.attachBounce(this, 0.96f)
             setOnClickListener {
                 dialog.dismiss()
                 YoutubeLinkHelper.openDefaultAppSettings(ctx)
@@ -305,7 +294,7 @@ object PlayTubeSettingsSheet {
         }
         root.addView(defCard)
 
-        // 2. Default Video Quality
+        // 3. Default Video Quality
         root.addView(sectionTitle("Default Video Quality"))
         val qualOpts = listOf("tiny" to "144p", "small" to "240p", "medium" to "360p", "large" to "480p", "hd720" to "720p", "auto" to "Auto")
         val qualRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
@@ -314,34 +303,25 @@ object PlayTubeSettingsSheet {
             val cur = AppPrefs.getQuality(ctx)
             qualBtns.forEach { (k, tv) ->
                 val sel = k == cur
-                tv.setTextColor(if (sel) Color.BLACK else Color.WHITE)
-                tv.background = GradientDrawable().apply {
-                    cornerRadius = dp(10).toFloat()
-                    setColor(if (sel) Color.WHITE else Color.parseColor("#262630"))
-                }
+                tv.setTextColor(if (sel) p.chipSelText else p.textPrimary)
+                tv.background = if (sel) GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(p.chipSelBg) }
+                else AppTheme.glassRect(p.chipTop, p.chipBot, p.chipStroke, dp(11).toFloat(), dp(1))
             }
         }
         qualOpts.forEach { (code, label) ->
             val tv = TextView(ctx).apply {
-                text = label
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                gravity = Gravity.CENTER
-                setPadding(dp(8), dp(8), dp(8), dp(8))
+                text = label; textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                setPadding(dp(6), dp(8), dp(6), dp(8))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) }
-                setOnClickListener {
-                    AppPrefs.setQuality(ctx, code)
-                    styleQual()
-                    onSettingsChanged()
-                }
+                AppTheme.attachBounce(this)
+                setOnClickListener { AppPrefs.setQuality(ctx, code); styleQual(); onSettingsChanged() }
             }
-            qualBtns.add(code to tv)
-            qualRow.addView(tv)
+            qualBtns.add(code to tv); qualRow.addView(tv)
         }
         styleQual()
         root.addView(qualRow)
 
-        // 3. Sleep Timer (Background Auto-Stop)
+        // 4. Sleep Timer
         root.addView(sectionTitle("Background Auto-Stop Timer"))
         val sleepOpts = listOf(30 to "30m", 60 to "1h", 120 to "2h", 300 to "5h", 0 to "Off")
         val sleepRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
@@ -350,89 +330,66 @@ object PlayTubeSettingsSheet {
             val cur = AppPrefs.getSleepMinutes(ctx)
             sleepBtns.forEach { (m, tv) ->
                 val sel = m == cur
-                tv.setTextColor(if (sel) Color.BLACK else Color.WHITE)
-                tv.background = GradientDrawable().apply {
-                    cornerRadius = dp(10).toFloat()
-                    setColor(if (sel) Color.WHITE else Color.parseColor("#262630"))
-                }
+                tv.setTextColor(if (sel) p.chipSelText else p.textPrimary)
+                tv.background = if (sel) GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(p.chipSelBg) }
+                else AppTheme.glassRect(p.chipTop, p.chipBot, p.chipStroke, dp(11).toFloat(), dp(1))
             }
         }
         sleepOpts.forEach { (mins, label) ->
             val tv = TextView(ctx).apply {
-                text = label
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                gravity = Gravity.CENTER
-                setPadding(dp(8), dp(8), dp(8), dp(8))
+                text = label; textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                setPadding(dp(6), dp(8), dp(6), dp(8))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) }
-                setOnClickListener {
-                    AppPrefs.setSleepMinutes(ctx, mins)
-                    styleSleep()
-                    onSettingsChanged()
-                }
+                AppTheme.attachBounce(this)
+                setOnClickListener { AppPrefs.setSleepMinutes(ctx, mins); styleSleep(); onSettingsChanged() }
             }
-            sleepBtns.add(mins to tv)
-            sleepRow.addView(tv)
+            sleepBtns.add(mins to tv); sleepRow.addView(tv)
         }
         styleSleep()
         root.addView(sleepRow)
 
-        // 4. Recent Watch History
+        // 5. Watch History
         val hist = AppPrefs.getWatchHistory(ctx)
         if (hist.isNotEmpty()) {
             root.addView(sectionTitle("Recently Watched (${hist.size})"))
             val histBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            hist.take(6).forEach { v ->
+            hist.take(5).forEach { v ->
                 histBox.addView(TextView(ctx).apply {
-                    text = "• ${v.title}"
-                    textSize = 13f
-                    setTextColor(Color.parseColor("#E5E5EE"))
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
+                    text = "• ${v.title}"; textSize = 13f; setTextColor(p.textPrimary); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                     setPadding(dp(6), dp(7), dp(6), dp(7))
-                    setOnClickListener {
-                        dialog.dismiss()
-                        onOpenVideo("https://m.youtube.com/watch?v=${v.id}")
-                    }
+                    setOnClickListener { dialog.dismiss(); onOpenVideo("https://m.youtube.com/watch?v=${v.id}") }
                 })
             }
             root.addView(histBox)
         }
 
-        // 5. Clear History Actions
+        // 6. Clear History Buttons
         val btnRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(14)
-            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) }
         }
         fun actionBtn(label: String, onClick: () -> Unit) = TextView(ctx).apply {
-            text = label
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#FF7A7A"))
+            text = label; textSize = 12f; setTypeface(null, Typeface.BOLD)
+            setTextColor(if (p.isDark) Color.parseColor("#FF7A7A") else Color.parseColor("#CC1F2F"))
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(10), dp(10), dp(10))
             background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#2A1A1E"))
+                cornerRadius = dp(13).toFloat()
+                setColor(if (p.isDark) Color.parseColor("#2E1A20") else Color.parseColor("#1CE62235"))
             }
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            AppTheme.attachBounce(this)
             setOnClickListener { onClick() }
         }
-        btnRow.addView(actionBtn("Clear Search History") {
-            AppPrefs.clearSearchHistory(ctx)
-            Toast.makeText(ctx, "Search history cleared", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
-        })
-        btnRow.addView(actionBtn("Clear Watch History") {
-            AppPrefs.clearWatchHistory(ctx)
-            Toast.makeText(ctx, "Watch history cleared", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
-        })
+        btnRow.addView(actionBtn("Clear Search") { AppPrefs.clearSearchHistory(ctx); Toast.makeText(ctx, "Search cleared", Toast.LENGTH_SHORT).show(); dialog.dismiss() })
+        btnRow.addView(actionBtn("Clear Watch") { AppPrefs.clearWatchHistory(ctx); Toast.makeText(ctx, "Watch history cleared", Toast.LENGTH_SHORT).show(); dialog.dismiss() })
         root.addView(btnRow)
 
-        val scroll = ScrollView(ctx).apply { addView(root) }
+        val scroll = ScrollView(ctx).apply {
+            addView(root)
+            translationY = dp(40).toFloat()
+            alpha = 0f
+        }
         dialog.setContentView(scroll)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -440,5 +397,6 @@ object PlayTubeSettingsSheet {
             setGravity(Gravity.BOTTOM)
         }
         dialog.show()
+        scroll.animate().translationY(0f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator()).start()
     }
 }

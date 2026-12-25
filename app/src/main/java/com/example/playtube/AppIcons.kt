@@ -216,4 +216,29 @@ object AppIcons {
             )
         }
     }
+
+    fun sun(sizePx: Int, color: Int = Color.WHITE): Drawable = vector(sizePx) { c, s ->
+        val p = strokePaint(color, 1.9f * s)
+        c.drawCircle(12f * s, 12f * s, 4.2f * s, p)
+        for (i in 0 until 8) {
+            val a = i * (PI / 4.0)
+            c.drawLine(
+                (12.0 + cos(a) * 6.8).toFloat() * s, (12.0 + sin(a) * 6.8).toFloat() * s,
+                (12.0 + cos(a) * 9.5).toFloat() * s, (12.0 + sin(a) * 9.5).toFloat() * s, p
+            )
+        }
+    }
+
+    fun moon(sizePx: Int, color: Int = Color.WHITE): Drawable = vector(sizePx) { c, s ->
+        val path = Path().apply {
+            moveTo(19.2f * s, 14.2f * s)
+            cubicTo(17.8f * s, 18.2f * s, 13.4f * s, 20.5f * s, 9.2f * s, 19.0f * s)
+            cubicTo(5.0f * s, 17.5f * s, 3.0f * s, 13.0f * s, 4.6f * s, 8.8f * s)
+            cubicTo(5.8f * s, 5.7f * s, 8.8f * s, 3.9f * s, 12.1f * s, 4.1f * s)
+            cubicTo(10.0f * s, 6.4f * s, 9.9f * s, 10.0f * s, 12.0f * s, 12.3f * s)
+            cubicTo(14.0f * s, 14.5f * s, 16.9f * s, 15.0f * s, 19.2f * s, 14.2f * s)
+            close()
+        }
+        c.drawPath(path, strokePaint(color, 1.9f * s))
+    }
 }

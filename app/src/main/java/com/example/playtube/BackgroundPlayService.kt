@@ -34,6 +34,7 @@ object PlayBridge {
     @Volatile var commandListener: ((String, Long) -> Unit)? = null
     @Volatile var serviceUpdater: (() -> Unit)? = null
     @Volatile var pipUpdater: (() -> Unit)? = null
+    @Volatile var timerResetter: (() -> Unit)? = null
 
     fun update(
         newVideoId: String,
@@ -121,6 +122,7 @@ class BackgroundPlayService : Service() {
             isActive = true
         }
 
+        PlayBridge.timerResetter = { mainHandler.post { releaseWakeLock(); if (PlayBridge.isPlaying) acquireWakeLock() } }
         PlayBridge.serviceUpdater = {
             mainHandler.post {
                 fetchArtworkIfNeeded(PlayBridge.videoId)
@@ -135,6 +137,7 @@ class BackgroundPlayService : Service() {
             isStopping = true
             PlayBridge.serviceRunning = false
             PlayBridge.serviceUpdater = null
+        PlayBridge.timerResetter = null
             mainHandler.removeCallbacksAndMessages(null)
             mediaSession.isActive = false
             PlayBridge.commandListener?.invoke("STOP", 0L)
@@ -302,6 +305,7 @@ class BackgroundPlayService : Service() {
         isStopping = true
             PlayBridge.serviceRunning = false
         PlayBridge.serviceUpdater = null
+        PlayBridge.timerResetter = null
         mainHandler.removeCallbacksAndMessages(null)
         getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
         mediaSession.isActive = false

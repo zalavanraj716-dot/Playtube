@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -33,6 +32,14 @@ class VideoFeedAdapter(
 
     private val items = mutableListOf<VideoItem>()
     private val seenIds = HashSet<String>()
+    private var isDark = true
+
+    fun setDark(dark: Boolean) {
+        if (isDark != dark) {
+            isDark = dark
+            notifyDataSetChanged()
+        }
+    }
 
     fun submit(list: List<VideoItem>) {
         items.clear()
@@ -53,28 +60,32 @@ class VideoFeedAdapter(
         if (added > 0) notifyItemRangeInserted(start, added)
     }
 
-    private fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
+    private fun dp(ctx: Context, v: Int): Int = AppTheme.dp(ctx, v)
 
     class VH(
-        root: View,
+        val card: LinearLayout,
+        val thumbBox: FrameLayout,
         val thumb: ImageView,
         val badge: TextView,
+        val avatarBox: FrameLayout,
         val avatarLetter: TextView,
         val avatarImg: ImageView,
         val title: TextView,
         val meta: TextView
-    ) : RecyclerView.ViewHolder(root)
+    ) : RecyclerView.ViewHolder(card)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val ctx = parent.context
-        val root = LinearLayout(ctx).apply {
+        val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 12))
-            layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setPadding(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 12))
+            layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6))
+            }
         }
+        AppTheme.attachBounce(card, 0.985f)
 
         val thumbBox = AspectRatio16x9Box(ctx).apply {
-            setBackgroundColor(Color.parseColor("#1E1E24"))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
@@ -93,24 +104,22 @@ class VideoFeedAdapter(
             textSize = 11f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(ctx, 6).toFloat()
-                setColor(Color.parseColor("#CC000000"))
-            }
+            setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3))
+            background = AppTheme.glassRect(Color.parseColor("#BF1A1A24"), Color.parseColor("#CC0D0D14"), Color.parseColor("#38FFFFFF"), dp(8).toFloat(), dp(1))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
                 setMargins(0, 0, dp(ctx, 8), dp(ctx, 8))
             }
         }
         thumbBox.addView(thumb)
         thumbBox.addView(badge)
-        root.addView(thumbBox)
+        card.addView(thumbBox)
 
         val infoRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(ctx, 10)
+                setMargins(dp(ctx, 2), dp(ctx, 10), dp(ctx, 2), 0)
             }
         }
 
@@ -120,19 +129,12 @@ class VideoFeedAdapter(
                 topMargin = dp(ctx, 2)
             }
             outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setOval(0, 0, view.width, view.height)
-                }
+                override fun getOutline(view: View, outline: Outline) { outline.setOval(0, 0, view.width, view.height) }
             }
             clipToOutline = true
-            setBackgroundColor(Color.parseColor("#2A2A34"))
         }
-
         val avatarLetter = TextView(ctx).apply {
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+            textSize = 15f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         val avatarImg = ImageView(ctx).apply {
@@ -147,32 +149,30 @@ class VideoFeedAdapter(
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val title = TextView(ctx).apply {
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F5F5F7"))
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
+            textSize = 15f; setTypeface(null, Typeface.BOLD); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         }
         val meta = TextView(ctx).apply {
-            textSize = 12f
-            setTextColor(Color.parseColor("#A5A5B0"))
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(ctx, 3)
-            }
+            textSize = 12f; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(ctx, 3) }
         }
-        textCol.addView(title)
-        textCol.addView(meta)
-        infoRow.addView(avatarBox)
-        infoRow.addView(textCol)
-        root.addView(infoRow)
+        textCol.addView(title); textCol.addView(meta)
+        infoRow.addView(avatarBox); infoRow.addView(textCol)
+        card.addView(infoRow)
 
-        return VH(root, thumb, badge, avatarLetter, avatarImg, title, meta)
+        return VH(card, thumbBox, thumb, badge, avatarBox, avatarLetter, avatarImg, title, meta)
     }
 
     override fun onBindViewHolder(h: VH, pos: Int) {
+        val ctx = h.card.context
+        val p = AppTheme.palette(isDark)
         val item = items[pos]
+        h.card.background = AppTheme.glassRect(p.cardTop, p.cardBot, p.cardStroke, dp(ctx, 18).toFloat(), dp(ctx, 1))
+        h.thumbBox.setBackgroundColor(p.thumbBg)
+        h.avatarBox.setBackgroundColor(p.avatarBg)
+        h.avatarLetter.setTextColor(p.textPrimary)
+        h.title.setTextColor(p.textPrimary)
+        h.meta.setTextColor(p.textSecondary)
+
         h.title.text = item.title
         h.meta.text = item.meta
         h.avatarLetter.text = item.channel.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
@@ -180,7 +180,7 @@ class VideoFeedAdapter(
         if (item.duration.isNotBlank()) h.badge.text = item.duration
         ThumbLoader.load(item.thumbUrl, h.thumb)
         ThumbLoader.load(item.channelThumbUrl, h.avatarImg)
-        h.itemView.setOnClickListener { onClick(item) }
+        h.card.setOnClickListener { onClick(item) }
     }
 
     override fun getItemCount(): Int = items.size
@@ -192,6 +192,14 @@ class SearchSuggestionAdapter(
 ) : RecyclerView.Adapter<SearchSuggestionAdapter.VH>() {
 
     private val rows = mutableListOf<SearchRow>()
+    private var isDark = true
+
+    fun setDark(dark: Boolean) {
+        if (isDark != dark) {
+            isDark = dark
+            notifyDataSetChanged()
+        }
+    }
 
     fun submit(list: List<SearchRow>) {
         rows.clear()
@@ -209,51 +217,49 @@ class SearchSuggestionAdapter(
         }
     }
 
-    private fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
+    private fun dp(ctx: Context, v: Int): Int = AppTheme.dp(ctx, v)
 
-    class VH(root: View, val icon: ImageView, val label: TextView, val fillBtn: ImageView) : RecyclerView.ViewHolder(root)
+    class VH(val row: LinearLayout, val icon: ImageView, val label: TextView, val fillBtn: ImageView) : RecyclerView.ViewHolder(row)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val ctx = parent.context
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#0F0F0F"))
             setPadding(dp(ctx, 14), dp(ctx, 11), dp(ctx, 10), dp(ctx, 11))
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val icon = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 28), dp(ctx, 28)).apply { marginEnd = dp(ctx, 10) }
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 32), dp(ctx, 32)).apply { marginEnd = dp(ctx, 10) }
         }
         val label = TextView(ctx).apply {
-            textSize = 15f
-            setTextColor(Color.parseColor("#F1F1F4"))
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+            textSize = 15f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val fillBtn = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(AppIcons.fillUpLeft(dp(ctx, 20)))
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 38), dp(ctx, 38))
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36))
         }
-        row.addView(icon)
-        row.addView(label)
-        row.addView(fillBtn)
+        row.addView(icon); row.addView(label); row.addView(fillBtn)
         return VH(row, icon, label, fillBtn)
     }
 
     override fun onBindViewHolder(h: VH, pos: Int) {
-        val ctx = h.itemView.context
+        val ctx = h.row.context
+        val p = AppTheme.palette(isDark)
         val item = rows[pos]
-        h.itemView.alpha = 1f
+        h.row.alpha = 1f
+        h.row.setBackgroundColor(p.bg)
+        h.icon.background = AppTheme.glassOval(p.iconTop, p.iconBot, p.iconStroke, dp(ctx, 1))
         h.icon.setImageDrawable(
-            if (item.isHistory) AppIcons.history(dp(ctx, 20))
-            else AppIcons.search(dp(ctx, 19), Color.parseColor("#A5A5B0"))
+            if (item.isHistory) AppIcons.history(dp(ctx, 17), p.textSecondary)
+            else AppIcons.search(dp(ctx, 16), p.textSecondary)
         )
+        h.label.setTextColor(p.textPrimary)
         h.label.text = item.text
-        h.itemView.setOnClickListener { onSelect(item.text) }
+        h.fillBtn.setImageDrawable(AppIcons.fillUpLeft(dp(ctx, 19), p.textMuted))
+        h.row.setOnClickListener { onSelect(item.text) }
         h.fillBtn.setOnClickListener { onFill(item.text) }
     }
 
