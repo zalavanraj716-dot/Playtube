@@ -85,10 +85,12 @@ class BackgroundPlayService : Service() {
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PlayTube::BgPlayLock")
                 wakeLock?.setReferenceCounted(false)
             }
+            val mins = AppPrefs.getSleepMinutes(this)
+            val lockMs = if (mins > 0) mins * 60_000L else 12L * 60L * 60L * 1000L
             if (wakeLock?.isHeld == false) {
-                wakeLock?.acquire(fiveHourMs)
+                wakeLock?.acquire(lockMs)
                 mainHandler.removeCallbacks(autoStopRunnable)
-                mainHandler.postDelayed(autoStopRunnable, fiveHourMs)
+                if (mins > 0) mainHandler.postDelayed(autoStopRunnable, lockMs)
             }
         } catch (_: Exception) {}
     }

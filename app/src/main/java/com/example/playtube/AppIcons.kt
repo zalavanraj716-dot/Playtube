@@ -10,7 +10,10 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 
 object AppIcons {
 
@@ -196,5 +199,21 @@ object AppIcons {
         c.drawPath(body, p)
         c.drawLine(10.2f * s, 10.5f * s, 10.6f * s, 16.5f * s, p)
         c.drawLine(13.8f * s, 10.5f * s, 13.4f * s, 16.5f * s, p)
+    }
+
+    fun settings(sizePx: Int, color: Int = Color.WHITE): Drawable = vector(sizePx) { c, s ->
+        val p = strokePaint(color, 1.9f * s)
+        c.drawCircle(12f * s, 12f * s, 3.2f * s, p)
+        c.drawCircle(12f * s, 12f * s, 6.8f * s, p)
+        for (i in 0 until 8) {
+            val a = i * (PI / 4.0)
+            c.drawLine(
+                (12.0 + cos(a) * 6.9).toFloat() * s,
+                (12.0 + sin(a) * 6.9).toFloat() * s,
+                (12.0 + cos(a) * 9.6).toFloat() * s,
+                (12.0 + sin(a) * 9.6).toFloat() * s,
+                p
+            )
+        }
     }
 }
