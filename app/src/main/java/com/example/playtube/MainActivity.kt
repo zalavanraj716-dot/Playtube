@@ -895,7 +895,9 @@ class MainActivity : AppCompatActivity() {
                     val maxX = (rootContainer.width - playerContainer.width).toFloat().coerceAtLeast(0f)
                     val maxY = (rootContainer.height - playerContainer.height).toFloat().coerceAtLeast(0f)
                     playerContainer.x = (ev.rawX + dX).coerceIn(dp(6).toFloat(), (maxX - dp(6)).coerceAtLeast(0f))
-                    playerContainer.y = (ev.rawY + dY).coerceIn(dp(6).toFloat(), (maxY - dp(6)).coerceAtLeast(0f))
+                    val minPopY = dp(92).toFloat()
+                    val maxPopY = (maxY - dp(88)).coerceAtLeast(minPopY)
+                    playerContainer.y = (ev.rawY + dY).coerceIn(minPopY, maxPopY)
                 }
                 MotionEvent.ACTION_UP -> if (!moved) expandFromPopup() else AppPrefs.savePopupPos(this, playerContainer.x, playerContainer.y)
             }
@@ -952,7 +954,9 @@ class MainActivity : AppCompatActivity() {
                 val maxX = (rootContainer.width - playerContainer.width).toFloat().coerceAtLeast(0f)
                 val maxY = (rootContainer.height - playerContainer.height).toFloat().coerceAtLeast(0f)
                 playerContainer.x = playerContainer.x.coerceIn(dp(6).toFloat(), (maxX - dp(6)).coerceAtLeast(0f))
-                playerContainer.y = playerContainer.y.coerceIn(dp(6).toFloat(), (maxY - dp(6)).coerceAtLeast(0f))
+                val minPopY = dp(92).toFloat()
+                val maxPopY = (maxY - dp(88)).coerceAtLeast(minPopY)
+                playerContainer.y = playerContainer.y.coerceIn(minPopY, maxPopY)
             }
         }
     }
@@ -1050,16 +1054,20 @@ class MainActivity : AppCompatActivity() {
         setPlayerBoxFull(true)
         val popW = dp(176); val popH = dp(100)
         playerContainer.layoutParams = FrameLayout.LayoutParams(popW, popH)
-        val maxX = (rootContainer.width - popW - dp(6)).toFloat().coerceAtLeast(0f)
-        val maxY = (rootContainer.height - popH - dp(6)).toFloat().coerceAtLeast(0f)
+        val minPopX = dp(8).toFloat()
+        val maxPopX = (rootContainer.width - popW - dp(8)).toFloat().coerceAtLeast(minPopX)
+        val minPopY = dp(92).toFloat()
+        val maxPopY = (rootContainer.height - popH - dp(88)).toFloat().coerceAtLeast(minPopY)
         val savedX = AppPrefs.getPopupX(this)
         val savedY = AppPrefs.getPopupY(this)
-        playerContainer.x = if (savedX >= 0f) savedX.coerceIn(dp(6).toFloat(), maxX) else (rootContainer.width - popW - dp(12)).toFloat().coerceAtLeast(0f)
-        playerContainer.y = if (savedY >= 0f) savedY.coerceIn(dp(6).toFloat(), maxY) else (rootContainer.height - popH - dp(68)).toFloat().coerceAtLeast(0f)
+        val targetX = if (savedX >= 0f) savedX.coerceIn(minPopX, maxPopX) else (rootContainer.width - popW - dp(12)).toFloat().coerceAtLeast(minPopX)
+        val targetY = if (savedY >= 0f) savedY.coerceIn(minPopY, maxPopY) else maxPopY
         playerContainer.animate().cancel()
-        playerContainer.scaleX = 1.18f; playerContainer.scaleY = 1.18f; playerContainer.translationY = -dp(64).toFloat(); playerContainer.alpha = 0.72f
+        playerContainer.x = targetX
+        playerContainer.y = (targetY - dp(24)).coerceAtLeast(minPopY)
+        playerContainer.scaleX = 1.12f; playerContainer.scaleY = 1.12f; playerContainer.alpha = 0.72f
         playerContainer.invalidateOutline()
-        playerContainer.animate().scaleX(1f).scaleY(1f).translationY(0f).alpha(1f).setDuration(230L).setInterpolator(DecelerateInterpolator(1.8f)).withLayer().start()
+        playerContainer.animate().scaleX(1f).scaleY(1f).y(targetY).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).withLayer().start()
         btnPopupPlayPause.setImageDrawable(if (wasPlaying) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
         popupOverlay.alpha = 0f; popupOverlay.visibility = View.VISIBLE; popupOverlay.bringToFront()
         popupOverlay.animate().alpha(1f).setDuration(180L).withLayer().start()
@@ -1160,7 +1168,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun exitFullscreen() {
-        playerWebView.evaluateJavascript("(function(){window.__ptKeepPlayingUntil=Date.now()+4000;})();", null)
+        playerWebView.evaluateJavascript("(function(){window.__ptUserPaused=0;window.__ptKeepPlayingUntil=Date.now()+5000;})();", null)
         fullscreenContainer.removeAllViews(); fullscreenContainer.visibility = View.GONE
         fsGestures?.reset(); applyFullscreenZoom(false)
         customFullscreenView = null
@@ -1169,7 +1177,19 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         applyFullscreenCutout(false)
         playerWebView.onResume()
-        if (isPlayerVisible) keepVideoPlayingAfterRotate()
+        playerWebView.resumeTimers()
+        if (isPlayerVisible) {
+            keepVideoPlayingAfterRotate()
+            playerWebView.postDelayed({
+                if (isPlayerVisible) {
+                    playerWebView.onResume()
+                    keepVideoPlayingAfterRotate()
+                }
+            }, 450L)
+            playerWebView.postDelayed({
+                if (isPlayerVisible) keepVideoPlayingAfterRotate()
+            }, 950L)
+        }
     }
 
     private fun emptyResponse() = WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
