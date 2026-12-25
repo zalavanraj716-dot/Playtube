@@ -359,6 +359,7 @@ object PlayerJsBuilder {
             window.__ptCancelHold = cancelHold;
             document.addEventListener('touchstart', function(e) {
                 if (!e.touches || e.touches.length !== 1) { cancelHold(); return; }
+                if (e.target && e.target.closest && e.target.closest('button, input, .ytp-progress-bar-container, .player-controls-bottom, .progress-bar-line, .ytm-progress-bar')) { cancelHold(); return; }
                 var t = e.touches[0];
                 hx = t.clientX; hy = t.clientY;
                 if (holdTimer) clearTimeout(holdTimer);
@@ -438,13 +439,23 @@ object PlayerJsBuilder {
                         var title = (tEl && tEl.innerText.trim()) ? tEl.innerText.trim() : document.title.replace(' - YouTube', '').trim();
                         var ch = (cEl && cEl.innerText.trim()) ? cEl.innerText.trim().split('\n')[0]
                             : ((window.ytInitialPlayerResponse && ytInitialPlayerResponse.videoDetails && ytInitialPlayerResponse.videoDetails.author) ? ytInitialPlayerResponse.videoDetails.author : 'YouTube');
+                        var avEl = document.querySelector('ytm-slim-owner-renderer img, ytm-video-owner-renderer img, .slim-owner-icon-and-title img');
+                        var avUrl = (avEl && avEl.src) ? avEl.src : '';
+                        var desc = '';
+                        try {
+                            if (window.ytInitialPlayerResponse && ytInitialPlayerResponse.videoDetails && ytInitialPlayerResponse.videoDetails.shortDescription) {
+                                desc = String(ytInitialPlayerResponse.videoDetails.shortDescription).slice(0, 600);
+                            }
+                        } catch(e) {}
                         PlayTubeBridge.onVideoState(
                             vid,
                             title || 'PlayTube',
                             ch || 'YouTube',
                             playing,
                             Math.floor((v.currentTime || 0) * 1000),
-                            Math.floor((isFinite(v.duration) ? v.duration : 0) * 1000)
+                            Math.floor((isFinite(v.duration) ? v.duration : 0) * 1000),
+                            avUrl,
+                            desc
                         );
                     }
                 }
@@ -455,6 +466,8 @@ object PlayerJsBuilder {
 }
 
 object VideoSettingsSheet {
+    fun qualityLabel(code: String): String = qualityNames[code] ?: code.uppercase(Locale.US)
+
     private val qualityNames = mapOf(
         "auto" to "Auto",
         "hd2160" to "4K",
@@ -477,7 +490,8 @@ object VideoSettingsSheet {
         onSelectSpeed: (Float) -> Unit,
         onToggleLoop: (Boolean) -> Unit,
         onToggleCaptions: () -> Unit,
-        onOpenAppSettings: () -> Unit
+        onOpenAppSettings: () -> Unit,
+        onDismiss: () -> Unit = {}
     ) {
         val p = AppTheme.of(ctx)
         fun dp(v: Int) = AppTheme.dp(ctx, v)
@@ -586,6 +600,7 @@ object VideoSettingsSheet {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             setGravity(Gravity.BOTTOM)
         }
+        dialog.setOnDismissListener { onDismiss() }
         dialog.show()
         scroll.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.6f)).withLayer().start()
     }
