@@ -54,14 +54,22 @@ object AppIcons {
     }
 
     fun logo(sizePx: Int): Drawable = vector(sizePx) { c, s ->
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 3f * s, 24f * s, 21f * s, Color.parseColor("#FF2E2E"), Color.parseColor("#C8001A"), Shader.TileMode.CLAMP)
+        val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, 1f * s, 24f * s, 23f * s, Color.parseColor("#FFFFFF"), Color.parseColor("#E3E8F4"), Shader.TileMode.CLAMP)
         }
-        c.drawRoundRect(RectF(1f * s, 4f * s, 23f * s, 20f * s), 5.5f * s, 5.5f * s, bg)
+        c.drawRoundRect(RectF(0.8f * s, 2.2f * s, 23.2f * s, 21.8f * s), 6.2f * s, 6.2f * s, frame)
+        val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(3f * s, 5f * s, 21f * s, 19f * s, Color.parseColor("#FF4B66"), Color.parseColor("#CC0024"), Shader.TileMode.CLAMP)
+        }
+        c.drawRoundRect(RectF(3.2f * s, 5.4f * s, 20.8f * s, 18.6f * s), 4.2f * s, 4.2f * s, pill)
+        val gloss = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(12f * s, 5.4f * s, 12f * s, 12.2f * s, Color.parseColor("#55FFFFFF"), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        }
+        c.drawRoundRect(RectF(3.8f * s, 5.9f * s, 20.2f * s, 11.8f * s), 3.6f * s, 3.6f * s, gloss)
         val tri = Path().apply {
-            moveTo(9.8f * s, 8.6f * s)
-            lineTo(16.4f * s, 12f * s)
-            lineTo(9.8f * s, 15.4f * s)
+            moveTo(10.1f * s, 9.0f * s)
+            lineTo(15.6f * s, 12.0f * s)
+            lineTo(10.1f * s, 15.0f * s)
             close()
         }
         c.drawPath(tri, fillPaint(Color.WHITE))
