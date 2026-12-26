@@ -24,6 +24,7 @@ import android.view.Window
 import android.view.animation.DecelerateInterpolator
 import android.webkit.WebResourceResponse
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -645,23 +646,23 @@ object VideoSettingsSheet {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(18))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(24).toFloat(), dp(1), p.isDark)
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
         }
         root.addView(TextView(ctx).apply {
-            text = "Video Settings"; textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+            text = "Video Settings"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
         })
 
         fun sectionTitle(label: String) = TextView(ctx).apply {
-            text = label; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(6) }
+            text = label; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6); bottomMargin = dp(4) }
         }
 
         fun makeChip(label: String, selected: Boolean, onClick: () -> Unit) = TextView(ctx).apply {
-            text = label; textSize = 13f; setTypeface(null, Typeface.BOLD)
+            text = label; textSize = 11.5f; setTypeface(null, Typeface.BOLD)
             setTextColor(if (selected) p.chipSelText else p.textPrimary)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(11), dp(6), dp(11), dp(6))
             background = if (selected) {
                 GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
             } else {
@@ -746,8 +747,7 @@ object VideoSettingsSheet {
         dialog.setContentView(scroll)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            val w = (ctx.resources.displayMetrics.widthPixels * 0.92f).toInt().coerceAtMost(dp(440))
-            setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setLayout(UiIcons.compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
             setGravity(Gravity.CENTER)
         }
         dialog.setOnDismissListener { onDismiss() }
@@ -914,41 +914,53 @@ object AudioOutputSheet {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(18))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(24).toFloat(), dp(1), p.isDark)
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
         }
         root.addView(TextView(ctx).apply {
-            text = "Audio Output"; textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+            text = "Audio Output"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
         })
 
         options.forEach { opt ->
             val active = if (opt.isSpeaker) (forcedSpeaker || !hasExternal) else (!forcedSpeaker)
             val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), dp(11), dp(14), dp(11))
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(11), dp(8), dp(11), dp(8))
                 background = if (active) {
-                    GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(p.chipSelBg) }
+                    GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
                 } else {
-                    PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
+                    PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
                 }
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
                 AppTheme.attachBounce(this)
                 setOnClickListener {
                     routeToOption(ctx, opt, hasExternal)
                     dialog.dismiss()
                 }
             }
-            row.addView(TextView(ctx).apply {
-                text = if (active) "✓  ${opt.label}" else opt.label
-                textSize = 14f; setTypeface(null, Typeface.BOLD)
+            val txtCol = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            txtCol.addView(TextView(ctx).apply {
+                text = opt.label
+                textSize = 12.5f; setTypeface(null, Typeface.BOLD)
                 setTextColor(if (active) p.chipSelText else p.textPrimary)
             })
-            row.addView(TextView(ctx).apply {
+            txtCol.addView(TextView(ctx).apply {
                 text = opt.subtitle
-                textSize = 11f
+                textSize = 10.5f
                 setTextColor(if (active) p.chipSelText else p.textSecondary)
             })
+            row.addView(txtCol)
+            if (active) {
+                row.addView(ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER
+                    setImageDrawable(UiIcons.check(dp(16), p.chipSelText))
+                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+                })
+            }
             root.addView(row)
         }
 
@@ -974,8 +986,7 @@ object AudioOutputSheet {
         dialog.setContentView(scroll)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            val w = (ctx.resources.displayMetrics.widthPixels * 0.90f).toInt().coerceAtMost(dp(420))
-            setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setLayout(UiIcons.compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
             setGravity(Gravity.CENTER)
         }
         dialog.setOnDismissListener { onDismiss() }

@@ -107,7 +107,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var browseHeaderBox: LinearLayout
     private lateinit var topBar: LinearLayout
     private lateinit var topTitle: TextView
-    private lateinit var btnFavorites: TextView
+    private lateinit var btnFavorites: ImageView
     private lateinit var btnSearch: ImageView
     private lateinit var btnSettings: ImageView
     private lateinit var chipScroll: HorizontalScrollView
@@ -150,26 +150,26 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnWatchSettings: ImageView
     private lateinit var btnWatchMinimize: ImageView
     private lateinit var btnWatchShare: ImageView
-    private lateinit var pillMusicMode: TextView
-    private lateinit var pillFavorite: TextView
-    private lateinit var pillEq: TextView
-    private lateinit var pillShuffle: TextView
-    private lateinit var pillRepeat: TextView
-    private lateinit var pillAutoplay: TextView
-    private lateinit var pillSleep: TextView
+    private lateinit var pillMusicMode: IconPillButton
+    private lateinit var pillFavorite: IconPillButton
+    private lateinit var pillEq: IconPillButton
+    private lateinit var pillShuffle: IconPillButton
+    private lateinit var pillRepeat: IconPillButton
+    private lateinit var pillAutoplay: IconPillButton
+    private lateinit var pillSleep: IconPillButton
     private lateinit var watchUpNextLabel: TextView
     private lateinit var watchRelatedRecycler: RecyclerView
     private lateinit var watchRelatedAdapter: VideoFeedAdapter
 
     private lateinit var musicModeView: MusicModeView
-    private lateinit var btnFsLock: TextView
+    private lateinit var btnFsLock: ImageView
     private lateinit var fsLockShield: FrameLayout
-    private lateinit var fsUnlockPill: TextView
+    private lateinit var fsUnlockPill: IconPillButton
 
     private lateinit var popupOverlay: FrameLayout
     private lateinit var btnPopupPlayPause: ImageView
     private lateinit var popupProgressFill: View
-    private lateinit var popupDockTab: TextView
+    private lateinit var popupDockTab: ImageView
     private lateinit var fullscreenContainer: FrameLayout
     private lateinit var waterRippleOverlay: WaterRippleOverlayView
 
@@ -634,14 +634,15 @@ class MainActivity : AppCompatActivity() {
         FavoritesSheet.show(
             this,
             onPlayAll = { list, shuffle ->
-                if (list.isEmpty()) return@show
-                val ordered = if (shuffle) list.shuffled() else list
-                isShuffleEnabled = shuffle
-                playQueue.clear()
-                if (ordered.size > 1) playQueue.addAll(ordered.subList(1, ordered.size))
-                updateQueueBadge()
-                openVideoInPlayer("https://m.youtube.com/watch?v=${ordered[0].id}", ordered[0])
-                setMusicMode(true)
+                if (list.isNotEmpty()) {
+                    val ordered = if (shuffle) list.shuffled() else list
+                    isShuffleEnabled = shuffle
+                    playQueue.clear()
+                    if (ordered.size > 1) playQueue.addAll(ordered.subList(1, ordered.size))
+                    updateQueueBadge()
+                    openVideoInPlayer("https://m.youtube.com/watch?v=${ordered[0].id}", ordered[0])
+                    setMusicMode(true)
+                }
             },
             onPlayItem = { item ->
                 openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item)
@@ -758,8 +759,8 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { openSearchOverlay() }
         }
 
-        btnFavorites = TextView(this).apply {
-            text = "♥"; textSize = 17f; gravity = Gravity.CENTER
+        btnFavorites = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(8) }
             AppTheme.attachBounce(this)
             setOnClickListener { openFavoritesSheet() }
@@ -875,7 +876,7 @@ class MainActivity : AppCompatActivity() {
         topBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
         topTitle.setTextColor(p.textPrimary)
         btnFavorites.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
-        btnFavorites.setTextColor(Color.parseColor("#FF3B5C"))
+        btnFavorites.setImageDrawable(UiIcons.heart(dp(18), Color.parseColor("#FF3B5C"), true))
         btnSearch.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnSearch.setImageDrawable(AppIcons.search(dp(19), p.textPrimary))
         btnSettings.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
@@ -920,6 +921,7 @@ class MainActivity : AppCompatActivity() {
         btnWatchShare.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnWatchShare.setImageDrawable(AppIcons.share(dp(17), p.textPrimary))
 
+        musicModeView.setLandscapeMode(isLandscapeNow())
         musicModeView.applyTheme()
         refreshMusicAndActionUi()
 
@@ -1077,11 +1079,9 @@ class MainActivity : AppCompatActivity() {
                 ellipsize = TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-            val fillBtn = TextView(this).apply {
-                this.text = "↖"
-                textSize = 15f
-                setTextColor(p.textSecondary)
-                gravity = Gravity.CENTER
+            val fillBtn = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(UiIcons.arrowTopLeft(dp(15), p.textSecondary))
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(30))
                 setOnClickListener {
                     searchInput.setText(text)
@@ -1317,7 +1317,7 @@ class MainActivity : AppCompatActivity() {
     private fun styleDockTab(leftSide: Boolean) {
         val r = dp(18).toFloat()
         val radii = if (leftSide) floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f) else floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
-        popupDockTab.text = if (leftSide) "▶" else "◀"
+                popupDockTab.setImageDrawable(UiIcons.chevronEdge(dp(16), Color.WHITE, leftSide))
         popupDockTab.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.parseColor("#E6282A3C"), Color.parseColor("#E614141E"))
@@ -1511,7 +1511,7 @@ class MainActivity : AppCompatActivity() {
             channelThumbUrl = ""
         )
         val saved = MusicPrefs.toggleFavorite(this, item)
-        Toast.makeText(this, if (saved) "Saved to Favorites ♥" else "Removed from Favorites", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (saved) "Saved to Favorites" else "Removed from Favorites", Toast.LENGTH_SHORT).show()
         refreshMusicAndActionUi()
     }
 
@@ -1525,8 +1525,8 @@ class MainActivity : AppCompatActivity() {
         playerWebView.evaluateJavascript("window.__ptSetLoop&&window.__ptSetLoop($loopOne);", null)
         val msg = when (repeatMode) {
             RepeatMode.OFF -> "Repeat: OFF"
-            RepeatMode.ALL -> "Repeat All 🔁"
-            RepeatMode.ONE -> "Repeat One 🔂"
+            RepeatMode.ALL -> "Repeat All"
+            RepeatMode.ONE -> "Repeat One"
         }
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         refreshMusicAndActionUi()
@@ -1534,7 +1534,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleShuffleMode() {
         isShuffleEnabled = !isShuffleEnabled
-        Toast.makeText(this, if (isShuffleEnabled) "Shuffle ON 🔀" else "Shuffle OFF", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (isShuffleEnabled) "Shuffle ON" else "Shuffle OFF", Toast.LENGTH_SHORT).show()
         refreshMusicAndActionUi()
     }
 
@@ -1568,32 +1568,34 @@ class MainActivity : AppCompatActivity() {
         val isFav = MusicPrefs.isFavorite(this, vid)
         val sleepMins = AppPrefs.getSleepMinutes(this)
 
-        fun stylePill(tv: TextView, active: Boolean) {
-            tv.setTextColor(if (active) p.chipSelText else p.textPrimary)
-            tv.background = if (active) {
-                GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
-            } else {
-                PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
-            }
+        fun pillBg(active: Boolean): Drawable = if (active) {
+            GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+        } else {
+            PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
         }
+        fun pillFg(active: Boolean): Int = if (active) p.chipSelText else p.textPrimary
 
-        pillFavorite.text = if (isFav) "♥ Saved" else "♡ Save"
-        pillShuffle.text = if (isShuffleEnabled) "🔀 Shuffle ON" else "🔀 Shuffle"
-        pillRepeat.text = when (repeatMode) {
-            RepeatMode.OFF -> "🔁 Repeat"
-            RepeatMode.ALL -> "🔁 All"
-            RepeatMode.ONE -> "🔂 One"
+        val eqOn = MusicPrefs.getEqPreset(this) > 0 || MusicPrefs.getBassLevel(this) > 0
+        val repOn = repeatMode != RepeatMode.OFF
+        val sleepOn = sleepMins > 0
+
+        pillMusicMode.update(UiIcons.musicNote(dp(14), pillFg(isMusicMode)), "Music", pillFg(isMusicMode), pillBg(isMusicMode))
+        pillFavorite.update(
+            UiIcons.heart(dp(14), if (isFav) Color.parseColor("#FF3B5C") else p.textPrimary, isFav),
+            if (isFav) "Saved" else "Save",
+            pillFg(isFav),
+            pillBg(isFav)
+        )
+        pillEq.update(UiIcons.equalizer(dp(14), pillFg(eqOn)), "EQ", pillFg(eqOn), pillBg(eqOn))
+        pillShuffle.update(UiIcons.shuffle(dp(14), pillFg(isShuffleEnabled)), if (isShuffleEnabled) "Shuffle ON" else "Shuffle", pillFg(isShuffleEnabled), pillBg(isShuffleEnabled))
+        val repLbl = when (repeatMode) {
+            RepeatMode.OFF -> "Repeat"
+            RepeatMode.ALL -> "Repeat All"
+            RepeatMode.ONE -> "Repeat One"
         }
-        pillAutoplay.text = if (isAutoPlayEnabled) "⚡ Autoplay" else "⚡ Auto: Off"
-        pillSleep.text = if (sleepMins > 0) "🌙 ${sleepMins}m" else "🌙 Sleep"
-
-        stylePill(pillMusicMode, isMusicMode)
-        stylePill(pillFavorite, isFav)
-        stylePill(pillEq, MusicPrefs.getEqPreset(this) > 0 || MusicPrefs.getBassLevel(this) > 0)
-        stylePill(pillShuffle, isShuffleEnabled)
-        stylePill(pillRepeat, repeatMode != RepeatMode.OFF)
-        stylePill(pillAutoplay, isAutoPlayEnabled)
-        stylePill(pillSleep, sleepMins > 0)
+        pillRepeat.update(UiIcons.repeat(dp(14), pillFg(repOn), repeatMode == RepeatMode.ONE), repLbl, pillFg(repOn), pillBg(repOn))
+        pillAutoplay.update(UiIcons.autoplay(dp(14), pillFg(isAutoPlayEnabled)), if (isAutoPlayEnabled) "Autoplay" else "Auto: Off", pillFg(isAutoPlayEnabled), pillBg(isAutoPlayEnabled))
+        pillSleep.update(UiIcons.moon(dp(14), pillFg(sleepOn)), if (sleepOn) "${sleepMins}m" else "Sleep", pillFg(sleepOn), pillBg(sleepOn))
 
         if (::musicModeView.isInitialized) {
             musicModeView.updateState(
@@ -1772,7 +1774,7 @@ class MainActivity : AppCompatActivity() {
                             onToggleLoop = { on ->
                                 repeatMode = if (on) RepeatMode.ONE else RepeatMode.OFF
                                 playerWebView.evaluateJavascript("window.__ptSetLoop&&window.__ptSetLoop($on);", null)
-                                Toast.makeText(this@MainActivity, if (on) "Loop ON 🔂" else "Loop OFF", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@MainActivity, if (on) "Loop ON" else "Loop OFF", Toast.LENGTH_SHORT).show()
                                 refreshMusicAndActionUi()
                             },
                             onToggleCaptions = {
@@ -2030,22 +2032,21 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
         }
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun makeWatchPill(label: String, onClick: () -> Unit) = TextView(this).apply {
-            text = label; textSize = 12f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+        fun makeWatchPill(label: String, onClick: () -> Unit) = IconPillButton(this, label, onClick).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(7) }
-            AppTheme.attachBounce(this)
-            setOnClickListener { onClick() }
         }
-        pillMusicMode = makeWatchPill("🎵 Music Mode") { setMusicMode(true) }
-        pillFavorite = makeWatchPill("♡ Save") { toggleFavoriteCurrent() }
-        pillEq = makeWatchPill("🎛 EQ") {
-            SoundEffectsEngine.showEqualizerSheet(this) { refreshMusicAndActionUi() }
+        pillMusicMode = makeWatchPill("Music") { setMusicMode(true) }
+        pillFavorite = makeWatchPill("Save") { toggleFavoriteCurrent() }
+        pillEq = makeWatchPill("EQ") {
+            SoundEffectsEngine.showEqualizerSheet(this) {
+                refreshMusicAndActionUi()
+                if (inAnyFullscreen()) applyFullscreenCutout(true)
+            }
         }
-        pillShuffle = makeWatchPill("🔀 Shuffle") { toggleShuffleMode() }
-        pillRepeat = makeWatchPill("🔁 Repeat") { cycleRepeatMode() }
-        pillAutoplay = makeWatchPill("⚡ Autoplay") { toggleAutoPlayMode() }
-        pillSleep = makeWatchPill("🌙 Sleep") { cycleQuickSleepTimer() }
+        pillShuffle = makeWatchPill("Shuffle") { toggleShuffleMode() }
+        pillRepeat = makeWatchPill("Repeat") { cycleRepeatMode() }
+        pillAutoplay = makeWatchPill("Autoplay") { toggleAutoPlayMode() }
+        pillSleep = makeWatchPill("Sleep") { cycleQuickSleepTimer() }
         actionRow.addView(pillMusicMode); actionRow.addView(pillFavorite); actionRow.addView(pillEq)
         actionRow.addView(pillShuffle); actionRow.addView(pillRepeat); actionRow.addView(pillAutoplay); actionRow.addView(pillSleep)
         actionScroll.addView(actionRow)
@@ -2114,9 +2115,10 @@ class MainActivity : AppCompatActivity() {
         playerContainer.addView(musicModeView)
 
         // Fullscreen Touch Lock Controls (YouTube Screen Lock feature)
-        btnFsLock = TextView(this).apply {
-            text = "🔒"
-            textSize = 14f; gravity = Gravity.CENTER; visibility = View.GONE
+        btnFsLock = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(UiIcons.lock(dp(17), Color.WHITE, false))
+            visibility = View.GONE
             elevation = dp(20).toFloat()
             background = PremiumGlass.oval(Color.parseColor("#B8202230"), Color.parseColor("#B8101018"), Color.parseColor("#55FFFFFF"), dp(1), true)
             layoutParams = FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.START).apply { setMargins(dp(14), dp(14), 0, 0) }
@@ -2129,17 +2131,18 @@ class MainActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setOnClickListener { showFsUnlockHint() }
         }
-        fsUnlockPill = TextView(this).apply {
-            text = "🔓 Screen Locked — Tap to Unlock"
-            textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+        fsUnlockPill = IconPillButton(this, "Tap to Unlock") { setFsScreenLocked(false) }.apply {
+            setPadding(dp(16), dp(9), dp(18), dp(9))
             visibility = View.GONE
-            background = PremiumGlass.rect(Color.parseColor("#DD222436"), Color.parseColor("#DD12141E"), Color.parseColor("#77FFFFFF"), dp(22).toFloat(), dp(1), true)
+            update(
+                UiIcons.lock(dp(16), Color.WHITE, true),
+                "Screen Locked - Tap to Unlock",
+                Color.WHITE,
+                PremiumGlass.rect(Color.parseColor("#DD222436"), Color.parseColor("#DD12141E"), Color.parseColor("#77FFFFFF"), dp(20).toFloat(), dp(1), true)
+            )
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                bottomMargin = dp(28)
+                bottomMargin = dp(24)
             }
-            AppTheme.attachBounce(this)
-            setOnClickListener { setFsScreenLocked(false) }
         }
         fsLockShield.addView(fsUnlockPill)
         playerContainer.addView(btnFsLock)
@@ -2162,11 +2165,10 @@ class MainActivity : AppCompatActivity() {
             executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
         }
         val btnClose = makeGlassPopupBtn(AppIcons.close(dp(16)), Gravity.TOP or Gravity.END) { closePlayer() }
-        val btnPopupNext = TextView(this).apply {
-            text = "⏭"; textSize = 12f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            background = PremiumGlass.oval(Color.parseColor("#C2262838"), Color.parseColor("#C212121A"), Color.parseColor("#66FFFFFF"), dp(1), true)
+        val btnPopupNext = makeGlassPopupBtn(UiIcons.skipNext(dp(15), Color.WHITE), Gravity.BOTTOM or Gravity.END) {
+            executeMediaCommand("NEXT", 0L)
+        }.apply {
             layoutParams = FrameLayout.LayoutParams(dp(28), dp(28), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(6), dp(6), dp(6), dp(8)) }
-            AppTheme.attachBounce(this); setOnClickListener { executeMediaCommand("NEXT", 0L) }
         }
         val progressTrack = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#55FFFFFF"))
@@ -2222,11 +2224,9 @@ class MainActivity : AppCompatActivity() {
         playerContainer.addView(popupOverlay)
         rootContainer.addView(playerContainer)
 
-        popupDockTab = TextView(this).apply {
-            text = "◀"
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+        popupDockTab = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(UiIcons.chevronEdge(dp(16), Color.WHITE, false))
             visibility = View.GONE
             elevation = dp(18).toFloat()
             layoutParams = FrameLayout.LayoutParams(dp(32), dp(58))

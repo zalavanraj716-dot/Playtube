@@ -3,15 +3,20 @@ package com.example.playtube
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.BassBoost
@@ -32,14 +37,309 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
-import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
 
 enum class RepeatMode { OFF, ALL, ONE }
+
+object UiIcons {
+    fun isLandscape(ctx: Context): Boolean =
+        ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    fun compactDialogWidth(ctx: Context): Int {
+        val dm = ctx.resources.displayMetrics
+        val dpW = AppTheme.dp(ctx, if (isLandscape(ctx)) 350 else 325)
+        val frac = if (isLandscape(ctx)) 0.54f else 0.84f
+        return (dm.widthPixels * frac).toInt().coerceAtMost(dpW)
+    }
+
+    fun compactDialogMaxHeight(ctx: Context): Int {
+        val dm = ctx.resources.displayMetrics
+        val frac = if (isLandscape(ctx)) 0.80f else 0.66f
+        return (dm.heightPixels * frac).toInt()
+    }
+
+    private fun vector(sizePx: Int, drawBlock: (Canvas, Float, Float, Float) -> Unit): Drawable =
+        object : Drawable() {
+            override fun getIntrinsicWidth(): Int = sizePx
+            override fun getIntrinsicHeight(): Int = sizePx
+            override fun draw(canvas: Canvas) {
+                val b = bounds
+                val s = minOf(b.width(), b.height()).toFloat().coerceAtLeast(1f)
+                val ox = b.left + (b.width() - s) / 2f
+                val oy = b.top + (b.height() - s) / 2f
+                drawBlock(canvas, ox, oy, s)
+            }
+            override fun setAlpha(alpha: Int) {}
+            override fun setColorFilter(cf: ColorFilter?) {}
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        }
+
+    private fun strokePaint(color: Int, size: Float, ratio: Float = 0.095f) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        style = Paint.Style.STROKE
+        strokeWidth = (size * ratio).coerceAtLeast(1.8f)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private fun fillPaint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        style = Paint.Style.FILL
+    }
+
+    fun musicNote(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.09f)
+        val fp = fillPaint(color)
+        c.drawLine(ox + s * 0.36f, oy + s * 0.72f, ox + s * 0.36f, oy + s * 0.24f, sp)
+        c.drawLine(ox + s * 0.78f, oy + s * 0.64f, ox + s * 0.78f, oy + s * 0.17f, sp)
+        c.drawLine(ox + s * 0.36f, oy + s * 0.24f, ox + s * 0.78f, oy + s * 0.17f, sp)
+        c.drawCircle(ox + s * 0.28f, oy + s * 0.74f, s * 0.11f, fp)
+        c.drawCircle(ox + s * 0.70f, oy + s * 0.66f, s * 0.11f, fp)
+    }
+
+    fun video(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.09f)
+        val fp = fillPaint(color)
+        val rect = RectF(ox + s * 0.12f, oy + s * 0.22f, ox + s * 0.88f, oy + s * 0.78f)
+        c.drawRoundRect(rect, s * 0.14f, s * 0.14f, sp)
+        val tri = Path().apply {
+            moveTo(ox + s * 0.43f, oy + s * 0.37f)
+            lineTo(ox + s * 0.65f, oy + s * 0.50f)
+            lineTo(ox + s * 0.43f, oy + s * 0.63f)
+            close()
+        }
+        c.drawPath(tri, fp)
+    }
+
+    fun heart(sizePx: Int, color: Int, filled: Boolean): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val path = Path().apply {
+            moveTo(ox + s * 0.50f, oy + s * 0.82f)
+            cubicTo(ox + s * 0.16f, oy + s * 0.60f, ox + s * 0.10f, oy + s * 0.34f, ox + s * 0.26f, oy + s * 0.22f)
+            cubicTo(ox + s * 0.37f, oy + s * 0.14f, ox + s * 0.47f, oy + s * 0.21f, ox + s * 0.50f, oy + s * 0.30f)
+            cubicTo(ox + s * 0.53f, oy + s * 0.21f, ox + s * 0.63f, oy + s * 0.14f, ox + s * 0.74f, oy + s * 0.22f)
+            cubicTo(ox + s * 0.90f, oy + s * 0.34f, ox + s * 0.84f, oy + s * 0.60f, ox + s * 0.50f, oy + s * 0.82f)
+            close()
+        }
+        if (filled) c.drawPath(path, fillPaint(color)) else c.drawPath(path, strokePaint(color, s, 0.09f))
+    }
+
+    fun equalizer(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.095f)
+        val fp = fillPaint(color)
+        val xs = floatArrayOf(0.24f, 0.50f, 0.76f)
+        val knobs = floatArrayOf(0.62f, 0.34f, 0.52f)
+        for (i in 0..2) {
+            val x = ox + s * xs[i]
+            c.drawLine(x, oy + s * 0.18f, x, oy + s * 0.82f, sp)
+            c.drawCircle(x, oy + s * knobs[i], s * 0.095f, fp)
+        }
+    }
+
+    fun shuffle(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.09f)
+        val p1 = Path().apply {
+            moveTo(ox + s * 0.14f, oy + s * 0.30f)
+            lineTo(ox + s * 0.34f, oy + s * 0.30f)
+            lineTo(ox + s * 0.64f, oy + s * 0.70f)
+            lineTo(ox + s * 0.84f, oy + s * 0.70f)
+        }
+        val p2 = Path().apply {
+            moveTo(ox + s * 0.14f, oy + s * 0.70f)
+            lineTo(ox + s * 0.34f, oy + s * 0.70f)
+            lineTo(ox + s * 0.64f, oy + s * 0.30f)
+            lineTo(ox + s * 0.84f, oy + s * 0.30f)
+        }
+        c.drawPath(p1, sp)
+        c.drawPath(p2, sp)
+        c.drawLine(ox + s * 0.74f, oy + s * 0.21f, ox + s * 0.86f, oy + s * 0.30f, sp)
+        c.drawLine(ox + s * 0.74f, oy + s * 0.39f, ox + s * 0.86f, oy + s * 0.30f, sp)
+        c.drawLine(ox + s * 0.74f, oy + s * 0.61f, ox + s * 0.86f, oy + s * 0.70f, sp)
+        c.drawLine(ox + s * 0.74f, oy + s * 0.79f, ox + s * 0.86f, oy + s * 0.70f, sp)
+    }
+
+    fun repeat(sizePx: Int, color: Int, repeatOne: Boolean): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.09f)
+        val top = Path().apply {
+            moveTo(ox + s * 0.18f, oy + s * 0.44f)
+            lineTo(ox + s * 0.18f, oy + s * 0.34f)
+            quadTo(ox + s * 0.18f, oy + s * 0.24f, ox + s * 0.30f, oy + s * 0.24f)
+            lineTo(ox + s * 0.80f, oy + s * 0.24f)
+        }
+        val bot = Path().apply {
+            moveTo(ox + s * 0.82f, oy + s * 0.56f)
+            lineTo(ox + s * 0.82f, oy + s * 0.66f)
+            quadTo(ox + s * 0.82f, oy + s * 0.76f, ox + s * 0.70f, oy + s * 0.76f)
+            lineTo(ox + s * 0.20f, oy + s * 0.76f)
+        }
+        c.drawPath(top, sp)
+        c.drawPath(bot, sp)
+        c.drawLine(ox + s * 0.71f, oy + s * 0.15f, ox + s * 0.82f, oy + s * 0.24f, sp)
+        c.drawLine(ox + s * 0.71f, oy + s * 0.33f, ox + s * 0.82f, oy + s * 0.24f, sp)
+        c.drawLine(ox + s * 0.29f, oy + s * 0.67f, ox + s * 0.18f, oy + s * 0.76f, sp)
+        c.drawLine(ox + s * 0.29f, oy + s * 0.85f, ox + s * 0.18f, oy + s * 0.76f, sp)
+        if (repeatOne) {
+            val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                textSize = s * 0.36f
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.CENTER
+            }
+            c.drawText("1", ox + s * 0.50f, oy + s * 0.61f, tp)
+        }
+    }
+
+    fun autoplay(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val path = Path().apply {
+            moveTo(ox + s * 0.56f, oy + s * 0.12f)
+            lineTo(ox + s * 0.24f, oy + s * 0.54f)
+            lineTo(ox + s * 0.49f, oy + s * 0.54f)
+            lineTo(ox + s * 0.42f, oy + s * 0.88f)
+            lineTo(ox + s * 0.76f, oy + s * 0.45f)
+            lineTo(ox + s * 0.51f, oy + s * 0.45f)
+            close()
+        }
+        c.drawPath(path, fillPaint(color))
+    }
+
+    fun moon(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.09f)
+        val path = Path().apply {
+            moveTo(ox + s * 0.64f, oy + s * 0.18f)
+            cubicTo(ox + s * 0.34f, oy + s * 0.18f, ox + s * 0.18f, oy + s * 0.44f, ox + s * 0.26f, oy + s * 0.68f)
+            cubicTo(ox + s * 0.36f, oy + s * 0.88f, ox + s * 0.66f, oy + s * 0.88f, ox + s * 0.82f, oy + s * 0.68f)
+            cubicTo(ox + s * 0.58f, oy + s * 0.72f, ox + s * 0.42f, oy + s * 0.50f, ox + s * 0.64f, oy + s * 0.18f)
+            close()
+        }
+        c.drawPath(path, sp)
+    }
+
+    fun lock(sizePx: Int, color: Int, unlocked: Boolean = false): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.095f)
+        val body = RectF(ox + s * 0.22f, oy + s * 0.45f, ox + s * 0.78f, oy + s * 0.86f)
+        c.drawRoundRect(body, s * 0.12f, s * 0.12f, sp)
+        val shackle = RectF(ox + s * 0.32f, oy + s * 0.16f, ox + s * 0.68f, oy + s * 0.54f)
+        if (unlocked) {
+            c.drawArc(shackle, 180f, 130f, false, sp)
+            c.drawLine(ox + s * 0.32f, oy + s * 0.35f, ox + s * 0.32f, oy + s * 0.45f, sp)
+        } else {
+            c.drawArc(shackle, 180f, 180f, false, sp)
+            c.drawLine(ox + s * 0.32f, oy + s * 0.35f, ox + s * 0.32f, oy + s * 0.45f, sp)
+            c.drawLine(ox + s * 0.68f, oy + s * 0.35f, ox + s * 0.68f, oy + s * 0.45f, sp)
+        }
+        c.drawCircle(ox + s * 0.50f, oy + s * 0.65f, s * 0.065f, fillPaint(color))
+    }
+
+    fun skipNext(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val fp = fillPaint(color)
+        val tri = Path().apply {
+            moveTo(ox + s * 0.22f, oy + s * 0.22f)
+            lineTo(ox + s * 0.64f, oy + s * 0.50f)
+            lineTo(ox + s * 0.22f, oy + s * 0.78f)
+            close()
+        }
+        c.drawPath(tri, fp)
+        val bar = RectF(ox + s * 0.69f, oy + s * 0.22f, ox + s * 0.80f, oy + s * 0.78f)
+        c.drawRoundRect(bar, s * 0.05f, s * 0.05f, fp)
+    }
+
+    fun skipPrev(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val fp = fillPaint(color)
+        val bar = RectF(ox + s * 0.20f, oy + s * 0.22f, ox + s * 0.31f, oy + s * 0.78f)
+        c.drawRoundRect(bar, s * 0.05f, s * 0.05f, fp)
+        val tri = Path().apply {
+            moveTo(ox + s * 0.78f, oy + s * 0.22f)
+            lineTo(ox + s * 0.36f, oy + s * 0.50f)
+            lineTo(ox + s * 0.78f, oy + s * 0.78f)
+            close()
+        }
+        c.drawPath(tri, fp)
+    }
+
+    fun queueList(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.095f)
+        c.drawLine(ox + s * 0.16f, oy + s * 0.28f, ox + s * 0.84f, oy + s * 0.28f, sp)
+        c.drawLine(ox + s * 0.16f, oy + s * 0.50f, ox + s * 0.84f, oy + s * 0.50f, sp)
+        c.drawLine(ox + s * 0.16f, oy + s * 0.72f, ox + s * 0.58f, oy + s * 0.72f, sp)
+        val tri = Path().apply {
+            moveTo(ox + s * 0.68f, oy + s * 0.62f)
+            lineTo(ox + s * 0.86f, oy + s * 0.72f)
+            lineTo(ox + s * 0.68f, oy + s * 0.82f)
+            close()
+        }
+        c.drawPath(tri, fillPaint(color))
+    }
+
+    fun chevronEdge(sizePx: Int, color: Int, pointRight: Boolean): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.12f)
+        val path = Path().apply {
+            if (pointRight) {
+                moveTo(ox + s * 0.34f, oy + s * 0.22f)
+                lineTo(ox + s * 0.66f, oy + s * 0.50f)
+                lineTo(ox + s * 0.34f, oy + s * 0.78f)
+            } else {
+                moveTo(ox + s * 0.66f, oy + s * 0.22f)
+                lineTo(ox + s * 0.34f, oy + s * 0.50f)
+                lineTo(ox + s * 0.66f, oy + s * 0.78f)
+            }
+        }
+        c.drawPath(path, sp)
+    }
+
+    fun check(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.12f)
+        val path = Path().apply {
+            moveTo(ox + s * 0.20f, oy + s * 0.52f)
+            lineTo(ox + s * 0.42f, oy + s * 0.74f)
+            lineTo(ox + s * 0.82f, oy + s * 0.28f)
+        }
+        c.drawPath(path, sp)
+    }
+
+    fun arrowTopLeft(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.10f)
+        c.drawLine(ox + s * 0.74f, oy + s * 0.74f, ox + s * 0.28f, oy + s * 0.28f, sp)
+        c.drawLine(ox + s * 0.28f, oy + s * 0.60f, ox + s * 0.28f, oy + s * 0.28f, sp)
+        c.drawLine(ox + s * 0.60f, oy + s * 0.28f, ox + s * 0.28f, oy + s * 0.28f, sp)
+    }
+}
+
+class IconPillButton(ctx: Context, label: String, onClick: () -> Unit) : LinearLayout(ctx) {
+    private val iconView: ImageView
+    private val textView: TextView
+    private fun dp(v: Int) = AppTheme.dp(context, v)
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(11), dp(6), dp(12), dp(6))
+        iconView = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(6) }
+        }
+        textView = TextView(ctx).apply {
+            text = label
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            maxLines = 1
+        }
+        addView(iconView)
+        addView(textView)
+        AppTheme.attachBounce(this)
+        setOnClickListener { onClick() }
+    }
+
+    fun update(icon: Drawable, label: String, textColor: Int, bg: Drawable) {
+        iconView.setImageDrawable(icon)
+        textView.text = label
+        textView.setTextColor(textColor)
+        background = bg
+    }
+}
 
 object MusicPrefs {
     private const val PREF = "playtube_music_prefs"
@@ -149,11 +449,13 @@ object SoundEffectsEngine {
         "Classical" to intArrayOf(380, 240, -80, 260, 420)
     )
 
+    private fun safeRange(eq: Equalizer): ShortArray =
+        try { eq.bandLevelRange ?: shortArrayOf((-1500).toShort(), 1500.toShort()) }
+        catch (_: Throwable) { shortArrayOf((-1500).toShort(), 1500.toShort()) }
+
     private fun ensureReady(ctx: Context) {
         if (equalizer == null) {
-            try {
-                equalizer = Equalizer(0, 0).apply { enabled = true }
-            } catch (_: Throwable) {}
+            try { equalizer = Equalizer(0, 0).apply { enabled = true } } catch (_: Throwable) {}
         }
         if (bassBoost == null) {
             try {
@@ -178,7 +480,7 @@ object SoundEffectsEngine {
         val eq = equalizer ?: return
         val gains = presets.getOrNull(presetIdx)?.second ?: return
         try {
-            val range = eq.bandLevelRange
+            val range = safeRange(eq)
             val minLvl = range[0].toInt()
             val maxLvl = range[1].toInt()
             val bands = eq.numberOfBands.toInt()
@@ -193,7 +495,7 @@ object SoundEffectsEngine {
         ensureReady(ctx)
         val eq = equalizer ?: return
         try {
-            val range = eq.bandLevelRange
+            val range = safeRange(eq)
             val minLvl = range[0].toInt()
             val maxLvl = range[1].toInt()
             val target = minLvl + ((maxLvl - minLvl) * progress0To100) / 100
@@ -246,16 +548,24 @@ object SoundEffectsEngine {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(18))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(24).toFloat(), dp(1), p.isDark)
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
         }
-        root.addView(TextView(ctx).apply {
-            text = "Equalizer & SoundAlive"
-            textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        val titleRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+        }
+        titleRow.addView(ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(UiIcons.equalizer(dp(17), p.textPrimary))
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) }
         })
+        titleRow.addView(TextView(ctx).apply {
+            text = "Equalizer & SoundAlive"
+            textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+        })
+        root.addView(titleRow)
 
-        // Preset Chips
         val presetScroll = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false }
         val presetRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val presetViews = mutableListOf<TextView>()
@@ -266,9 +576,9 @@ object SoundEffectsEngine {
                 val sel = (i == selIdx)
                 tv.setTextColor(if (sel) p.chipSelText else p.textPrimary)
                 tv.background = if (sel) {
-                    GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+                    GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(p.chipSelBg) }
                 } else {
-                    PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+                    PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(12).toFloat(), dp(1), p.isDark)
                 }
             }
         }
@@ -276,7 +586,7 @@ object SoundEffectsEngine {
         fun syncBandSliders() {
             val eq = equalizer ?: return
             try {
-                val range = eq.bandLevelRange
+                val range = safeRange(eq)
                 val minLvl = range[0].toInt()
                 val span = (range[1].toInt() - minLvl).coerceAtLeast(1)
                 bandSliders.forEachIndexed { idx, sb ->
@@ -288,9 +598,9 @@ object SoundEffectsEngine {
 
         presets.forEachIndexed { idx, (name, _) ->
             val tv = TextView(ctx).apply {
-                text = name; textSize = 12f; setTypeface(null, Typeface.BOLD)
-                setPadding(dp(13), dp(7), dp(13), dp(7))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+                text = name; textSize = 11.5f; setTypeface(null, Typeface.BOLD)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
                 AppTheme.attachBounce(this)
                 setOnClickListener {
                     applyPreset(ctx, idx)
@@ -305,11 +615,10 @@ object SoundEffectsEngine {
         presetScroll.addView(presetRow)
         root.addView(presetScroll)
 
-        // 5-Band Sliders
         val eq = equalizer
         if (eq != null) {
             val bands = try { eq.numberOfBands.toInt().coerceAtMost(5) } catch (_: Throwable) { 0 }
-            val range = try { eq.bandLevelRange } catch (_: Throwable) { shortArrayOf(-1500, 1500) }
+            val range = safeRange(eq)
             val minLvl = range[0].toInt()
             val span = (range[1].toInt() - minLvl).coerceAtLeast(1)
 
@@ -319,11 +628,11 @@ object SoundEffectsEngine {
                 val curLvl = try { eq.getBandLevel(i.toShort()).toInt() } catch (_: Throwable) { 0 }
                 val row = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) }
                 }
                 row.addView(TextView(ctx).apply {
-                    text = freqLbl; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
-                    layoutParams = LinearLayout.LayoutParams(dp(54), ViewGroup.LayoutParams.WRAP_CONTENT)
+                    text = freqLbl; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
+                    layoutParams = LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT)
                 })
                 val sb = SeekBar(ctx).apply {
                     max = 100
@@ -343,21 +652,19 @@ object SoundEffectsEngine {
             }
         } else {
             root.addView(TextView(ctx).apply {
-                text = "Device restricts global in-app EQ. Use Dolby Atmos / Sound Quality below."
-                textSize = 12f; setTextColor(p.textSecondary)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
+                text = "Use Dolby Atmos / System Sound Effects below."
+                textSize = 11.5f; setTextColor(p.textSecondary)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
             })
         }
 
-        // Bass Boost Row
         val bassRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
         }
         val bassLabel = TextView(ctx).apply {
-            val pct = MusicPrefs.getBassLevel(ctx) / 10
-            text = "Bass $pct%"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
-            layoutParams = LinearLayout.LayoutParams(dp(66), ViewGroup.LayoutParams.WRAP_CONTENT)
+            text = "Bass ${MusicPrefs.getBassLevel(ctx) / 10}%"; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            layoutParams = LinearLayout.LayoutParams(dp(58), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val bassSeek = SeekBar(ctx).apply {
             max = 1000
@@ -375,14 +682,13 @@ object SoundEffectsEngine {
         bassRow.addView(bassLabel); bassRow.addView(bassSeek)
         root.addView(bassRow)
 
-        // Samsung Dolby Atmos / System Sound Effects Button
         root.addView(TextView(ctx).apply {
-            text = "Dolby Atmos & System Sound Effects"
-            textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            text = "Dolby Atmos & System Sound"
+            textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
             setTextColor(p.textPrimary)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = PremiumGlass.rect(p.iconTop, p.iconBot, p.iconStroke, dp(14).toFloat(), dp(1), p.isDark)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = PremiumGlass.rect(p.iconTop, p.iconBot, p.iconStroke, dp(12).toFloat(), dp(1), p.isDark)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
             AppTheme.attachBounce(this)
             setOnClickListener {
                 dialog.dismiss()
@@ -397,13 +703,12 @@ object SoundEffectsEngine {
         dialog.setContentView(scroll)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            val w = (ctx.resources.displayMetrics.widthPixels * 0.92f).toInt().coerceAtMost(dp(440))
-            setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setLayout(UiIcons.compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
             setGravity(Gravity.CENTER)
         }
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
-        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.7f)).start()
+        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
 
@@ -412,7 +717,8 @@ object FavoritesSheet {
         ctx: Context,
         onPlayAll: (List<VideoItem>, Boolean) -> Unit,
         onPlayItem: (VideoItem) -> Unit,
-        onChanged: () -> Unit = {}
+        onChanged: () -> Unit = {},
+        onDismiss: () -> Unit = {}
     ) {
         val p = AppTheme.of(ctx)
         fun dp(v: Int) = AppTheme.dp(ctx, v)
@@ -421,95 +727,108 @@ object FavoritesSheet {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(18))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(24).toFloat(), dp(1), p.isDark)
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
         }
+        val hdrRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+        }
+        hdrRow.addView(ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(UiIcons.heart(dp(17), Color.parseColor("#FF3B5C"), true))
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(7) }
+        })
         val titleTv = TextView(ctx).apply {
-            textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+            textSize = 14.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
         }
-        root.addView(titleTv)
+        hdrRow.addView(titleTv)
+        root.addView(hdrRow)
 
         val actionRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
         }
         val listCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
 
-        fun makeActionPill(label: String, primary: Boolean, onClick: () -> Unit) = TextView(ctx).apply {
-            text = label; textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-            setTextColor(if (primary) p.chipSelText else p.textPrimary)
-            setPadding(dp(14), dp(9), dp(14), dp(9))
-            background = if (primary) {
-                GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(p.chipSelBg) }
-            } else {
-                PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
-            }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-            AppTheme.attachBounce(this)
-            setOnClickListener { onClick() }
-        }
-
-        val btnPlayAll = makeActionPill("▶ Play All", true) {
+        val btnPlayAll = IconPillButton(ctx, "Play All") {
             val cur = MusicPrefs.getFavorites(ctx)
             if (cur.isNotEmpty()) { dialog.dismiss(); onPlayAll(cur, false) }
+        }.apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            update(
+                AppIcons.play(dp(14), p.chipSelText),
+                "Play All",
+                p.chipSelText,
+                GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+            )
         }
-        val btnShuffleAll = makeActionPill("🔀 Shuffle", false) {
+        val btnShuffleAll = IconPillButton(ctx, "Shuffle") {
             val cur = MusicPrefs.getFavorites(ctx)
             if (cur.isNotEmpty()) { dialog.dismiss(); onPlayAll(cur, true) }
+        }.apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            update(
+                UiIcons.shuffle(dp(14), p.textPrimary),
+                "Shuffle",
+                p.textPrimary,
+                PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+            )
         }
         actionRow.addView(btnPlayAll); actionRow.addView(btnShuffleAll)
         root.addView(actionRow)
 
         fun rebuild() {
             val favs = MusicPrefs.getFavorites(ctx)
-            titleTv.text = "♥ Favorites (${favs.size})"
+            titleTv.text = "Favorites (${favs.size})"
             actionRow.visibility = if (favs.isNotEmpty()) View.VISIBLE else View.GONE
             listCol.removeAllViews()
             if (favs.isEmpty()) {
                 listCol.addView(TextView(ctx).apply {
-                    text = "No favorites saved yet.\nTap ♡ while playing a song to save it here."
-                    textSize = 13f; setTextColor(p.textSecondary); gravity = Gravity.CENTER
-                    setPadding(dp(12), dp(24), dp(12), dp(24))
+                    text = "No favorites saved yet.\nTap Save while playing a song to add it here."
+                    textSize = 12f; setTextColor(p.textSecondary); gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(18), dp(10), dp(18))
                 })
                 return
             }
             favs.forEach { item ->
                 val row = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), dp(8), dp(8), dp(8))
-                    background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(14).toFloat(), dp(1), p.isDark)
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                    setPadding(dp(7), dp(6), dp(7), dp(6))
+                    background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(12).toFloat(), dp(1), p.isDark)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
                     AppTheme.attachBounce(this)
                     setOnClickListener { dialog.dismiss(); onPlayItem(item) }
                 }
                 val thumb = ImageView(ctx).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     outlineProvider = object : ViewOutlineProvider() {
-                        override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(10).toFloat()) }
+                        override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(8).toFloat()) }
                     }
                     clipToOutline = true
-                    layoutParams = LinearLayout.LayoutParams(dp(76), dp(44)).apply { marginEnd = dp(10) }
+                    layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(8) }
                 }
                 ThumbLoader.load(item.thumbUrl, thumb)
 
                 val info = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
                 }
                 info.addView(TextView(ctx).apply {
-                    text = item.title; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                    text = item.title; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
                     maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 })
                 info.addView(TextView(ctx).apply {
-                    text = item.channel; textSize = 11f; setTextColor(p.textSecondary)
+                    text = item.channel; textSize = 10.5f; setTextColor(p.textSecondary)
                     maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 })
 
                 val delBtn = ImageView(ctx).apply {
                     scaleType = ImageView.ScaleType.CENTER
-                    setImageDrawable(AppIcons.close(dp(15), p.textSecondary))
-                    layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+                    setImageDrawable(AppIcons.close(dp(14), p.textSecondary))
+                    layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
                     AppTheme.attachBounce(this)
                     setOnClickListener {
                         MusicPrefs.removeFavorite(ctx, item.id)
@@ -525,7 +844,10 @@ object FavoritesSheet {
 
         val listScroll = ScrollView(ctx).apply {
             addView(listCol)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                UiIcons.compactDialogMaxHeight(ctx).coerceAtMost(dp(320))
+            )
         }
         root.addView(listScroll)
         root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
@@ -533,14 +855,12 @@ object FavoritesSheet {
         dialog.setContentView(root)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            val w = (ctx.resources.displayMetrics.widthPixels * 0.92f).toInt().coerceAtMost(dp(460))
-            val maxH = (ctx.resources.displayMetrics.heightPixels * 0.72f).toInt()
-            setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setLayout(UiIcons.compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
             setGravity(Gravity.CENTER)
-            listScroll.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH.coerceAtMost(dp(420)))
         }
+        dialog.setOnDismissListener { onDismiss() }
         dialog.show()
-        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(210L).setInterpolator(DecelerateInterpolator(1.7f)).start()
+        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
 
@@ -564,7 +884,7 @@ class SpectrumVisualizerView(ctx: Context) : View(ctx) {
     private val density = ctx.resources.displayMetrics.density
     private val rect = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val phases = FloatArray(barCount) { i -> (i * 0.52f) }
+    private val phases = FloatArray(barCount) { i -> i * 0.52f }
     private val speeds = FloatArray(barCount) { i -> 2.4f + (i % 5) * 0.55f }
 
     private fun rebuildShader() {
@@ -593,7 +913,7 @@ class SpectrumVisualizerView(ctx: Context) : View(ctx) {
         val minBarH = 4f * density
 
         for (i in 0 until barCount) {
-            val centerBias = 1f - (kotlin.math.abs(i - (barCount - 1) / 2f) / (barCount / 2f)) * 0.35f
+            val centerBias = 1f - (abs(i - (barCount - 1) / 2f) / (barCount / 2f)) * 0.35f
             val amp = if (isPlaying) {
                 val wave1 = (sin((sec * speeds[i] + phases[i]).toDouble()) * 0.5 + 0.5).toFloat()
                 val wave2 = (sin((sec * (speeds[i] * 1.7f) + i * 1.1f).toDouble()) * 0.5 + 0.5).toFloat()
@@ -634,13 +954,17 @@ class MusicModeView(
     private fun dp(v: Int) = AppTheme.dp(context, v)
 
     private val bgView: View
-    private val topBar: LinearLayout
-    private val btnMin: ImageView
-    private val modePill: TextView
-    private val btnAudio: ImageView
-    private val btnEq: TextView
-    private val btnQueueTop: TextView
+    private val bodyContainer: LinearLayout
+    private val leftStage: LinearLayout
+    private val rightStage: LinearLayout
 
+    private val btnMin: ImageView
+    private val modePill: IconPillButton
+    private val btnAudio: ImageView
+    private val btnEq: ImageView
+    private val btnQueueTop: ImageView
+
+    private val artWrap: FrameLayout
     private val artGlow: View
     private val artFrame: FrameLayout
     private val artImg: ImageView
@@ -648,151 +972,158 @@ class MusicModeView(
 
     private val titleTv: TextView
     private val artistTv: TextView
-    private val favBtn: TextView
+    private val favBtn: ImageView
 
     private val seekBar: SeekBar
     private val posTv: TextView
     private val durTv: TextView
 
-    private val btnShuffle: TextView
-    private val btnPrev: TextView
+    private val btnShuffle: ImageView
+    private val btnPrev: ImageView
     private val btnPlayPause: ImageView
-    private val btnNext: TextView
-    private val btnRepeat: TextView
+    private val btnNext: ImageView
+    private val btnRepeat: ImageView
 
-    private val chipSpeed: TextView
-    private val chipSleep: TextView
-    private val chipAutoplay: TextView
-    private val chipShare: TextView
+    private val chipSpeed: IconPillButton
+    private val chipSleep: IconPillButton
+    private val chipAutoplay: IconPillButton
+    private val chipShare: IconPillButton
 
     private var durationMs = 0L
     private var userSeeking = false
     private var lastArtVid = ""
+    private var isLandLayout = false
 
     init {
         isClickable = true
         isFocusable = true
 
         bgView = View(ctx).apply {
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         addView(bgView)
 
         val scroll = ScrollView(ctx).apply {
             isFillViewport = true
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        val col = LinearLayout(ctx).apply {
+        val rootCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(18), dp(12), dp(18), dp(24))
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setPadding(dp(16), dp(10), dp(16), dp(18))
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
-        // Top Bar
-        topBar = LinearLayout(ctx).apply {
+        // Top Bar (all custom vector icons)
+        val topBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { bottomMargin = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { bottomMargin = dp(8) }
         }
         btnMin = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             AppTheme.attachBounce(this); setOnClickListener { onMinimize() }
         }
-        modePill = TextView(ctx).apply {
-            text = "🎬 Video Mode"
-            textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+        modePill = IconPillButton(ctx, "Video Mode") { onSwitchToVideo() }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 marginStart = dp(10)
             }
-            AppTheme.attachBounce(this); setOnClickListener { onSwitchToVideo() }
         }
         val spacer = View(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) }
         btnAudio = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) }
             AppTheme.attachBounce(this); setOnClickListener { onOpenAudioOutput() }
         }
-        btnEq = TextView(ctx).apply {
-            text = "EQ"; textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(8) }
+        btnEq = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) }
             AppTheme.attachBounce(this); setOnClickListener { onOpenEqualizer() }
         }
-        btnQueueTop = TextView(ctx).apply {
-            text = "☰"; textSize = 15f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+        btnQueueTop = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             AppTheme.attachBounce(this); setOnClickListener { onOpenQueue() }
         }
         topBar.addView(btnMin); topBar.addView(modePill); topBar.addView(spacer)
         topBar.addView(btnAudio); topBar.addView(btnEq); topBar.addView(btnQueueTop)
-        col.addView(topBar)
+        rootCol.addView(topBar)
+
+        // Adaptive Body (Vertical in Portrait, Two-Column in Landscape!)
+        bodyContainer = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        leftStage = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        rightStage = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
 
         // Album Art + Ambient Glow
-        val artWrap = FrameLayout(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(250), dp(250)).apply { topMargin = dp(4); bottomMargin = dp(10) }
+        artWrap = FrameLayout(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(236), dp(236)).apply { topMargin = dp(4); bottomMargin = dp(8) }
         }
         artGlow = View(ctx).apply {
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         artFrame = FrameLayout(ctx).apply {
             elevation = dp(12).toFloat()
             outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(26).toFloat()) }
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(24).toFloat()) }
             }
             clipToOutline = true
-            layoutParams = LayoutParams(dp(220), dp(220), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(210), dp(210), Gravity.CENTER)
         }
         artImg = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setBackgroundColor(Color.parseColor("#1A1C28"))
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         artFrame.addView(artImg)
         artWrap.addView(artGlow); artWrap.addView(artFrame)
-        col.addView(artWrap)
+        leftStage.addView(artWrap)
 
-        // Live Audio Visualizer
         visualizer = SpectrumVisualizerView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(220), dp(32)).apply { bottomMargin = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(dp(210), dp(30)).apply { bottomMargin = dp(10) }
         }
-        col.addView(visualizer)
+        leftStage.addView(visualizer)
 
-        // Title + Artist + Favorite Heart
+        // Title + Artist + Vector Heart Favorite
         val infoRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
         val textCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
         }
         titleTv = TextView(ctx).apply {
-            text = "PlayTube Music"; textSize = 18f; setTypeface(null, Typeface.BOLD)
+            text = "PlayTube Music"; textSize = 17f; setTypeface(null, Typeface.BOLD)
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         }
         artistTv = TextView(ctx).apply {
-            text = "YouTube"; textSize = 13f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            text = "YouTube"; textSize = 12.5f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) }
         }
         textCol.addView(titleTv); textCol.addView(artistTv)
-        favBtn = TextView(ctx).apply {
-            text = "♡"; textSize = 22f; gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        favBtn = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
             AppTheme.attachBounce(this); setOnClickListener { onToggleFavorite() }
         }
         infoRow.addView(textCol); infoRow.addView(favBtn)
-        col.addView(infoRow)
+        rightStage.addView(infoRow)
 
-        // Interactive SeekBar + Time Labels
         seekBar = SeekBar(ctx).apply {
             max = 1000
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (fromUser && durationMs > 0L) {
-                        posTv.text = formatTime((durationMs * progress) / 1000L)
-                    }
+                    if (fromUser && durationMs > 0L) posTv.text = formatTime((durationMs * progress) / 1000L)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) { userSeeking = true }
                 override fun onStopTrackingTouch(sb: SeekBar?) {
@@ -802,66 +1133,88 @@ class MusicModeView(
                 }
             })
         }
-        col.addView(seekBar)
+        rightStage.addView(seekBar)
 
         val timeRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(4), 0, dp(4), dp(14))
+            setPadding(dp(4), 0, dp(4), dp(12))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         posTv = TextView(ctx).apply { text = "0:00"; textSize = 11f; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
         durTv = TextView(ctx).apply { text = "0:00"; textSize = 11f; gravity = Gravity.END }
         timeRow.addView(posTv); timeRow.addView(durTv)
-        col.addView(timeRow)
+        rightStage.addView(timeRow)
 
-        // Samsung Music Transport Controls Row
+        // Vector Transport Controls
         val ctrlRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(18) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14) }
         }
-        fun makeCtrlTxt(label: String, size: Int, textSz: Float, onClick: () -> Unit) = TextView(ctx).apply {
-            text = label; textSize = textSz; gravity = Gravity.CENTER
+        fun makeIconBtn(size: Int, onClick: () -> Unit) = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { setMargins(dp(7), 0, dp(7), 0) }
             AppTheme.attachBounce(this); setOnClickListener { onClick() }
         }
-        btnShuffle = makeCtrlTxt("🔀", 42, 16f) { onToggleShuffle() }
-        btnPrev = makeCtrlTxt("⏮", 48, 20f) { onPrev() }
+        btnShuffle = makeIconBtn(40) { onToggleShuffle() }
+        btnPrev = makeIconBtn(46) { onPrev() }
         btnPlayPause = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(AppIcons.pause(dp(26)))
+            setImageDrawable(AppIcons.pause(dp(25)))
             elevation = dp(8).toFloat()
-            layoutParams = LinearLayout.LayoutParams(dp(66), dp(66)).apply { setMargins(dp(12), 0, dp(12), 0) }
+            layoutParams = LinearLayout.LayoutParams(dp(62), dp(62)).apply { setMargins(dp(10), 0, dp(10), 0) }
             AppTheme.attachBounce(this); setOnClickListener { onPlayPause() }
         }
-        btnNext = makeCtrlTxt("⏭", 48, 20f) { onNext() }
-        btnRepeat = makeCtrlTxt("🔁", 42, 16f) { onCycleRepeat() }
+        btnNext = makeIconBtn(46) { onNext() }
+        btnRepeat = makeIconBtn(40) { onCycleRepeat() }
 
         ctrlRow.addView(btnShuffle); ctrlRow.addView(btnPrev); ctrlRow.addView(btnPlayPause); ctrlRow.addView(btnNext); ctrlRow.addView(btnRepeat)
-        col.addView(ctrlRow)
+        rightStage.addView(ctrlRow)
 
-        // Bottom Samsung Music / YouTube Quick Action Chips
         val bottomScroll = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val bottomRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        fun makePill(label: String, onClick: () -> Unit) = TextView(ctx).apply {
-            text = label; textSize = 12f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(13), dp(8), dp(13), dp(8))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
-            AppTheme.attachBounce(this); setOnClickListener { onClick() }
+        fun addPill(btn: IconPillButton) {
+            btn.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(7) }
+            bottomRow.addView(btn)
         }
-        chipSpeed = makePill("⚙️ Quality / Speed") { onOpenVideoSettings() }
-        chipSleep = makePill("🌙 Sleep: Off") { onCycleSleep() }
-        chipAutoplay = makePill("⚡ Autoplay: ON") { onToggleAutoPlay() }
-        chipShare = makePill("↗ Share") { onShare() }
-        bottomRow.addView(chipSpeed); bottomRow.addView(chipSleep); bottomRow.addView(chipAutoplay); bottomRow.addView(chipShare)
+        chipSpeed = IconPillButton(ctx, "Quality / Speed") { onOpenVideoSettings() }
+        chipSleep = IconPillButton(ctx, "Sleep") { onCycleSleep() }
+        chipAutoplay = IconPillButton(ctx, "Autoplay") { onToggleAutoPlay() }
+        chipShare = IconPillButton(ctx, "Share") { onShare() }
+        addPill(chipSpeed); addPill(chipSleep); addPill(chipAutoplay); addPill(chipShare)
         bottomScroll.addView(bottomRow)
-        col.addView(bottomScroll)
+        rightStage.addView(bottomScroll)
 
-        scroll.addView(col)
+        bodyContainer.addView(leftStage)
+        bodyContainer.addView(rightStage)
+        rootCol.addView(bodyContainer)
+
+        scroll.addView(rootCol)
         addView(scroll)
         applyTheme()
+        setLandscapeMode(UiIcons.isLandscape(ctx))
+    }
+
+    fun setLandscapeMode(land: Boolean) {
+        if (isLandLayout == land) return
+        isLandLayout = land
+        if (land) {
+            bodyContainer.orientation = LinearLayout.HORIZONTAL
+            leftStage.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.44f).apply { marginEnd = dp(14) }
+            rightStage.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.56f)
+            artWrap.layoutParams = LinearLayout.LayoutParams(dp(186), dp(186)).apply { bottomMargin = dp(6) }
+            artFrame.layoutParams = FrameLayout.LayoutParams(dp(166), dp(166), Gravity.CENTER)
+            visualizer.layoutParams = LinearLayout.LayoutParams(dp(166), dp(26))
+        } else {
+            bodyContainer.orientation = LinearLayout.VERTICAL
+            leftStage.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            rightStage.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            artWrap.layoutParams = LinearLayout.LayoutParams(dp(236), dp(236)).apply { topMargin = dp(4); bottomMargin = dp(8) }
+            artFrame.layoutParams = FrameLayout.LayoutParams(dp(210), dp(210), Gravity.CENTER)
+            visualizer.layoutParams = LinearLayout.LayoutParams(dp(210), dp(30)).apply { bottomMargin = dp(10) }
+        }
     }
 
     private fun formatTime(ms: Long): String {
@@ -883,7 +1236,7 @@ class MusicModeView(
         bgView.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, gradColors)
         artGlow.background = GradientDrawable().apply {
             gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = dp(125).toFloat()
+            gradientRadius = dp(115).toFloat()
             colors = intArrayOf(
                 if (p.isDark) Color.parseColor("#556366F1") else Color.parseColor("#336366F1"),
                 Color.TRANSPARENT
@@ -891,24 +1244,29 @@ class MusicModeView(
         }
         btnMin.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnMin.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
-        modePill.setTextColor(p.textPrimary)
-        modePill.background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
+        modePill.update(
+            UiIcons.video(dp(15), p.textPrimary),
+            "Video Mode",
+            p.textPrimary,
+            PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
+        )
         btnAudio.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
-        btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(18), p.textPrimary))
-        btnEq.setTextColor(p.textPrimary)
+        btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(17), p.textPrimary))
         btnEq.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
-        btnQueueTop.setTextColor(p.textPrimary)
+        btnEq.setImageDrawable(UiIcons.equalizer(dp(17), p.textPrimary))
         btnQueueTop.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnQueueTop.setImageDrawable(UiIcons.queueList(dp(17), p.textPrimary))
 
         visualizer.isDarkTheme = p.isDark
         titleTv.setTextColor(p.textPrimary)
         artistTv.setTextColor(p.textSecondary)
         posTv.setTextColor(p.textSecondary)
         durTv.setTextColor(p.textSecondary)
-        btnPrev.setTextColor(p.textPrimary)
+
         btnPrev.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
-        btnNext.setTextColor(p.textPrimary)
+        btnPrev.setImageDrawable(UiIcons.skipPrev(dp(20), p.textPrimary))
         btnNext.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnNext.setImageDrawable(UiIcons.skipNext(dp(20), p.textPrimary))
         btnPlayPause.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(Color.parseColor("#FF3B5C"), Color.parseColor("#6366F1"))
@@ -917,10 +1275,9 @@ class MusicModeView(
             setStroke(dp(1), Color.parseColor("#88FFFFFF"))
         }
 
-        listOf(chipSpeed, chipSleep, chipAutoplay, chipShare).forEach {
-            it.setTextColor(p.textPrimary)
-            it.background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
-        }
+        val chipBg = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+        chipSpeed.update(AppIcons.settings(dp(14), p.textPrimary), "Quality / Speed", p.textPrimary, chipBg)
+        chipShare.update(AppIcons.share(dp(14), p.textPrimary), "Share", p.textPrimary, PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark))
     }
 
     fun updateState(
@@ -945,9 +1302,9 @@ class MusicModeView(
         }
 
         visualizer.isPlaying = playing && visibility == VISIBLE
-        btnPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(26)) else AppIcons.play(dp(26)))
+        btnPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(25)) else AppIcons.play(dp(25)))
         val targetScale = if (playing) 1f else 0.92f
-        if (kotlin.math.abs(artFrame.scaleX - targetScale) > 0.01f) {
+        if (abs(artFrame.scaleX - targetScale) > 0.01f) {
             artFrame.animate().scaleX(targetScale).scaleY(targetScale).setDuration(260L).setInterpolator(DecelerateInterpolator(1.6f)).start()
         }
 
@@ -958,29 +1315,43 @@ class MusicModeView(
             seekBar.progress = if (durationMs > 0L) ((posMs * 1000L) / durationMs).toInt().coerceIn(0, 1000) else 0
         }
 
-        favBtn.text = if (isFav) "♥" else "♡"
-        favBtn.setTextColor(if (isFav) Color.parseColor("#FF3B5C") else p.textSecondary)
+        favBtn.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        favBtn.setImageDrawable(UiIcons.heart(dp(20), if (isFav) Color.parseColor("#FF3B5C") else p.textSecondary, isFav))
 
-        btnShuffle.setTextColor(if (shuffle) p.chipSelText else p.textPrimary)
+        val shColor = if (shuffle) p.chipSelText else p.textPrimary
+        btnShuffle.setImageDrawable(UiIcons.shuffle(dp(18), shColor))
         btnShuffle.background = if (shuffle) {
             GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(p.chipSelBg) }
         } else {
             PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         }
 
-        btnRepeat.text = when (repeat) {
-            RepeatMode.ONE -> "🔂"
-            else -> "🔁"
-        }
         val repOn = repeat != RepeatMode.OFF
-        btnRepeat.setTextColor(if (repOn) p.chipSelText else p.textPrimary)
+        val repColor = if (repOn) p.chipSelText else p.textPrimary
+        btnRepeat.setImageDrawable(UiIcons.repeat(dp(18), repColor, repeat == RepeatMode.ONE))
         btnRepeat.background = if (repOn) {
             GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(p.chipSelBg) }
         } else {
             PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         }
 
-        chipSleep.text = if (sleepMins > 0) "🌙 Sleep: ${sleepMins}m" else "🌙 Sleep: Off"
-        chipAutoplay.text = if (autoPlay) "⚡ Autoplay: ON" else "⚡ Autoplay: OFF"
+        val sleepActive = sleepMins > 0
+        val sleepCol = if (sleepActive) p.chipSelText else p.textPrimary
+        chipSleep.update(
+            UiIcons.moon(dp(14), sleepCol),
+            if (sleepActive) "Sleep: ${sleepMins}m" else "Sleep: Off",
+            sleepCol,
+            if (sleepActive) GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+            else PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+        )
+
+        val autoCol = if (autoPlay) p.chipSelText else p.textPrimary
+        chipAutoplay.update(
+            UiIcons.autoplay(dp(14), autoCol),
+            if (autoPlay) "Autoplay: ON" else "Autoplay: OFF",
+            autoCol,
+            if (autoPlay) GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+            else PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+        )
     }
 }
