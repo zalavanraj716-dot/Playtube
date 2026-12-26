@@ -73,6 +73,8 @@ object PlayerJsBuilder {
             window.__ptFsDebounce = 0;
             window.__ptTransitionLockUntil = 0;
             window.__ptInPip = false;
+            window.__ptInBackground = false;
+            window.__ptShouldKeepPlaying = false;
             window.__ptExplicitPause = false;
             window.__ptUserMuted = false;
             window.__ptUnmutedVid = '';
@@ -109,7 +111,7 @@ object PlayerJsBuilder {
                 HTMLMediaElement.prototype.pause = function() {
                     if (!this.ended && !window.__ptExplicitPause) {
                         var now = Date.now();
-                        if (window.__ptInPip || (window.__ptTransitionLockUntil && now < window.__ptTransitionLockUntil)) {
+                        if (window.__ptInPip || window.__ptInBackground || (window.__ptTransitionLockUntil && now < window.__ptTransitionLockUntil)) {
                             return;
                         }
                     }
@@ -118,6 +120,7 @@ object PlayerJsBuilder {
                 var origPlay = HTMLMediaElement.prototype.play;
                 HTMLMediaElement.prototype.play = function() {
                     window.__ptExplicitPause = false;
+                    window.__ptShouldKeepPlaying = true;
                     var p = document.querySelector('#movie_player, .html5-video-player');
                     var isAd = !!(p && p.classList.contains('ad-showing'));
                     if (!window.__ptUserMuted && !isAd) {
@@ -671,6 +674,9 @@ object PlayerJsBuilder {
 
                 if (v) {
                     hookVideo(v);
+                    if ((window.__ptInBackground || window.__ptInPip) && window.__ptShouldKeepPlaying && !window.__ptExplicitPause && v.paused && !v.ended) {
+                        window.__ptSafePlay();
+                    }
                     var vid = '';
                     try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
                     if (!(p && p.classList.contains('ad-showing'))) window.__ptUnmuteOnce(false);

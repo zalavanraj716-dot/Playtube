@@ -673,3 +673,136 @@ object SmartVideoOptionsSheet {
         root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
+
+
+// Full 4-Corner Rounded Frosted Glass Queue Popup (ZERO bottom clipping!)
+object PremiumQueueSheet {
+    fun show(
+        ctx: Context,
+        queue: List<VideoItem>,
+        onPlayItem: (Int) -> Unit,
+        onRemoveItem: (Int) -> Unit,
+        onClearAll: () -> Unit,
+        onDismiss: () -> Unit = {}
+    ) {
+        val p = AppTheme.of(ctx)
+        fun dp(v: Int) = AppTheme.dp(ctx, v)
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(14), dp(15), dp(16))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
+        }
+
+        val hdr = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        hdr.addView(ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(UiIcons.queueList(dp(17), p.textPrimary))
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(7) }
+        })
+        val titleTv = TextView(ctx).apply {
+            text = "Up Next Queue (${queue.size})"
+            textSize = 14.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        hdr.addView(titleTv)
+
+        val btnClear = TextView(ctx).apply {
+            text = "Clear"; textSize = 11.5f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FF4D6D"))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(12).toFloat(), dp(1), p.isDark)
+            visibility = if (queue.isNotEmpty()) View.VISIBLE else View.GONE
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                onClearAll()
+                dialog.dismiss()
+            }
+        }
+        hdr.addView(btnClear)
+        root.addView(hdr)
+
+        val listCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        fun rebuild() {
+            titleTv.text = "Up Next Queue (${queue.size})"
+            btnClear.visibility = if (queue.isNotEmpty()) View.VISIBLE else View.GONE
+            listCol.removeAllViews()
+            if (queue.isEmpty()) {
+                listCol.addView(TextView(ctx).apply {
+                    text = "Queue is empty.
+Tap 3 dots on any video to add it here."
+                    textSize = 12.5f; setTextColor(p.textSecondary); gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(20), dp(12), dp(20))
+                })
+                return
+            }
+            queue.forEachIndexed { idx, item ->
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(7), dp(6), dp(7), dp(6))
+                    background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(13).toFloat(), dp(1), p.isDark)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                    AppTheme.attachBounce(this)
+                    setOnClickListener { dialog.dismiss(); onPlayItem(idx) }
+                }
+                val thumb = ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(Color.parseColor("#181A26"))
+                    outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(8).toFloat()) }
+                    }
+                    clipToOutline = true
+                    layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(8) }
+                }
+                ThumbLoader.load(item.thumbUrl.ifBlank { "https://i.ytimg.com/vi/${item.id}/hqdefault.jpg" }, thumb)
+                val info = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
+                    addView(TextView(ctx).apply {
+                        text = item.title; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    })
+                    addView(TextView(ctx).apply {
+                        text = item.channel; textSize = 10.5f; setTextColor(p.textSecondary)
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    })
+                }
+                val rmBtn = ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER
+                    setImageDrawable(AppIcons.close(dp(14), p.textSecondary))
+                    layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+                    AppTheme.attachBounce(this)
+                    setOnClickListener {
+                        onRemoveItem(idx)
+                        rebuild()
+                    }
+                }
+                row.addView(thumb); row.addView(info); row.addView(rmBtn)
+                listCol.addView(row)
+            }
+        }
+        rebuild()
+
+        val scroll = android.widget.ScrollView(ctx).apply {
+            addView(listCol)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (queue.size > 4) UiIcons.compactDialogMaxHeight(ctx).coerceAtMost(dp(320))
+                else ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        root.addView(scroll)
+
+        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
+        dialog.setContentView(root)
+        UiIcons.applyDialogPosition(ctx, dialog.window)
+        dialog.setOnDismissListener { onDismiss() }
+        dialog.show()
+        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
+    }
+}

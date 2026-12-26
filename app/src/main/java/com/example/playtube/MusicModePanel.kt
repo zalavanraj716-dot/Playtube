@@ -1494,12 +1494,7 @@ class MusicModeView(
         val p = AppTheme.of(context)
         if (isLocal && song != null) {
             lastArtVid = "local_${song.id}"
-            modePill.update(
-                UiIcons.musicNote(dp(15), p.textPrimary),
-                "Library",
-                p.textPrimary,
-                PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
-            )
+            modePill.visibility = View.GONE
             chipDownload.visibility = View.GONE
             chipSpeed.visibility = View.GONE
             chipShare.visibility = View.VISIBLE
@@ -1507,10 +1502,16 @@ class MusicModeView(
             artImg.setImageDrawable(null)
             artImg.scaleX = 1f; artImg.scaleY = 1f
             LocalArtLoader.load(context, song, artImg) { bmp ->
+                if (bmp != null && bmp.width > (bmp.height * 1.25f)) {
+                    artImg.scaleType = ImageView.ScaleType.FIT_CENTER
+                } else if (bmp != null) {
+                    artImg.scaleType = ImageView.ScaleType.CENTER_CROP
+                }
                 PlayBridge.localArtwork = bmp
                 PlayBridge.serviceUpdater?.invoke()
             }
         } else {
+            modePill.visibility = View.VISIBLE
             modePill.update(
                 UiIcons.video(dp(15), p.textPrimary),
                 "Video",
@@ -1523,6 +1524,7 @@ class MusicModeView(
             favBtn.visibility = View.VISIBLE
             lastArtVid = ""
             artImg.setImageDrawable(null)
+            artImg.scaleType = ImageView.ScaleType.CENTER_CROP
             artImg.scaleX = 1.35f; artImg.scaleY = 1.35f
         }
     }

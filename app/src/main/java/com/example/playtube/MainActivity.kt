@@ -122,13 +122,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bottomPill: LinearLayout
     private lateinit var navHomeTab: LinearLayout
     private lateinit var navMusicTab: LinearLayout
-    private lateinit var navShortsTab: LinearLayout
     private lateinit var navHomeIcon: ImageView
     private lateinit var navHomeLabel: TextView
-    private lateinit var navShortsIcon: ImageView
     private lateinit var navMusicIcon: ImageView
     private lateinit var navMusicLabel: TextView
-    private lateinit var navShortsLabel: TextView
     private lateinit var localMusicPanel: LocalMusicPanelView
     private lateinit var localMiniBar: LinearLayout
     private lateinit var localMiniArt: ImageView
@@ -169,6 +166,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnWatchSettings: ImageView
     private lateinit var btnWatchMinimize: ImageView
     private lateinit var btnWatchDownload: ImageView
+    private lateinit var btnWatchMusic: ImageView
     private lateinit var btnWatchShare: ImageView
     private lateinit var pillMusicMode: IconPillButton
     private lateinit var pillDownload: IconPillButton
@@ -497,6 +495,7 @@ class MainActivity : AppCompatActivity() {
 
         playerWebView.onResume()
         playerWebView.resumeTimers()
+        playerWebView.evaluateJavascript("window.__ptInBackground=false;", null)
 
         val inShorts = playerWebView.url.orEmpty().contains("/shorts/")
         val isLand = isLandscapeNow()
@@ -1068,7 +1067,7 @@ class MainActivity : AppCompatActivity() {
                 outlineAmbientShadowColor = Color.parseColor("#66000000")
                 outlineSpotShadowColor = Color.parseColor("#88000000")
             }
-            layoutParams = FrameLayout.LayoutParams(dp(286), dp(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(218), dp(54), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 bottomMargin = dp(8)
             }
         }
@@ -1120,17 +1119,7 @@ class MainActivity : AppCompatActivity() {
         }
         navMusicTab = musicTab; navMusicIcon = mIcon; navMusicLabel = mLbl
 
-        val (shortsTab, sIcon, sLbl) = makeNavTab("Shorts") {
-            closeSearchOverlay()
-            localMusicPanel.visibility = View.GONE
-            swipeRefresh.visibility = View.VISIBLE
-            browseHeaderBox.visibility = View.VISIBLE
-            updateNavTabs("shorts")
-            openVideoInPlayer("https://m.youtube.com/shorts/")
-        }
-        navShortsTab = shortsTab; navShortsIcon = sIcon; navShortsLabel = sLbl
-
-        bottomPill.addView(homeTab); bottomPill.addView(musicTab); bottomPill.addView(shortsTab)
+        bottomPill.addView(homeTab); bottomPill.addView(musicTab)
         nativeShell.addView(bottomPill)
         rootContainer.addView(nativeShell)
     }
@@ -1204,6 +1193,8 @@ class MainActivity : AppCompatActivity() {
         btnWatchMinimize.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
         btnWatchDownload.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnWatchDownload.setImageDrawable(UiIcons.download(dp(17), p.textPrimary))
+        btnWatchMusic.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnWatchMusic.setImageDrawable(UiIcons.musicNote(dp(17), p.textPrimary))
         btnWatchShare.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnWatchShare.setImageDrawable(AppIcons.share(dp(17), p.textPrimary))
         localMusicPanel.applyTheme()
@@ -1244,7 +1235,6 @@ class MainActivity : AppCompatActivity() {
         val p = AppTheme.of(this)
         val homeActive = (tab == "home")
         val musicActive = (tab == "music")
-        val shortsActive = (tab == "shorts")
 
         fun activeCapsule(): Drawable = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1260,7 +1250,6 @@ class MainActivity : AppCompatActivity() {
         if (::navHomeTab.isInitialized) {
             navHomeTab.background = if (homeActive) activeCapsule() else null
             navMusicTab.background = if (musicActive) activeCapsule() else null
-            navShortsTab.background = if (shortsActive) activeCapsule() else null
         }
 
         navHomeIcon.setImageDrawable(AppIcons.home(dp(21), homeActive, if (homeActive) activeCol else mutedCol))
@@ -1271,16 +1260,10 @@ class MainActivity : AppCompatActivity() {
         navMusicLabel.setTextColor(if (musicActive) activeCol else mutedCol)
         navMusicLabel.setTypeface(null, if (musicActive) Typeface.BOLD else Typeface.NORMAL)
 
-        navShortsIcon.setImageDrawable(AppIcons.shorts(dp(21), shortsActive, if (shortsActive) activeCol else mutedCol))
-        navShortsLabel.setTextColor(if (shortsActive) activeCol else mutedCol)
-        navShortsLabel.setTypeface(null, if (shortsActive) Typeface.BOLD else Typeface.NORMAL)
+
 
         if (animate) {
-            val popIcon = when {
-                homeActive -> navHomeIcon
-                musicActive -> navMusicIcon
-                else -> navShortsIcon
-            }
+            val popIcon = if (musicActive) navMusicIcon else navHomeIcon
             popIcon.animate().cancel()
             popIcon.scaleX = 0.78f; popIcon.scaleY = 0.78f
             popIcon.animate().scaleX(1f).scaleY(1f).setDuration(240L).setInterpolator(OvershootInterpolator(2.0f)).start()
@@ -1598,7 +1581,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             NativeYouTubeApi.search(name) { page ->
                 if (reqId == feedRequestId) {
-                    val items = if (forceRefresh && page.items.size > 4) page.items.shuffled() else page.items
+                    val noShorts = page.items.filter { !it.title.contains("#short", true) }
+                val items = if (forceRefresh && noShorts.size > 4) noShorts.shuffled() else noShorts
                     loadedFeedIds.clear(); items.forEach { loadedFeedIds.add(it.id) }
                     videoAdapter.submit(items); feedRecycler.scrollToPosition(0)
                     setFeedLoading(false)
@@ -1663,11 +1647,24 @@ class MainActivity : AppCompatActivity() {
         if (videoId.length != 11) return
         val rid = ++relatedReqId
         NativeYouTubeApi.fetchRelated(videoId, titleHint) { page ->
-            if (rid == relatedReqId && isPlayerVisible) {
+            if (rid != relatedReqId || !isPlayerVisible) return@fetchRelated
+            val clean = page.items.filter { it.id != videoId }
+            if (clean.size >= 3) {
                 currentRelatedItems.clear()
-                currentRelatedItems.addAll(page.items.filter { it.id != videoId })
-                watchRelatedAdapter.submit(page.items)
+                currentRelatedItems.addAll(clean)
+                watchRelatedAdapter.submit(clean)
                 watchRelatedRecycler.scrollToPosition(0)
+            } else {
+                val fallbackQ = titleHint.trim().take(36).ifBlank { "Trending music videos" }
+                NativeYouTubeApi.search(fallbackQ) { sp ->
+                    if (rid == relatedReqId && isPlayerVisible) {
+                        val fb = (clean + sp.items).distinctBy { it.id }.filter { it.id != videoId }
+                        currentRelatedItems.clear()
+                        currentRelatedItems.addAll(fb)
+                        watchRelatedAdapter.submit(fb)
+                        watchRelatedRecycler.scrollToPosition(0)
+                    }
+                }
             }
         }
     }
@@ -2543,6 +2540,12 @@ class MainActivity : AppCompatActivity() {
             AppTheme.attachBounce(this)
             setOnClickListener { openDownloadSheetForCurrent() }
         }
+        btnWatchMusic = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
+            AppTheme.attachBounce(this)
+            setOnClickListener { setMusicMode(true) }
+        }
         btnWatchShare = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
@@ -2550,7 +2553,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { shareCurrentVideo() }
         }
         metaRow.addView(watchAvatarBox); metaRow.addView(watchChannelView)
-        metaRow.addView(btnWatchDownload); metaRow.addView(btnWatchMinimize); metaRow.addView(btnWatchShare)
+        metaRow.addView(btnWatchDownload); metaRow.addView(btnWatchMusic); metaRow.addView(btnWatchShare); metaRow.addView(btnWatchMinimize)
         watchMetaCard.addView(metaRow)
 
         // YouTube + Samsung Music Quick Action Pill Bar
@@ -2575,8 +2578,7 @@ class MainActivity : AppCompatActivity() {
         pillRepeat = makeWatchPill("Repeat") { cycleRepeatMode() }
         pillAutoplay = makeWatchPill("Autoplay") { toggleAutoPlayMode() }
         pillSleep = makeWatchPill("Sleep") { cycleQuickSleepTimer() }
-        actionRow.addView(pillMusicMode); actionRow.addView(pillFavorite); actionRow.addView(pillEq)
-        actionRow.addView(pillShuffle); actionRow.addView(pillRepeat); actionRow.addView(pillAutoplay); actionRow.addView(pillSleep)
+        actionRow.addView(pillFavorite); actionRow.addView(pillEq); actionRow.addView(pillRepeat); actionRow.addView(pillAutoplay); actionRow.addView(pillSleep)
         actionScroll.addView(actionRow)
         watchMetaCard.addView(actionScroll)
 
@@ -3412,13 +3414,13 @@ class MainActivity : AppCompatActivity() {
                 btnPopupPlayPause.setImageDrawable(AppIcons.pause(dp(18)))
                 playerWebView.onResume()
                 playerWebView.resumeTimers()
-                playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=false;window.__ptTransitionLockUntil=Date.now()+2000;if(window.__ptSafePlay)window.__ptSafePlay();})();", null)
+                playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=false;window.__ptShouldKeepPlaying=true;window.__ptTransitionLockUntil=Date.now()+4000;if(window.__ptSafePlay)window.__ptSafePlay();})();", null)
                 if (isMusicMode) refreshMusicAndActionUi()
             }
             "PAUSE" -> {
                 PlayBridge.updatePlayStateImmediate(false)
                 btnPopupPlayPause.setImageDrawable(AppIcons.play(dp(18)))
-                playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=true;window.__ptTransitionLockUntil=0;var p=document.querySelector('#movie_player,.html5-video-player');if(p&&typeof p.pauseVideo==='function'){try{p.pauseVideo();return;}catch(e){}}var v=document.querySelector('video');if(v)v.pause();})();", null)
+                playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=true;window.__ptShouldKeepPlaying=false;window.__ptTransitionLockUntil=0;var p=document.querySelector('#movie_player,.html5-video-player');if(p&&typeof p.pauseVideo==='function'){try{p.pauseVideo();return;}catch(e){}}var v=document.querySelector('video');if(v)v.pause();})();", null)
                 if (isMusicMode) refreshMusicAndActionUi()
             }
             "NEXT" -> playNextSmart()
@@ -3514,7 +3516,7 @@ class MainActivity : AppCompatActivity() {
         } else if (isPlayerVisible) {
             val isDismissedToBg = !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             wasPlayingBeforeStop = wasPlaying
-            val lockJs = if (wasPlaying) "window.__ptTransitionLockUntil=Date.now()+5200;" else ""
+            val lockJs = if (wasPlaying) "window.__ptInBackground=true;window.__ptShouldKeepPlaying=true;window.__ptExplicitPause=false;window.__ptTransitionLockUntil=Date.now()+6000;" else ""
             val playFix = if (wasPlaying) "if(!window.__ptExplicitPause&&window.__ptSafePlay)window.__ptSafePlay();" else ""
             playerWebView.evaluateJavascript("(function(){window.__ptInPip=false;${lockJs}document.documentElement.classList.remove('pt-pip-mode');$playFix})();", null)
 
@@ -3554,8 +3556,13 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         if (isPlayerVisible && PlayBridge.isPlaying) {
             wasPlayingBeforeStop = true
+            if (!PlayBridge.serviceRunning) startBackgroundService()
             playerWebView.onResume()
             playerWebView.resumeTimers()
+            playerWebView.evaluateJavascript(
+                "(function(){window.__ptInBackground=true;window.__ptShouldKeepPlaying=true;window.__ptExplicitPause=false;if(window.__ptSafePlay)window.__ptSafePlay();})();",
+                null
+            )
         }
     }
 
@@ -3647,9 +3654,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openQueuePopup() {
-        QueueSheet.show(
-            this,
-            playQueue,
+        PremiumQueueSheet.show(
+            ctx = this,
+            queue = playQueue,
             onPlayItem = { idx ->
                 if (idx in playQueue.indices) {
                     val v = playQueue.removeAt(idx)
@@ -3666,7 +3673,8 @@ class MainActivity : AppCompatActivity() {
             onClearAll = {
                 playQueue.clear()
                 updateQueueBadge()
-            }
+            },
+            onDismiss = { if (inAnyFullscreen()) applyFullscreenCutout(true) }
         )
     }
 
@@ -3697,6 +3705,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHomeTabUi() {
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(rootContainer.windowToken, 0)
         localMusicPanel.visibility = View.GONE
         swipeRefresh.visibility = View.VISIBLE
         if (!isLandscapeNow() || browseBarsVisible) {
@@ -3768,6 +3777,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playLocalSong(song: LocalSong, orderedList: List<LocalSong>, openFullPanel: Boolean) {
+        // If user returns from Music panel via Back and taps the SAME song again, resume WITHOUT restarting at 0:00!
+        if (isPlayingLocalAudio && LocalAudioPlayer.currentSong()?.id == song.id) {
+            if (orderedList.isNotEmpty() && orderedList !== localPlaylist) {
+                val copy = orderedList.toList()
+                localPlaylist.clear()
+                localPlaylist.addAll(copy)
+            }
+            localCurrentIdx = localPlaylist.indexOfFirst { it.id == song.id }
+            if (openFullPanel) openLocalMusicFullPanel()
+            return
+        }
         // Stop any YouTube WebView playback cleanly so two tracks never play together
         playerWebView.visibility = View.GONE
         playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
