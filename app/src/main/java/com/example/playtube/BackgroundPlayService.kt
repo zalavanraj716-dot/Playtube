@@ -277,6 +277,7 @@ class BackgroundPlayService : Service() {
             0,
             Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("pt_open_player", true)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -294,13 +295,14 @@ class BackgroundPlayService : Service() {
             .setContentTitle(PlayBridge.title)
             .setContentText(PlayBridge.artist)
             .setContentIntent(openIntent)
-            .setOngoing(PlayBridge.isPlaying)
+            .setOngoing(false)
             .setOnlyAlertOnce(true)
             .setDeleteIntent(actionIntent(ACTION_STOP, 4))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(android.R.drawable.ic_media_previous, "Previous", actionIntent(ACTION_PREV, 1))
             .addAction(playPauseIcon, playPauseLabel, actionIntent(playPauseAction, 2))
             .addAction(android.R.drawable.ic_media_next, "Next", actionIntent(ACTION_NEXT, 3))
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", actionIntent(ACTION_STOP, 5))
             .setStyle(
                 MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)

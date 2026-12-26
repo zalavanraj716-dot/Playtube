@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var browseHeaderBox: LinearLayout
     private lateinit var topBar: LinearLayout
     private lateinit var topTitle: TextView
+    private lateinit var btnNowPlayingBg: ImageView
     private lateinit var btnFavorites: ImageView
     private lateinit var btnSearch: ImageView
     private lateinit var btnSettings: ImageView
@@ -206,6 +207,7 @@ class MainActivity : AppCompatActivity() {
 
     private var isPlayerVisible = false
     private var isPopupMode = false
+    private var isHiddenBgAudio = false
     private var isPopupDocked = false
     private var popupDockedLeft = false
     private var isInPipMode = false
@@ -381,7 +383,7 @@ class MainActivity : AppCompatActivity() {
     private fun updatePipParams() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val inShorts = ::playerWebView.isInitialized && playerWebView.url.orEmpty().contains("/shorts/")
-        val canAutoPip = isPlayerVisible && PlayBridge.isPlaying && !inShorts
+        val canAutoPip = isPlayerVisible && PlayBridge.isPlaying && !inShorts && !isHiddenBgAudio
         try {
             buildPipParams(canAutoPip)?.let { setPictureInPictureParams(it) }
         } catch (_: Exception) {}
@@ -451,6 +453,24 @@ class MainActivity : AppCompatActivity() {
         val inShorts = playerWebView.url.orEmpty().contains("/shorts/")
         val isLand = isLandscapeNow()
 
+        if (isHiddenBgAudio) {
+            btnNowPlayingBg.visibility = View.VISIBLE
+            popupDockTab.visibility = View.GONE
+            popupOverlay.visibility = View.GONE
+            watchDetailsPanel.visibility = View.GONE
+            musicModeView.visibility = View.GONE
+            setFsLockUiVisible(false)
+            applyFullscreenCutout(false)
+            playerContainer.isClickable = false
+            playerContainer.isFocusable = false
+            playerContainer.alpha = 0f
+            playerContainer.x = -dp(20).toFloat()
+            playerContainer.y = -dp(20).toFloat()
+            playerContainer.layoutParams = FrameLayout.LayoutParams(1, 1)
+            playerContainer.visibility = View.VISIBLE
+            updatePipParams()
+            return
+        }
         if (isPopupMode) {
             isNativeFullscreen = false
             isMusicMode = false
@@ -500,6 +520,9 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra("pt_open_player", false) && isPlayerVisible && (isHiddenBgAudio || isPopupMode)) {
+            if (isHiddenBgAudio) restoreFromHiddenBgAudio() else expandFromPopup()
+        }
         handleIncomingIntent(intent)
     }
 
@@ -578,6 +601,7 @@ class MainActivity : AppCompatActivity() {
                 playerWebView.evaluateJavascript("window.__ptPrefQuality='$q';window.__ptSleepMs=$ms;window.__ptSleepStart=Date.now();window.__ptLastAppliedVid='';", null)
                 PlayBridge.timerResetter?.invoke()
                 refreshMusicAndActionUi()
+                if (FeedPersonalizer.consumeResetFlag()) { currentSearchQuery = ""; loadChip("All", forceRefresh = true) }
             },
             onOpenVideo = { url -> openVideoInPlayer(url) }
         )
@@ -721,7 +745,12 @@ class MainActivity : AppCompatActivity() {
         }
         statusLabel = TextView(this).apply {
             text = ""; textSize = 14f; gravity = Gravity.CENTER; visibility = View.GONE
+            setPadding(dp(24), dp(14), dp(24), dp(14))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setOnClickListener {
+                if (currentSearchQuery.isNotBlank()) runNativeSearch(currentSearchQuery)
+                else loadChip(activeChip, forceRefresh = true)
+            }
         }
 
         feedBox.addView(feedRecycler); feedBox.addView(feedShimmer); feedBox.addView(statusLabel)
@@ -767,7 +796,7 @@ class MainActivity : AppCompatActivity() {
 
         swipeRefresh.setOnRefreshListener {
             if (currentSearchQuery.isNotBlank()) runNativeSearch(currentSearchQuery)
-            else loadChip(activeChip)
+            else loadChip(activeChip, forceRefresh = true)
         }
         nativeShell.addView(swipeRefresh)
 
@@ -789,7 +818,7 @@ class MainActivity : AppCompatActivity() {
 
         val logoImg = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(AppIcons.logo(dp(30)))
+            setImageDrawable(ExtraIcons.appLogo(dp(30)))
             layoutParams = LinearLayout.LayoutParams(dp(32), dp(28)).apply { marginEnd = dp(8) }
         }
 
@@ -820,7 +849,14 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { openAppSettingsSheet() }
         }
 
-        topBar.addView(logoImg); topBar.addView(topTitle); topBar.addView(btnFavorites); topBar.addView(btnSearch); topBar.addView(btnSettings)
+        btnNowPlayingBg = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(8) }
+            AppTheme.attachBounce(this)
+            setOnClickListener { restoreFromHiddenBgAudio() }
+        }
+        topBar.addView(logoImg); topBar.addView(topTitle); topBar.addView(btnNowPlayingBg); topBar.addView(btnFavorites); topBar.addView(btnSearch); topBar.addView(btnSettings)
         topBar.setOnClickListener { openSearchOverlay() }
         logoImg.setOnClickListener { openSearchOverlay() }
         browseHeaderBox.addView(topBar)
@@ -877,7 +913,7 @@ class MainActivity : AppCompatActivity() {
         val (homeTab, hIcon, hLbl) = makeNavTab("Home") {
             closeSearchOverlay()
             updateNavTabs("home")
-            if (isPlayerVisible && !isPopupMode) {
+            if (isPlayerVisible && !isPopupMode && !isHiddenBgAudio) {
                 if (playerWebView.url.orEmpty().contains("/shorts/")) closePlayer()
                 else enterInAppPopup()
             }
@@ -915,6 +951,8 @@ class MainActivity : AppCompatActivity() {
         browseHeaderBox.setBackgroundColor(headerBg)
         topBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
         topTitle.setTextColor(p.textPrimary)
+        btnNowPlayingBg.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#FF3B5C"), Color.parseColor("#6366F1"))).apply { shape = GradientDrawable.OVAL; setStroke(dp(1), Color.parseColor("#88FFFFFF")) }
+        btnNowPlayingBg.setImageDrawable(UiIcons.musicNote(dp(18), Color.WHITE))
         btnFavorites.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnFavorites.setImageDrawable(UiIcons.heart(dp(18), Color.parseColor("#FF3B5C"), true))
         btnSearch.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
@@ -1238,23 +1276,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadChip(name: String) {
+    private fun loadChip(name: String, forceRefresh: Boolean = false) {
         activeChip = name; topTitle.text = "PlayTube"; updateChipStyles(animate = true)
-        videoAdapter.submit(emptyList())
+        if (!forceRefresh) videoAdapter.submit(emptyList())
         setFeedLoading(true)
         statusLabel.visibility = View.GONE
         nextContinuation = null; isLoadingMore = false
         val reqId = ++feedRequestId
-        val onDone: (FeedPage) -> Unit = { page ->
-            if (reqId == feedRequestId) {
-                videoAdapter.submit(page.items); feedRecycler.scrollToPosition(0)
-                setFeedLoading(false)
-                nextContinuation = page.continuation; nextEndpoint = page.endpoint
-                statusLabel.text = if (page.items.isEmpty()) "No videos loaded. Pull to refresh." else ""
-                statusLabel.visibility = if (page.items.isEmpty()) View.VISIBLE else View.GONE
+        if (name == "All") {
+            FeedPersonalizer.fetchPersonalizedHome(this, forceRefresh) { items, cont, ep ->
+                if (reqId == feedRequestId) {
+                    videoAdapter.submit(items); feedRecycler.scrollToPosition(0)
+                    setFeedLoading(false)
+                    nextContinuation = cont; nextEndpoint = ep
+                    statusLabel.text = if (items.isEmpty()) "Could not load feed. Tap to retry." else ""
+                    statusLabel.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+                }
+            }
+        } else {
+            NativeYouTubeApi.search(name) { page ->
+                if (reqId == feedRequestId) {
+                    val items = if (forceRefresh && page.items.size > 4) page.items.shuffled() else page.items
+                    videoAdapter.submit(items); feedRecycler.scrollToPosition(0)
+                    setFeedLoading(false)
+                    nextContinuation = page.continuation; nextEndpoint = page.endpoint
+                    statusLabel.text = if (items.isEmpty()) "No videos loaded. Tap to retry." else ""
+                    statusLabel.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+                }
             }
         }
-        if (name == "All") NativeYouTubeApi.fetchHome(this, onDone) else NativeYouTubeApi.search(name, onDone)
     }
 
     private fun rankSearchResults(query: String, items: List<VideoItem>): List<VideoItem> {
@@ -1815,6 +1865,7 @@ class MainActivity : AppCompatActivity() {
                                 watchDescView.visibility = View.GONE
                                 watchTitleView.maxLines = 2
                                 if (!avatarUrl.startsWith("http")) watchAvatarImg.setImageDrawable(null)
+                                FeedPersonalizer.recordWatch(this@MainActivity, title.ifBlank { currentWatchTitle }, channel)
                                 loadWatchRelated(videoId, currentWatchTitle)
                             }
                         }
@@ -2289,7 +2340,7 @@ class MainActivity : AppCompatActivity() {
         btnPopupPlayPause = makeGlassPopupBtn(AppIcons.pause(dp(18)), Gravity.TOP or Gravity.START) {
             executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
         }
-        val btnClose = makeGlassPopupBtn(AppIcons.close(dp(16)), Gravity.TOP or Gravity.END) { closePlayer() }
+        val btnClose = makeGlassPopupBtn(AppIcons.close(dp(16)), Gravity.TOP or Gravity.END) { hidePopupKeepAudio() }
         val btnPopupNext = makeGlassPopupBtn(UiIcons.skipNext(dp(15), Color.WHITE), Gravity.BOTTOM or Gravity.END) {
             executeMediaCommand("NEXT", 0L)
         }.apply {
@@ -2393,8 +2444,15 @@ class MainActivity : AppCompatActivity() {
     private fun shareCurrentVideo() {
         val vid = currentWatchVid.ifBlank { PlayBridge.videoId }
         if (vid.length == 11) {
-            val si = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "https://youtu.be/$vid") }
-            startActivity(Intent.createChooser(si, "Share Video"))
+            InstagramShareSheet.show(
+                this,
+                videoId = vid,
+                title = currentWatchTitle.ifBlank { PlayBridge.title },
+                channel = PlayBridge.artist,
+                thumbUrl = currentWatchItem?.thumbUrl.orEmpty()
+            ) {
+                if (inAnyFullscreen()) applyFullscreenCutout(true)
+            }
         }
     }
 
@@ -2486,7 +2544,7 @@ class MainActivity : AppCompatActivity() {
                     customFullscreenView != null -> exitLegacyCustomFullscreen()
                     searchOverlay.visibility == View.VISIBLE -> closeSearchOverlay()
                     isMusicMode -> setMusicMode(false)
-                    isPlayerVisible && !isPopupMode -> {
+                    isPlayerVisible && !isPopupMode && !isHiddenBgAudio -> {
                         val curUrl = playerWebView.url.orEmpty()
                         if (curUrl.contains("/shorts/")) closePlayer() else enterInAppPopup()
                     }
@@ -2583,7 +2641,10 @@ class MainActivity : AppCompatActivity() {
         if (isPlayerVisible && !inShorts && targetVid.length == 11 && targetVid == currentWatchVid &&
             playerWebView.url.orEmpty().contains(targetVid)
         ) {
-            if (!inPipNow && isPopupMode) expandFromPopup()
+            if (!inPipNow) {
+                if (isHiddenBgAudio) restoreFromHiddenBgAudio()
+                else if (isPopupMode) expandFromPopup()
+            }
             return
         }
 
@@ -2607,6 +2668,10 @@ class MainActivity : AppCompatActivity() {
         isPlayerVisible = true
         isPopupMode = false
         isPopupDocked = false
+        isHiddenBgAudio = false
+        btnNowPlayingBg.visibility = View.GONE
+        playerContainer.isClickable = true
+        playerContainer.isFocusable = true
         popupDockTab.visibility = View.GONE
         popupOverlay.visibility = View.GONE
 
@@ -2626,6 +2691,7 @@ class MainActivity : AppCompatActivity() {
             currentRelatedItems.clear()
             watchRelatedAdapter.submit(emptyList())
             if (targetVid.length == 11) {
+                if (item != null) FeedPersonalizer.recordWatch(this, item.title, item.channel)
                 PlayBridge.update(targetVid, item?.title.orEmpty().ifBlank { "PlayTube" }, item?.channel.orEmpty().ifBlank { "YouTube" }, true, 0L, 0L)
                 loadWatchRelated(targetVid, currentWatchTitle)
             }
@@ -2783,6 +2849,52 @@ class MainActivity : AppCompatActivity() {
         updatePipParams()
     }
 
+    private fun hidePopupKeepAudio() {
+        if (!isPlayerVisible) return
+        val wasPlaying = PlayBridge.isPlaying
+        isPopupMode = false
+        isPopupDocked = false
+        isHiddenBgAudio = true
+        popupDockTab.visibility = View.GONE
+        popupOverlay.visibility = View.GONE
+        watchDetailsPanel.visibility = View.GONE
+        musicModeView.visibility = View.GONE
+        btnNowPlayingBg.visibility = View.VISIBLE
+
+        // Keep WebView attached & VISIBLE (1x1 offscreen, alpha=0) so audio NEVER pauses!
+        playerContainer.animate().cancel()
+        playerContainer.isClickable = false
+        playerContainer.isFocusable = false
+        playerContainer.alpha = 0f
+        playerContainer.x = -dp(20).toFloat()
+        playerContainer.y = -dp(20).toFloat()
+        playerContainer.layoutParams = FrameLayout.LayoutParams(1, 1)
+        playerContainer.visibility = View.VISIBLE
+
+        if (!PlayBridge.serviceRunning) startBackgroundService()
+        playerWebView.onResume()
+        playerWebView.resumeTimers()
+        if (wasPlaying) {
+            playerWebView.evaluateJavascript("(function(){window.__ptTransitionLockUntil=Date.now()+2800;if(!window.__ptExplicitPause&&window.__ptSafePlay)window.__ptSafePlay();})();", null)
+        }
+        updatePipParams()
+        Toast.makeText(this, "Playing in background (clear notification to stop)", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun restoreFromHiddenBgAudio() {
+        if (!isPlayerVisible) return
+        isHiddenBgAudio = false
+        isPopupMode = false
+        isPopupDocked = false
+        btnNowPlayingBg.visibility = View.GONE
+        playerContainer.isClickable = true
+        playerContainer.isFocusable = true
+        playerContainer.visibility = View.VISIBLE
+        playerContainer.bringToFront()
+        waterRippleOverlay.bringToFront()
+        reconcileUiState()
+    }
+
     private fun closePlayer() {
         if (isNativeFullscreen) toggleNativeFullscreen(false, fromAutoRotate = false)
         if (customFullscreenView != null) exitLegacyCustomFullscreen()
@@ -2790,6 +2902,10 @@ class MainActivity : AppCompatActivity() {
         isPlayerVisible = false
         isPopupMode = false
         isPopupDocked = false
+        isHiddenBgAudio = false
+        btnNowPlayingBg.visibility = View.GONE
+        playerContainer.isClickable = true
+        playerContainer.isFocusable = true
         isMusicMode = false
         returnToMusicOnExpand = false
         wasPlayingBeforeStop = false
@@ -2965,20 +3081,24 @@ class MainActivity : AppCompatActivity() {
         } else if (isPlayerVisible) {
             val isDismissedToBg = !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             wasPlayingBeforeStop = wasPlaying
-            val lockJs = if (wasPlaying) "window.__ptTransitionLockUntil=Date.now()+2500;" else ""
+            val lockJs = if (wasPlaying) "window.__ptTransitionLockUntil=Date.now()+5200;" else ""
             val playFix = if (wasPlaying) "if(!window.__ptExplicitPause&&window.__ptSafePlay)window.__ptSafePlay();" else ""
             playerWebView.evaluateJavascript("(function(){window.__ptInPip=false;${lockJs}document.documentElement.classList.remove('pt-pip-mode');$playFix})();", null)
 
             if (isDismissedToBg) {
+                // System PiP X pressed: NEVER stop video! Keep background audio & Notification active!
+                if (!PlayBridge.serviceRunning) startBackgroundService()
                 playerWebView.onResume()
                 playerWebView.resumeTimers()
                 if (wasPlaying) {
-                    playerWebView.postDelayed({
-                        if (isPlayerVisible) {
-                            playerWebView.onResume(); playerWebView.resumeTimers()
-                            playerWebView.evaluateJavascript("if(!window.__ptExplicitPause&&window.__ptSafePlay)window.__ptSafePlay();", null)
-                        }
-                    }, 260L)
+                    listOf(140L, 420L, 950L, 1650L).forEach { delay ->
+                        playerWebView.postDelayed({
+                            if (isPlayerVisible && !isCurrentlyInPip()) {
+                                playerWebView.onResume(); playerWebView.resumeTimers()
+                                playerWebView.evaluateJavascript("if(!window.__ptExplicitPause&&window.__ptSafePlay)window.__ptSafePlay();", null)
+                            }
+                        }, delay)
+                    }
                 }
             } else {
                 reconcileUiState()
@@ -3065,8 +3185,9 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Added to Queue (${playQueue.size})", Toast.LENGTH_SHORT).show()
             },
             onShare = {
-                val si = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "https://youtu.be/${item.id}") }
-                startActivity(Intent.createChooser(si, "Share Video"))
+                InstagramShareSheet.show(this, item.id, item.title, item.channel, item.thumbUrl) {
+                    if (inAnyFullscreen()) applyFullscreenCutout(true)
+                }
             }
         )
     }

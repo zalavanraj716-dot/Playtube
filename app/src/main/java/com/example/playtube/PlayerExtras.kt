@@ -416,6 +416,47 @@ object PlayTubeSettingsSheet {
             sndRow.addView(btnOn)
             sndRow.addView(btnOff)
             root.addView(sndRow)
+
+            // 6. Smart Feed Reset Option
+            val feedHdr = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = tdp(12); bottomMargin = tdp(6) }
+            }
+            feedHdr.addView(android.widget.ImageView(ctx).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER
+                setImageDrawable(ExtraIcons.refresh(tdp(15), tp.textSecondary))
+                layoutParams = android.widget.LinearLayout.LayoutParams(tdp(17), tdp(17)).apply { marginEnd = tdp(6) }
+            })
+            feedHdr.addView(android.widget.TextView(ctx).apply {
+                text = "Home Feed Preferences"
+                textSize = 12f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(tp.textSecondary)
+            })
+            root.addView(feedHdr)
+
+            val btnResetFeed = IconPillButton(ctx, "Reset Home Feed") {
+                FeedPersonalizer.reset(ctx)
+                android.widget.Toast.makeText(ctx, "Feed reset! Refreshing fresh videos...", android.widget.Toast.LENGTH_SHORT).show()
+                onSettingsChanged()
+            }.apply {
+                gravity = android.view.Gravity.CENTER
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                update(
+                    ExtraIcons.refresh(tdp(14), tp.textPrimary),
+                    "Reset Home Feed",
+                    tp.textPrimary,
+                    PremiumGlass.rect(tp.chipTop, tp.chipBot, tp.chipStroke, tdp(14).toFloat(), tdp(1), tp.isDark)
+                )
+            }
+            root.addView(btnResetFeed)
         }
 
         val scroll = ScrollView(ctx).apply {

@@ -1,0 +1,576 @@
+package com.example.playtube
+
+import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ResolveInfo
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.Window
+import android.view.animation.DecelerateInterpolator
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONObject
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+
+object ExtraIcons {
+    private fun vector(sizePx: Int, drawBlock: (Canvas, Float, Float, Float) -> Unit): Drawable =
+        object : Drawable() {
+            override fun getIntrinsicWidth(): Int = sizePx
+            override fun getIntrinsicHeight(): Int = sizePx
+            override fun draw(canvas: Canvas) {
+                val b = bounds
+                val s = minOf(b.width(), b.height()).toFloat().coerceAtLeast(1f)
+                val ox = b.left + (b.width() - s) / 2f
+                val oy = b.top + (b.height() - s) / 2f
+                drawBlock(canvas, ox, oy, s)
+            }
+            override fun setAlpha(alpha: Int) {}
+            override fun setColorFilter(cf: ColorFilter?) {}
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        }
+
+    private fun strokePaint(color: Int, size: Float, ratio: Float = 0.095f) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        style = Paint.Style.STROKE
+        strokeWidth = (size * ratio).coerceAtLeast(1.8f)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    // Pure-code Liquid Frosted-Glass PlayTube Logo matching the new XML Adaptive App Icon
+    fun appLogo(sizePx: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val bgRect = RectF(ox + s * 0.04f, oy + s * 0.04f, ox + s * 0.96f, oy + s * 0.96f)
+        val r = s * 0.28f
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                ox, oy, ox + s, oy + s,
+                intArrayOf(Color.parseColor("#1D2240"), Color.parseColor("#0D1020")),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRoundRect(bgRect, r, r, bgPaint)
+
+        val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                ox + s * 0.28f, oy + s * 0.24f, s * 0.56f,
+                intArrayOf(Color.parseColor("#5560C5FF"), Color.TRANSPARENT),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRoundRect(bgRect, r, r, orbPaint)
+
+        val glassRect = RectF(ox + s * 0.14f, oy + s * 0.14f, ox + s * 0.86f, oy + s * 0.86f)
+        val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                ox + s * 0.14f, oy + s * 0.14f, ox + s * 0.86f, oy + s * 0.86f,
+                intArrayOf(Color.parseColor("#42FFFFFF"), Color.parseColor("#10FFFFFF")),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRoundRect(glassRect, s * 0.21f, s * 0.21f, glassPaint)
+
+        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = (s * 0.036f).coerceAtLeast(1.2f)
+            color = Color.parseColor("#66FFFFFF")
+        }
+        c.drawRoundRect(glassRect, s * 0.21f, s * 0.21f, rimPaint)
+
+        val playPath = Path().apply {
+            moveTo(ox + s * 0.39f, oy + s * 0.31f)
+            lineTo(ox + s * 0.72f, oy + s * 0.50f)
+            lineTo(ox + s * 0.39f, oy + s * 0.69f)
+            close()
+        }
+        val playPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                ox + s * 0.36f, oy + s * 0.30f, ox + s * 0.72f, oy + s * 0.70f,
+                intArrayOf(Color.parseColor("#FF4B6E"), Color.parseColor("#FF2E54"), Color.parseColor("#7C5CFF")),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        c.drawPath(playPath, playPaint)
+    }
+
+    fun copy(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.09f)
+        c.drawRoundRect(RectF(ox + s * 0.34f, oy + s * 0.30f, ox + s * 0.82f, oy + s * 0.84f), s * 0.10f, s * 0.10f, sp)
+        val back = Path().apply {
+            moveTo(ox + s * 0.66f, oy + s * 0.30f)
+            lineTo(ox + s * 0.66f, oy + s * 0.22f)
+            quadTo(ox + s * 0.66f, oy + s * 0.16f, ox + s * 0.58f, oy + s * 0.16f)
+            lineTo(ox + s * 0.24f, oy + s * 0.16f)
+            quadTo(ox + s * 0.18f, oy + s * 0.16f, ox + s * 0.18f, oy + s * 0.24f)
+            lineTo(ox + s * 0.18f, oy + s * 0.64f)
+            quadTo(ox + s * 0.18f, oy + s * 0.70f, ox + s * 0.24f, oy + s * 0.70f)
+            lineTo(ox + s * 0.34f, oy + s * 0.70f)
+        }
+        c.drawPath(back, sp)
+    }
+
+    fun refresh(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.095f)
+        val oval = RectF(ox + s * 0.18f, oy + s * 0.18f, ox + s * 0.82f, oy + s * 0.82f)
+        c.drawArc(oval, -55f, 290f, false, sp)
+        c.drawLine(ox + s * 0.68f, oy + s * 0.14f, ox + s * 0.80f, oy + s * 0.28f, sp)
+        c.drawLine(ox + s * 0.62f, oy + s * 0.32f, ox + s * 0.80f, oy + s * 0.28f, sp)
+    }
+
+    fun link(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.095f)
+        c.drawRoundRect(RectF(ox + s * 0.14f, oy + s * 0.36f, ox + s * 0.52f, oy + s * 0.64f), s * 0.14f, s * 0.14f, sp)
+        c.drawRoundRect(RectF(ox + s * 0.48f, oy + s * 0.36f, ox + s * 0.86f, oy + s * 0.64f), s * 0.14f, s * 0.14f, sp)
+        c.drawLine(ox + s * 0.38f, oy + s * 0.50f, ox + s * 0.62f, oy + s * 0.50f, sp)
+    }
+}
+
+// Local On-Device Taste & Personalized Home Feed Engine (with 1-Tap Reset in Settings)
+object FeedPersonalizer {
+    private const val PREF = "playtube_taste_prefs"
+    private const val KEY_SCORES = "interest_scores_v1"
+    private const val KEY_REFRESH_SEED = "refresh_seed_v1"
+    @Volatile private var pendingResetRefresh = false
+
+    private val stopWords = setOf(
+        "the", "and", "for", "with", "from", "this", "that", "your", "you", "our", "are",
+        "official", "video", "videos", "song", "songs", "full", "new", "latest", "best",
+        "hd", "4k", "8k", "audio", "lyric", "lyrics", "lyrical", "status", "shorts", "short",
+        "youtube", "music", "live", "part", "episode", "ep", "mix", "remix", "lofi", "slowed",
+        "reverb", "viral", "trending", "hits", "hit", "superhit", "nonstop", "dj", "feat", "ft"
+    )
+    private val cleanRegex = Regex("[^\\p{L}\\p{N}\\s]+")
+    private val spaceRegex = Regex("\\s+")
+
+    fun recordWatch(ctx: Context, title: String, channel: String) {
+        val rawTitle = title.trim()
+        val rawChannel = channel.trim()
+        if (rawTitle.isBlank() && rawChannel.isBlank()) return
+        if (rawTitle.equals("Loading...", true) || rawTitle.equals("PlayTube", true)) return
+
+        val prefs = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        val obj = try { JSONObject(prefs.getString(KEY_SCORES, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+
+        fun addWeight(key: String, delta: Int) {
+            val k = key.trim()
+            if (k.length < 3 || k.length > 42) return
+            val cur = obj.optInt(k, 0)
+            obj.put(k, (cur + delta).coerceAtMost(500))
+        }
+
+        // 1. Channel name carries strong signal
+        if (rawChannel.length >= 3 && !rawChannel.equals("YouTube", true)) {
+            val cleanCh = rawChannel.split("•", "·", "|").firstOrNull()?.trim().orEmpty()
+            if (cleanCh.length >= 3 && !cleanCh.contains("views", true)) {
+                addWeight(cleanCh, 4)
+            }
+        }
+
+        // 2. Meaningful words & two-word phrases (supports Gujarati, Hindi & English!)
+        val cleaned = cleanRegex.replace(rawTitle, " ").trim()
+        val words = spaceRegex.split(cleaned).filter { w ->
+            w.length >= 3 && !w.all { it.isDigit() } && w.lowercase(Locale.US) !in stopWords
+        }
+        if (words.size >= 2) {
+            addWeight("${words[0]} ${words[1]}", 3)
+        }
+        words.take(4).forEach { w -> addWeight(w, 1) }
+
+        // Keep top 40 highest-scoring tastes so preferences stay tiny & fast
+        val entries = mutableListOf<Pair<String, Int>>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            entries.add(k to obj.optInt(k, 0))
+        }
+        entries.sortByDescending { it.second }
+        val trimmed = JSONObject()
+        entries.take(40).forEach { (k, v) -> trimmed.put(k, v) }
+        prefs.edit().putString(KEY_SCORES, trimmed.toString()).apply()
+    }
+
+    fun getTopQueries(ctx: Context, count: Int = 3): List<String> {
+        val prefs = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        val obj = try { JSONObject(prefs.getString(KEY_SCORES, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val list = mutableListOf<Pair<String, Int>>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.optInt(k, 0)
+            if (v >= 3) list.add(k to v)
+        }
+        list.sortByDescending { it.second }
+        val chosen = mutableListOf<String>()
+        for ((k, _) in list) {
+            val low = k.lowercase(Locale.US)
+            if (chosen.none { it.lowercase(Locale.US).contains(low) || low.contains(it.lowercase(Locale.US)) }) {
+                chosen.add(k)
+                if (chosen.size >= count) break
+            }
+        }
+        return chosen
+    }
+
+    fun hasPersonalization(ctx: Context): Boolean = getTopQueries(ctx, 1).isNotEmpty()
+
+    fun reset(ctx: Context) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().clear().apply()
+        pendingResetRefresh = true
+    }
+
+    fun consumeResetFlag(): Boolean {
+        val was = pendingResetRefresh
+        pendingResetRefresh = false
+        return was
+    }
+
+    fun fetchPersonalizedHome(
+        ctx: Context,
+        forceRefresh: Boolean,
+        onDone: (items: List<VideoItem>, continuation: String?, endpoint: String) -> Unit
+    ) {
+        val prefs = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        val seed = if (forceRefresh) {
+            val next = prefs.getInt(KEY_REFRESH_SEED, 0) + 1
+            prefs.edit().putInt(KEY_REFRESH_SEED, next).apply()
+            next
+        } else {
+            prefs.getInt(KEY_REFRESH_SEED, 0)
+        }
+
+        val topQueries = getTopQueries(ctx, 3)
+        if (topQueries.isEmpty()) {
+            NativeYouTubeApi.fetchHome(ctx) { page ->
+                val list = if (forceRefresh && page.items.size > 4) {
+                    val shift = (seed * 3) % page.items.size
+                    val rotated = page.items.drop(shift) + page.items.take(shift)
+                    rotated.chunked(6).flatMap { it.shuffled() }
+                } else page.items
+                onDone(list, page.continuation, page.endpoint)
+            }
+            return
+        }
+
+        // Rotate among top 3 learned interests on pull-to-refresh so every refresh feels genuinely fresh!
+        val activeQueries = if (topQueries.size > 2) {
+            val idx1 = seed % topQueries.size
+            val idx2 = (seed + 1) % topQueries.size
+            listOf(topQueries[idx1], topQueries[idx2])
+        } else topQueries
+
+        val totalTasks = activeQueries.size + 1
+        val remaining = AtomicInteger(totalTasks)
+        val handler = Handler(Looper.getMainLooper())
+        val prefResults = arrayOfNulls<List<VideoItem>>(activeQueries.size)
+        var primaryCont: String? = null
+        var primaryEndpoint = "search"
+        var homeItems: List<VideoItem> = emptyList()
+        var homeCont: String? = null
+        var homeEndpoint = "browse"
+
+        fun finishIfReady() {
+            if (remaining.decrementAndGet() != 0) return
+            handler.post {
+                val prefPool = mutableListOf<VideoItem>()
+                val qLists = activeQueries.indices.map { i ->
+                    val raw = prefResults[i].orEmpty()
+                    if (forceRefresh && raw.size > 3) raw.shuffled() else raw
+                }
+                val maxLen = qLists.maxOfOrNull { it.size } ?: 0
+                for (i in 0 until maxLen) {
+                    for (ql in qLists) {
+                        if (i < ql.size) prefPool.add(ql[i])
+                    }
+                }
+                val discoveryPool = if (forceRefresh && homeItems.size > 3) homeItems.shuffled() else homeItems
+
+                // Blend ~75% personalized (3 watched-taste videos) : ~25% general discovery (1 general video)
+                val merged = mutableListOf<VideoItem>()
+                val seen = HashSet<String>()
+                var pIdx = 0
+                var dIdx = 0
+                while (pIdx < prefPool.size || dIdx < discoveryPool.size) {
+                    var addedPref = 0
+                    while (pIdx < prefPool.size && addedPref < 3) {
+                        val it = prefPool[pIdx++]
+                        if (seen.add(it.id)) {
+                            merged.add(it)
+                            addedPref++
+                        }
+                    }
+                    var addedDisc = 0
+                    while (dIdx < discoveryPool.size && addedDisc < 1) {
+                        val it = discoveryPool[dIdx++]
+                        if (seen.add(it.id)) {
+                            merged.add(it)
+                            addedDisc++
+                        }
+                    }
+                    if (pIdx >= prefPool.size && addedDisc == 0) break
+                }
+                val cont = primaryCont ?: homeCont
+                val ep = if (primaryCont != null) primaryEndpoint else homeEndpoint
+                onDone(merged, cont, ep)
+            }
+        }
+
+        activeQueries.forEachIndexed { idx, q ->
+            NativeYouTubeApi.search(q) { page ->
+                prefResults[idx] = page.items
+                if (idx == 0 && !page.continuation.isNullOrBlank()) {
+                    primaryCont = page.continuation
+                    primaryEndpoint = page.endpoint
+                }
+                finishIfReady()
+            }
+        }
+        NativeYouTubeApi.fetchHome(ctx) { page ->
+            homeItems = page.items
+            homeCont = page.continuation
+            homeEndpoint = page.endpoint
+            finishIfReady()
+        }
+    }
+}
+
+// Instagram-Style Bottom Share Sheet with Real Installed App Icons + Quick Copy Actions
+object InstagramShareSheet {
+    private val priorityPackages = listOf(
+        "com.whatsapp", "com.whatsapp.w4b", "com.instagram.android",
+        "org.telegram.messenger", "com.google.android.apps.messaging",
+        "com.samsung.android.messaging", "com.snapchat.android",
+        "com.facebook.orca", "com.facebook.katana", "com.google.android.gm",
+        "com.twitter.android", "com.linkedin.android"
+    )
+
+    @Suppress("DEPRECATION")
+    fun show(
+        ctx: Context,
+        videoId: String,
+        title: String,
+        channel: String,
+        thumbUrl: String = "",
+        onDismiss: () -> Unit = {}
+    ) {
+        if (videoId.length != 11) return
+        val shareUrl = "https://youtu.be/$videoId"
+        val shareText = if (title.isNotBlank() && title != "Loading...") "$title\n$shareUrl" else shareUrl
+        val resolvedThumb = thumbUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
+
+        val p = AppTheme.of(ctx)
+        fun dp(v: Int) = AppTheme.dp(ctx, v)
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val isLand = UiIcons.isLandscape(ctx)
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(18))
+            background = PremiumGlass.rect(
+                p.barTop, p.sheetBg, p.barStroke,
+                if (isLand) dp(22).toFloat() else dp(26).toFloat(),
+                dp(1), p.isDark
+            )
+        }
+
+        // Top Grab Handle
+        root.addView(View(ctx).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(2).toFloat()
+                setColor(if (p.isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#33000000"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(10)
+            }
+        })
+
+        // Video Preview Card (just like Instagram post preview at top of Share Sheet)
+        val previewCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(8), dp(10), dp(8))
+            background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(16).toFloat(), dp(1), p.isDark)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        val thumb = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(Color.parseColor("#181A26"))
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(10).toFloat()) }
+            }
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(dp(74), dp(42)).apply { marginEnd = dp(10) }
+        }
+        ThumbLoader.load(resolvedThumb, thumb)
+
+        val infoCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        infoCol.addView(TextView(ctx).apply {
+            text = title.ifBlank { "YouTube Video" }
+            textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        })
+        infoCol.addView(TextView(ctx).apply {
+            text = if (channel.isNotBlank()) "$channel  •  youtu.be/$videoId" else shareUrl
+            textSize = 11f; setTextColor(p.textSecondary)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        })
+        previewCard.addView(thumb); previewCard.addView(infoCol)
+        root.addView(previewCard)
+
+        // Installed Share Apps Horizontal Strip (WhatsApp, Instagram, Telegram, SMS, Gmail, etc.)
+        val pm = ctx.packageManager
+        val baseIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareText)
+            if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+        }
+        val rawApps: List<ResolveInfo> = try { pm.queryIntentActivities(baseIntent, 0) } catch (_: Exception) { emptyList() }
+        val seenPkgs = HashSet<String>()
+        val sortedApps = rawApps
+            .filter { it.activityInfo != null && it.activityInfo.packageName != ctx.packageName && seenPkgs.add(it.activityInfo.packageName) }
+            .sortedBy { ri ->
+                val idx = priorityPackages.indexOf(ri.activityInfo.packageName)
+                if (idx >= 0) idx else 1000
+            }
+            .take(14)
+
+        if (sortedApps.isNotEmpty()) {
+            val appsScroll = HorizontalScrollView(ctx).apply {
+                isHorizontalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(14)
+                }
+            }
+            val appsRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            sortedApps.forEach { ri ->
+                val appCol = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+                    AppTheme.attachBounce(this)
+                    setOnClickListener {
+                        dialog.dismiss()
+                        try {
+                            val target = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+                                setClassName(ri.activityInfo.packageName, ri.activityInfo.name)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            ctx.startActivity(target)
+                        } catch (_: Exception) {
+                            try { ctx.startActivity(Intent.createChooser(baseIntent, "Share Video")) } catch (_: Exception) {}
+                        }
+                    }
+                }
+                val iconImg = ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setImageDrawable(try { ri.loadIcon(pm) } catch (_: Exception) { AppIcons.share(dp(24), p.textPrimary) })
+                    outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(v: View, o: Outline) { o.setOval(0, 0, v.width, v.height) }
+                    }
+                    clipToOutline = true
+                    layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { bottomMargin = dp(5) }
+                }
+                val appName = TextView(ctx).apply {
+                    text = try { ri.loadLabel(pm).toString() } catch (_: Exception) { "App" }
+                    textSize = 10.5f; setTextColor(p.textPrimary); gravity = Gravity.CENTER
+                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                }
+                appCol.addView(iconImg); appCol.addView(appName)
+                appsRow.addView(appCol)
+            }
+            appsScroll.addView(appsRow)
+            root.addView(appsScroll)
+        }
+
+        // Quick Action Pill Row: Copy Link | Copy Info | More Apps
+        val actionsRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        fun makeQuickAction(icon: Drawable, label: String, onClick: () -> Unit): IconPillButton {
+            return IconPillButton(ctx, label, onClick).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                update(
+                    icon, label, p.textPrimary,
+                    PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+                )
+            }
+        }
+
+        fun copyText(lbl: String, value: String) {
+            try {
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText(lbl, value))
+                Toast.makeText(ctx, "$lbl copied", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
+        }
+
+        val btnCopyLink = makeQuickAction(ExtraIcons.link(dp(15), p.textPrimary), "Copy Link") {
+            copyText("Link", shareUrl)
+            dialog.dismiss()
+        }
+        val btnCopyAll = makeQuickAction(ExtraIcons.copy(dp(15), p.textPrimary), "Copy Info") {
+            copyText("Video info", shareText)
+            dialog.dismiss()
+        }
+        val btnMore = makeQuickAction(AppIcons.share(dp(15), p.textPrimary), "More") {
+            dialog.dismiss()
+            try { ctx.startActivity(Intent.createChooser(baseIntent, "Share Video")) } catch (_: Exception) {}
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        actionsRow.addView(btnCopyLink); actionsRow.addView(btnCopyAll); actionsRow.addView(btnMore)
+        root.addView(actionsRow)
+
+        root.translationY = dp(64).toFloat()
+        root.alpha = 0f
+        dialog.setContentView(root)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            if (isLand) {
+                UiIcons.applyDialogPosition(ctx, this)
+            } else {
+                setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                setGravity(Gravity.BOTTOM)
+            }
+        }
+        dialog.setOnDismissListener { onDismiss() }
+        dialog.show()
+        root.animate().translationY(0f).alpha(1f).setDuration(210L).setInterpolator(DecelerateInterpolator(1.9f)).start()
+    }
+}
