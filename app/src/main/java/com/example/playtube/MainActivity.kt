@@ -56,6 +56,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -1245,7 +1246,7 @@ class MainActivity : AppCompatActivity() {
         val reqId = ++feedRequestId
         val onDone: (FeedPage) -> Unit = { page ->
             if (reqId == feedRequestId) {
-                videoAdapter.submit(rankSearchResults(query, page.items)); feedRecycler.scrollToPosition(0)
+                videoAdapter.submit(page.items); feedRecycler.scrollToPosition(0)
                 setFeedLoading(false)
                 nextContinuation = page.continuation; nextEndpoint = page.endpoint
                 statusLabel.text = if (page.items.isEmpty()) "No videos loaded. Pull to refresh." else ""
@@ -1293,7 +1294,7 @@ class MainActivity : AppCompatActivity() {
         val reqId = ++feedRequestId
         NativeYouTubeApi.search(query) { page ->
             if (reqId == feedRequestId) {
-                videoAdapter.submit(page.items); feedRecycler.scrollToPosition(0)
+                videoAdapter.submit(rankSearchResults(query, page.items)); feedRecycler.scrollToPosition(0)
                 setFeedLoading(false)
                 nextContinuation = page.continuation; nextEndpoint = page.endpoint
                 statusLabel.text = if (page.items.isEmpty()) "No results found." else ""
