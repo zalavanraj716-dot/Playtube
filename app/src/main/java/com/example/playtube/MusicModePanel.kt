@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
@@ -1117,12 +1118,60 @@ class SpectrumVisualizerView(ctx: Context) : View(ctx) {
     private val phases = FloatArray(barCount) { i -> i * 0.52f }
     private val speeds = FloatArray(barCount) { i -> 2.4f + (i % 5) * 0.55f }
 
+    private val currentColors = intArrayOf(
+        Color.parseColor("#FF5C8A"),
+        Color.parseColor("#8B5CF6"),
+        Color.parseColor("#38BDF8")
+    )
+    private val targetColors = currentColors.copyOf()
+    private var shader: LinearGradient? = null
+    private val shaderMatrix = Matrix()
+    private var flowSpan = 300f
+
+    fun setPaletteColors(colors: IntArray) {
+        if (colors.size < 3) return
+        targetColors[0] = colors[0]
+        targetColors[1] = colors[1]
+        targetColors[2] = colors[2]
+        if (visibility == VISIBLE && isAttachedToWindow) postInvalidateOnAnimation()
+        else {
+            currentColors[0] = targetColors[0]
+            currentColors[1] = targetColors[1]
+            currentColors[2] = targetColors[2]
+            rebuildShader()
+            invalidate()
+        }
+    }
+
+    private fun tuneBarColor(c: Int): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(c, hsv)
+        hsv[1] = hsv[1].coerceIn(if (isDarkTheme) 0.45f else 0.55f, 0.92f)
+        hsv[2] = hsv[2].coerceIn(if (isDarkTheme) 0.80f else 0.56f, if (isDarkTheme) 0.98f else 0.84f)
+        return Color.HSVToColor(hsv)
+    }
+
+    private fun lerpColor(a: Int, b: Int, f: Float): Int {
+        val inv = 1f - f
+        return Color.rgb(
+            (Color.red(a) * inv + Color.red(b) * f).toInt().coerceIn(0, 255),
+            (Color.green(a) * inv + Color.green(b) * f).toInt().coerceIn(0, 255),
+            (Color.blue(a) * inv + Color.blue(b) * f).toInt().coerceIn(0, 255)
+        )
+    }
+
     private fun rebuildShader() {
-        val w = width.toFloat().coerceAtLeast(200f)
-        val c1 = if (isDarkTheme) Color.parseColor("#FF5C8A") else Color.parseColor("#EF4444")
-        val c2 = if (isDarkTheme) Color.parseColor("#8B5CF6") else Color.parseColor("#6366F1")
-        val c3 = if (isDarkTheme) Color.parseColor("#38BDF8") else Color.parseColor("#0EA5E9")
-        paint.shader = LinearGradient(0f, 0f, w, 0f, intArrayOf(c1, c2, c3), null, Shader.TileMode.CLAMP)
+        flowSpan = (width.toFloat() * 1.25f).coerceAtLeast(220f)
+        val c0 = tuneBarColor(currentColors[0])
+        val c1 = tuneBarColor(currentColors[1])
+        val c2 = tuneBarColor(currentColors[2])
+        shader = LinearGradient(
+            0f, 0f, flowSpan, 0f,
+            intArrayOf(c0, c1, c2, c0),
+            floatArrayOf(0f, 0.34f, 0.68f, 1f),
+            Shader.TileMode.REPEAT
+        )
+        paint.shader = shader
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -1134,9 +1183,28 @@ class SpectrumVisualizerView(ctx: Context) : View(ctx) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        if (paint.shader == null) rebuildShader()
+
+        var transitioning = false
+        for (i in 0 until 3) {
+            if (currentColors[i] != targetColors[i]) {
+                val d = abs(Color.red(currentColors[i]) - Color.red(targetColors[i])) +
+                    abs(Color.green(currentColors[i]) - Color.green(targetColors[i])) +
+                    abs(Color.blue(currentColors[i]) - Color.blue(targetColors[i]))
+                if (d <= 4) currentColors[i] = targetColors[i]
+                else {
+                    currentColors[i] = lerpColor(currentColors[i], targetColors[i], 0.14f)
+                    transitioning = true
+                }
+            }
+        }
+        if (shader == null || transitioning) rebuildShader()
 
         val sec = SystemClock.uptimeMillis() / 1000f
+        if (isPlaying) {
+            shaderMatrix.setTranslate((sec * 52f * density) % flowSpan, 0f)
+            shader?.setLocalMatrix(shaderMatrix)
+        }
+
         val gap = 4.2f * density
         val barW = ((w - gap * (barCount + 1)) / barCount).coerceAtLeast(3f * density)
         val radius = barW / 2f
@@ -1157,7 +1225,7 @@ class SpectrumVisualizerView(ctx: Context) : View(ctx) {
             rect.set(left, top, left + barW, top + barH)
             canvas.drawRoundRect(rect, radius, radius, paint)
         }
-        if (isPlaying && visibility == VISIBLE) postInvalidateOnAnimation()
+        if ((isPlaying || transitioning) && visibility == VISIBLE) postInvalidateOnAnimation()
     }
 }
 
@@ -1517,11 +1585,11 @@ class MusicModeView(
     private fun updatePlayPauseMorph(playing: Boolean) {
         if (lastMorphPlaying == playing) return
         lastMorphPlaying = playing
-        val accent = meshBg.getAccentColor()
+        val pal = meshBg.getPaletteColors()
         val cornerPx = if (playing) dp(21).toFloat() else dp(34).toFloat()
         btnPlayPause.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.parseColor("#FF3B5C"), accent)
+            intArrayOf(pal[0], pal[1])
         ).apply {
             cornerRadius = cornerPx
             setStroke(dp(1), Color.parseColor("#88FFFFFF"))
@@ -1594,8 +1662,11 @@ class MusicModeView(
                     artImg.scaleType = ImageView.ScaleType.CENTER_CROP
                 }
                 meshBg.updateFromBitmap(bmp)
-                squigglySeek.accentColor = meshBg.getAccentColor()
+                val pal = meshBg.getPaletteColors()
+                squigglySeek.setPaletteColors(pal)
+                visualizer.setPaletteColors(pal)
                 lastMorphPlaying = null
+                updatePlayPauseMorph(LocalAudioPlayer.isPlaying())
                 PlayBridge.localArtwork = bmp
                 PlayBridge.serviceUpdater?.invoke()
             }
@@ -1624,8 +1695,10 @@ class MusicModeView(
     fun applyTheme() {
         val p = AppTheme.of(context)
         meshBg.isDarkTheme = p.isDark
+        val pal = meshBg.getPaletteColors()
         squigglySeek.isDarkTheme = p.isDark
-        squigglySeek.accentColor = meshBg.getAccentColor()
+        squigglySeek.setPaletteColors(pal)
+        visualizer.setPaletteColors(pal)
         lyricsView.applyTheme()
 
         grabHandle.background = GradientDrawable().apply {
@@ -1700,7 +1773,9 @@ class MusicModeView(
             ThumbLoader.load(artUrl, artImg)
             ObsidianArtPalette.fetchUrlBitmap(artUrl) { bmp ->
                 meshBg.updateFromBitmap(bmp)
-                squigglySeek.accentColor = meshBg.getAccentColor()
+                val pal = meshBg.getPaletteColors()
+                squigglySeek.setPaletteColors(pal)
+                visualizer.setPaletteColors(pal)
                 lastMorphPlaying = null
                 updatePlayPauseMorph(playing)
             }

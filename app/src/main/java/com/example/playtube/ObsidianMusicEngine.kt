@@ -211,6 +211,8 @@ class ObsidianMeshBackgroundView(ctx: Context) : View(ctx) {
 
     fun getAccentColor(): Int = targetColors[1]
 
+    fun getPaletteColors(): IntArray = intArrayOf(targetColors[1], targetColors[2], targetColors[3])
+
     fun updateFromBitmap(bmp: Bitmap?) {
         lastBitmap = bmp
         targetColors = ObsidianArtPalette.extractColors(bmp, isDarkTheme)
@@ -324,15 +326,26 @@ class ObsidianMeshBackgroundView(ctx: Context) : View(ctx) {
     }
 }
 
-// Obsidian-style Squiggly Wave Progress Slider (animated sine wave when playing, flat when paused!)
+// Thumbnail-Reactive Flowing Gradient Squiggly SeekBar (matches One UI animated color-shifting progress line!)
 class ObsidianSquigglySeekBar(ctx: Context) : View(ctx) {
     var onSeekCommitted: ((Long) -> Unit)? = null
     var onSeekPreview: ((Long) -> Unit)? = null
 
     var isDarkTheme: Boolean = true
-        set(value) { field = value; invalidate() }
+        set(value) {
+            if (field != value) {
+                field = value
+                rebuildFlowShader()
+                invalidate()
+            }
+        }
     var accentColor: Int = Color.parseColor("#FF4D6D")
-        set(value) { field = value; invalidate() }
+        set(value) {
+            field = value
+            targetPalette[0] = value
+            rebuildFlowShader()
+            invalidate()
+        }
 
     private val density = ctx.resources.displayMetrics.density
     private fun dpF(v: Float) = v * density
@@ -343,7 +356,18 @@ class ObsidianSquigglySeekBar(ctx: Context) : View(ctx) {
     private var isDragging = false
     private var waveAmp = 0f
     private var wavePhase = 0f
+    private var flowOffset = 0f
     private var lastFrameMs = 0L
+
+    private val currentPalette = intArrayOf(
+        Color.parseColor("#5B8CFF"),
+        Color.parseColor("#B26BFF"),
+        Color.parseColor("#FF5C8A")
+    )
+    private val targetPalette = currentPalette.copyOf()
+    private var flowShader: LinearGradient? = null
+    private var flowSpan = 360f
+    private val flowMatrix = Matrix()
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -360,9 +384,81 @@ class ObsidianSquigglySeekBar(ctx: Context) : View(ctx) {
         strokeJoin = Paint.Join.ROUND
     }
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val thumbRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.0f * density
+    }
     private val thumbHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val wavePath = Path()
     private val thumbRect = RectF()
+
+    fun setPaletteColors(colors: IntArray) {
+        if (colors.size < 3) return
+        targetPalette[0] = colors[0]
+        targetPalette[1] = colors[1]
+        targetPalette[2] = colors[2]
+        accentColor = colors[0]
+        if (visibility == VISIBLE && isAttachedToWindow) postInvalidateOnAnimation()
+        else {
+            currentPalette[0] = targetPalette[0]
+            currentPalette[1] = targetPalette[1]
+            currentPalette[2] = targetPalette[2]
+            rebuildFlowShader()
+            invalidate()
+        }
+    }
+
+    private fun tuneForLine(c: Int, boostLight: Float = 0f): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(c, hsv)
+        if (isDarkTheme) {
+            hsv[1] = hsv[1].coerceIn(0.42f, 0.90f)
+            hsv[2] = (hsv[2].coerceIn(0.84f, 0.98f) + boostLight).coerceIn(0f, 1f)
+        } else {
+            hsv[1] = hsv[1].coerceIn(0.55f, 0.94f)
+            hsv[2] = (hsv[2].coerceIn(0.58f, 0.84f) + boostLight * 0.5f).coerceIn(0f, 0.92f)
+        }
+        return Color.HSVToColor(hsv)
+    }
+
+    private fun mixWhite(c: Int, amount: Float): Int {
+        val inv = 1f - amount
+        return Color.rgb(
+            (Color.red(c) * inv + 255f * amount).toInt().coerceIn(0, 255),
+            (Color.green(c) * inv + 255f * amount).toInt().coerceIn(0, 255),
+            (Color.blue(c) * inv + 255f * amount).toInt().coerceIn(0, 255)
+        )
+    }
+
+    private fun lerpColor(a: Int, b: Int, f: Float): Int {
+        val inv = 1f - f
+        return Color.rgb(
+            (Color.red(a) * inv + Color.red(b) * f).toInt().coerceIn(0, 255),
+            (Color.green(a) * inv + Color.green(b) * f).toInt().coerceIn(0, 255),
+            (Color.blue(a) * inv + Color.blue(b) * f).toInt().coerceIn(0, 255)
+        )
+    }
+
+    private fun rebuildFlowShader() {
+        flowSpan = (width.toFloat() * 1.15f).coerceAtLeast(dpF(260f))
+        val c0 = tuneForLine(currentPalette[0])
+        val c1 = tuneForLine(currentPalette[1], 0.06f)
+        val cGlow = if (isDarkTheme) mixWhite(c1, 0.48f) else mixWhite(c1, 0.18f)
+        val c2 = tuneForLine(currentPalette[2])
+        flowShader = LinearGradient(
+            0f, 0f, flowSpan, 0f,
+            intArrayOf(c0, c1, cGlow, c2, c0),
+            floatArrayOf(0f, 0.28f, 0.52f, 0.78f, 1f),
+            Shader.TileMode.REPEAT
+        )
+        wavePaint.shader = flowShader
+        waveGlowPaint.shader = flowShader
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        rebuildFlowShader()
+    }
 
     fun updatePlayback(posMs: Long, durMs: Long, playing: Boolean) {
         durationMs = durMs.coerceAtLeast(0L)
@@ -418,10 +514,32 @@ class ObsidianSquigglySeekBar(ctx: Context) : View(ctx) {
         val dt = if (lastFrameMs > 0L) ((now - lastFrameMs) / 1000f).coerceIn(0f, 0.06f) else 0.016f
         lastFrameMs = now
 
-        val targetAmp = if (isPlaying && !isDragging) dpF(3.0f) else 0f
+        // Smoothly crossfade thumbnail colors when song changes
+        var colorTransitioning = false
+        for (i in 0 until 3) {
+            if (currentPalette[i] != targetPalette[i]) {
+                val dr = abs(Color.red(currentPalette[i]) - Color.red(targetPalette[i]))
+                val dg = abs(Color.green(currentPalette[i]) - Color.green(targetPalette[i]))
+                val db = abs(Color.blue(currentPalette[i]) - Color.blue(targetPalette[i]))
+                if (dr + dg + db <= 4) {
+                    currentPalette[i] = targetPalette[i]
+                } else {
+                    currentPalette[i] = lerpColor(currentPalette[i], targetPalette[i], (dt * 5.5f).coerceIn(0.06f, 0.38f))
+                    colorTransitioning = true
+                }
+            }
+        }
+        if (flowShader == null || colorTransitioning) rebuildFlowShader()
+
+        val targetAmp = if (isPlaying && !isDragging) dpF(2.8f) else 0f
         val diff = targetAmp - waveAmp
         if (abs(diff) < 0.08f) waveAmp = targetAmp else waveAmp += diff * (dt * 11f).coerceIn(0.08f, 0.45f)
-        if (isPlaying || waveAmp > 0.1f) wavePhase += dt * 5.2f
+        if (isPlaying || waveAmp > 0.1f) {
+            wavePhase += dt * 5.0f
+            flowOffset = (flowOffset + dt * dpF(66f)) % flowSpan
+        }
+        flowMatrix.setTranslate(flowOffset, 0f)
+        flowShader?.setLocalMatrix(flowMatrix)
 
         val pad = dpF(12f)
         val startX = pad
@@ -430,11 +548,11 @@ class ObsidianSquigglySeekBar(ctx: Context) : View(ctx) {
         val thumbX = startX + (endX - startX) * progressFrac
 
         // 1. Inactive right-side track
-        trackPaint.strokeWidth = dpF(3.4f)
-        trackPaint.color = if (isDarkTheme) Color.parseColor("#38FFFFFF") else Color.parseColor("#2A1A2238")
+        trackPaint.strokeWidth = dpF(3.5f)
+        trackPaint.color = if (isDarkTheme) Color.parseColor("#36FFFFFF") else Color.parseColor("#281A2238")
         canvas.drawLine(thumbX, cy, endX, cy, trackPaint)
 
-        // 2. Active Obsidian Squiggly Wave
+        // 2. Active Flowing Thumbnail-Color Gradient Wave Line + Luminous Aura
         val activeLen = (thumbX - startX).coerceAtLeast(0f)
         if (activeLen > 1f) {
             wavePath.reset()
@@ -456,27 +574,30 @@ class ObsidianSquigglySeekBar(ctx: Context) : View(ctx) {
             }
             wavePath.lineTo(thumbX, cy)
 
-            val activeCol = if (isDarkTheme) Color.WHITE else accentColor
-            waveGlowPaint.strokeWidth = dpF(7.2f)
-            waveGlowPaint.color = Color.argb(if (isDarkTheme) 64 else 52, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            waveGlowPaint.strokeWidth = dpF(8.6f)
+            waveGlowPaint.alpha = if (isDarkTheme) 110 else 78
             canvas.drawPath(wavePath, waveGlowPaint)
 
-            wavePaint.strokeWidth = dpF(3.5f)
-            wavePaint.color = activeCol
+            wavePaint.strokeWidth = dpF(3.8f)
+            wavePaint.alpha = 255
             canvas.drawPath(wavePath, wavePaint)
         }
 
-        // 3. Obsidian Pill / Glowing Thumb
-        val pillW = if (isDragging) dpF(7f) else dpF(5f)
-        val pillH = if (isDragging) dpF(20f) else dpF(15f)
-        thumbHaloPaint.color = Color.argb(if (isDragging) 95 else 55, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-        canvas.drawCircle(thumbX, cy, if (isDragging) dpF(14f) else dpF(10f), thumbHaloPaint)
+        // 3. Glowing Thumbnail-Matched Thumb
+        val headBlend = ((sin(wavePhase * 0.45f) * 0.5f) + 0.5f).coerceIn(0f, 1f)
+        val headColor = tuneForLine(lerpColor(currentPalette[0], currentPalette[1], headBlend))
+        thumbHaloPaint.color = Color.argb(if (isDragging) 128 else 88, Color.red(headColor), Color.green(headColor), Color.blue(headColor))
+        canvas.drawCircle(thumbX, cy, if (isDragging) dpF(14.5f) else dpF(10.5f), thumbHaloPaint)
 
-        thumbPaint.color = if (isDarkTheme) Color.WHITE else Color.parseColor("#14192B")
+        val pillW = if (isDragging) dpF(7.5f) else dpF(5.5f)
+        val pillH = if (isDragging) dpF(20f) else dpF(15.5f)
+        thumbPaint.color = if (isDarkTheme) Color.WHITE else Color.WHITE
         thumbRect.set(thumbX - pillW / 2f, cy - pillH / 2f, thumbX + pillW / 2f, cy + pillH / 2f)
         canvas.drawRoundRect(thumbRect, pillW, pillW, thumbPaint)
+        thumbRimPaint.color = headColor
+        canvas.drawRoundRect(thumbRect, pillW, pillW, thumbRimPaint)
 
-        if ((isPlaying || abs(targetAmp - waveAmp) > 0.08f) && visibility == VISIBLE && isAttachedToWindow) {
+        if ((isPlaying || colorTransitioning || abs(targetAmp - waveAmp) > 0.08f) && visibility == VISIBLE && isAttachedToWindow) {
             postInvalidateOnAnimation()
         }
     }
