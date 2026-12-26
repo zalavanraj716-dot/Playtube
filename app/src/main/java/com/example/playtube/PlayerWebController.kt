@@ -58,6 +58,8 @@ object PlayerJsBuilder {
             window.__ptFs = false;
             window.__ptFsDebounce = 0;
             window.__ptTransitionLockUntil = 0;
+            window.__ptInPip = false;
+            window.__ptExplicitPause = false;
             window.__ptUserMuted = false;
             window.__ptUnmutedVid = '';
             window.__ptUnmutedBtnVid = '';
@@ -79,18 +81,32 @@ object PlayerJsBuilder {
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
                 window.addEventListener('blur', function(e) { e.stopImmediatePropagation(); }, true);
                 window.addEventListener('resize', function(e) {
-                    if (document.documentElement.classList.contains('pt-popup-mode')) e.stopImmediatePropagation();
+                    if (document.documentElement.classList.contains('pt-popup-mode') || document.documentElement.classList.contains('pt-pip-mode')) e.stopImmediatePropagation();
                 }, true);
             } catch(e) {}
 
-            // Transition-only JS pause guard (active ONLY for ~1.4s during rotate/popup resize, never blocks user or mic)
+            // Transition + System PiP JS pause guard (user Pause button & normal Mic stay 100% free)
+            // + 0ms instant unmute right before video.play() so Unmute banner & 1s delay never happen
             try {
                 var origPause = HTMLMediaElement.prototype.pause;
                 HTMLMediaElement.prototype.pause = function() {
-                    if (window.__ptTransitionLockUntil && Date.now() < window.__ptTransitionLockUntil && !this.ended) {
-                        return;
+                    if (!this.ended && !window.__ptExplicitPause) {
+                        if (window.__ptInPip || (window.__ptTransitionLockUntil && Date.now() < window.__ptTransitionLockUntil)) {
+                            return;
+                        }
                     }
                     return origPause.apply(this, arguments);
+                };
+                var origPlay = HTMLMediaElement.prototype.play;
+                HTMLMediaElement.prototype.play = function() {
+                    window.__ptExplicitPause = false;
+                    var p = document.querySelector('#movie_player, .html5-video-player');
+                    var isAd = !!(p && p.classList.contains('ad-showing'));
+                    if (!window.__ptUserMuted && !isAd) {
+                        if (this.muted) this.muted = false;
+                        if (this.volume < 1) { try { this.volume = 1; } catch(e) {} }
+                    }
+                    return origPlay.apply(this, arguments);
                 };
             } catch(e) {}
 
@@ -129,15 +145,15 @@ object PlayerJsBuilder {
                 Document.prototype.webkitCancelFullScreen = exitNativeFs;
             } catch(e) {}
 
-            // Strict one-shot unmute per video (never calls setVolume repeatedly during playback)
+            // Instant 0ms unmute via video & player API (unmute UI is hidden via CSS)
             window.__ptUnmuteOnce = function(force) {
                 if (window.__ptUserMuted && !force) return;
                 var p = document.querySelector('#movie_player, .html5-video-player');
                 if (p && p.classList.contains('ad-showing')) return;
                 var vid = '';
                 try { vid = new URL(location.href).searchParams.get('v') || location.pathname; } catch(e) {}
-                var need = force || (vid && window.__ptUnmutedVid !== vid);
                 var v = document.querySelector('video');
+                var need = force || (vid && window.__ptUnmutedVid !== vid) || (v && v.muted);
                 if (v && need) {
                     if (v.muted) v.muted = false;
                     if (v.volume < 1) { try { v.volume = 1; } catch(e) {} }
@@ -146,13 +162,6 @@ object PlayerJsBuilder {
                         try { if (typeof p.getVolume === 'function' && p.getVolume() < 100 && typeof p.setVolume === 'function') p.setVolume(100); } catch(e) {}
                     }
                     if (vid) window.__ptUnmutedVid = vid;
-                }
-                if (vid && window.__ptUnmutedBtnVid !== vid) {
-                    var ub = document.querySelector('button.ytp-unmute, button.ytm-mute-button, button[aria-label*="Unmute" i], .ytp-unmute');
-                    if (ub && ub.offsetParent !== null) {
-                        window.__ptUnmutedBtnVid = vid;
-                        try { ub.click(); } catch(e) {}
-                    }
                 }
             };
 
@@ -369,8 +378,10 @@ object PlayerJsBuilder {
                     'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, .sticky-player-spacer, ytm-pivot-bar-renderer, ytm-app-banner, .open-app-button, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module { display: none !important; height: 0 !important; }' +
                     'html.pt-player-only, html.pt-player-only body, html.pt-player-only ytm-app { overflow: hidden !important; background: #000 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; }' +
                     'html.pt-player-only .watch-below-the-player, html.pt-player-only ytm-single-column-watch-next-results-renderer, html.pt-player-only ytm-item-section-renderer, html.pt-player-only ytm-slim-video-metadata-section-renderer { display: none !important; }' +
-                    'html.pt-player-only:not(.pt-native-fs):not(.pt-pip-mode) #player-container-id { position: fixed !important; top: 1px !important; left: 1px !important; right: auto !important; bottom: auto !important; width: calc(100vw - 2px) !important; height: calc(56.25vw - 2px) !important; max-height: calc(62vh - 2px) !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; box-sizing: border-box !important; }' +
-                    'html.pt-native-fs #player-container-id, html.pt-pip-mode #player-container-id { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-height: 100vh !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; }' +
+                    'html.pt-player-only:not(.pt-native-fs):not(.pt-pip-mode) #player-container-id { position: fixed !important; top: 0.35px !important; left: 0.35px !important; right: auto !important; bottom: auto !important; width: calc(100vw - 0.7px) !important; height: calc(56.25vw - 0.7px) !important; max-height: calc(62vh - 0.7px) !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; box-sizing: border-box !important; }' +
+                    'html.pt-native-fs #player-container-id { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-height: 100vh !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; }' +
+                    'html.pt-pip-mode #player-container-id { position: fixed !important; top: 0.35px !important; left: 0.35px !important; right: auto !important; bottom: auto !important; width: calc(100vw - 0.7px) !important; height: calc(100vh - 0.7px) !important; max-height: calc(100vh - 0.7px) !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; box-sizing: border-box !important; }' +
+                    'button.ytp-unmute, .ytp-unmute, .ytm-mute-button, button.ytm-mute-button, .ytp-muted-autoplay-endscreen-overlay, ytm-player-unmute-button-renderer, button[aria-label*="Unmute" i], button[aria-label*="Tap to unmute" i] { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }' +
                     'html.pt-player-only #player, html.pt-player-only .player-size, html.pt-player-only #movie_player, html.pt-player-only .html5-video-player, html.pt-player-only .html5-video-container { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; min-height: 0 !important; max-height: 100% !important; margin: 0 !important; padding: 0 !important; box-sizing: border-box !important; transform: none !important; }' +
                     'html.pt-player-only video, html.pt-player-only .html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; transform: none !important; object-fit: contain !important; }' +
                     'html.pt-zoom-fill #player-container-id, html.pt-zoom-fill #movie_player, html.pt-zoom-fill .html5-video-player, html.pt-zoom-fill .html5-video-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; }' +
@@ -448,16 +459,31 @@ object PlayerJsBuilder {
 
             var hookedVideo = null, lastSync = 0;
             function hookVideo(v) {
-                if (hookedVideo === v) return;
+                if (!v || hookedVideo === v) return;
                 hookedVideo = v;
-                v.addEventListener('playing', function() { window.__ptUnmuteOnce(false); });
+                window.__ptUnmuteOnce(false);
+                v.addEventListener('loadstart', function() { window.__ptUnmuteOnce(false); });
                 v.addEventListener('loadedmetadata', function() { window.__ptUnmuteOnce(false); });
+                v.addEventListener('canplay', function() {
+                    window.__ptUnmuteOnce(false);
+                    if (v.paused && !v.ended && !window.__ptExplicitPause && v.currentTime < 1.5) {
+                        v.play().catch(function(){});
+                    }
+                });
+                v.addEventListener('playing', function() { window.__ptUnmuteOnce(false); });
                 v.addEventListener('ended', function() {
                     if (!v.loop && window.PlayTubeBridge && PlayTubeBridge.onVideoEnded) {
                         PlayTubeBridge.onVideoEnded();
                     }
                 });
             }
+            try {
+                var mo = new MutationObserver(function() {
+                    var v = document.querySelector('video');
+                    if (v && hookedVideo !== v) hookVideo(v);
+                });
+                mo.observe(document.documentElement, { childList: true, subtree: true });
+            } catch(e) {}
 
             setInterval(function() {
                 injectCss();

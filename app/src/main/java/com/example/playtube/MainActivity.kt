@@ -190,6 +190,11 @@ class MainActivity : AppCompatActivity() {
         AppPrefs.purgeAllHistory(this)
         applyTheme()
         loadChip("All")
+        if (YoutubeLinkHelper.extractTarget(intent) == null) {
+            playerWebView.postDelayed({
+                if (!isPlayerVisible) playerWebView.loadUrl("https://m.youtube.com/generate_204")
+            }, 300L)
+        }
         handleIncomingIntent(intent)
     }
 
@@ -815,7 +820,13 @@ class MainActivity : AppCompatActivity() {
                     PlayTubeAdBlocker.isBlockedNavigation(request?.url?.toString().orEmpty())
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     super.onPageStarted(view, url, favicon)
-                    if (!url.isNullOrBlank() && url != "about:blank") {
+                    if (!url.isNullOrBlank() && url != "about:blank" && !url.endsWith("/generate_204")) {
+                        view?.evaluateJavascript(PlayerJsBuilder.build(AppPrefs.getQuality(this@MainActivity), AppPrefs.getSleepMinutes(this@MainActivity) * 60_000L), null)
+                    }
+                }
+                override fun onPageCommitVisible(view: WebView?, url: String?) {
+                    super.onPageCommitVisible(view, url)
+                    if (!url.isNullOrBlank() && url != "about:blank" && !url.endsWith("/generate_204")) {
                         view?.evaluateJavascript(PlayerJsBuilder.build(AppPrefs.getQuality(this@MainActivity), AppPrefs.getSleepMinutes(this@MainActivity) * 60_000L), null)
                     }
                 }
@@ -1249,13 +1260,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         watchDetailsPanel.alpha = 1f; watchDetailsPanel.translationY = 0f
-        playerContainer.alpha = 0f; playerContainer.translationY = dp(40).toFloat(); playerContainer.scaleX = 0.95f; playerContainer.scaleY = 0.95f
+        playerContainer.alpha = 0.25f; playerContainer.translationY = dp(18).toFloat(); playerContainer.scaleX = 0.98f; playerContainer.scaleY = 0.98f
         playerContainer.visibility = View.VISIBLE
         playerContainer.elevation = dp(14).toFloat()
         playerContainer.bringToFront()
-        playerContainer.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(210L).setInterpolator(DecelerateInterpolator(1.7f)).start()
+        playerContainer.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(105L).setInterpolator(DecelerateInterpolator(1.6f)).start()
 
-        playerWebView.evaluateJavascript("(function(){window.__ptTransitionLockUntil=0;window.__ptUserMuted=false;window.__ptUnmutedVid='';window.__ptUnmutedBtnVid='';document.documentElement.classList.remove('pt-popup-mode','pt-pip-mode','pt-native-fs');})();", null)
+        playerWebView.evaluateJavascript("(function(){window.__ptTransitionLockUntil=0;window.__ptInPip=false;window.__ptExplicitPause=false;window.__ptUserMuted=false;window.__ptUnmutedVid='';window.__ptUnmutedBtnVid='';document.documentElement.classList.remove('pt-popup-mode','pt-pip-mode','pt-native-fs');})();", null)
         playerWebView.onResume()
         playerWebView.loadUrl(fullUrl)
     }
@@ -1349,8 +1360,12 @@ class MainActivity : AppCompatActivity() {
     private fun executeMediaCommand(cmd: String, argMs: Long) {
         when (cmd) {
             "STOP" -> closePlayer()
-            "PLAY" -> playerWebView.evaluateJavascript("window.__ptSafePlay&&window.__ptSafePlay();", null)
-            "PAUSE" -> playerWebView.evaluateJavascript("(function(){window.__ptTransitionLockUntil=0;var p=document.querySelector('#movie_player,.html5-video-player');if(p&&typeof p.pauseVideo==='function'){try{p.pauseVideo();return;}catch(e){}}var v=document.querySelector('video');if(v)v.pause();})();", null)
+            "PLAY" -> {
+                playerWebView.onResume()
+                playerWebView.resumeTimers()
+                playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=false;window.__ptTransitionLockUntil=Date.now()+2000;if(window.__ptSafePlay)window.__ptSafePlay();})();", null)
+            }
+            "PAUSE" -> playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=true;window.__ptTransitionLockUntil=0;var p=document.querySelector('#movie_player,.html5-video-player');if(p&&typeof p.pauseVideo==='function'){try{p.pauseVideo();return;}catch(e){}}var v=document.querySelector('video');if(v)v.pause();})();", null)
             "NEXT" -> if (playQueue.isNotEmpty()) playNextFromQueue() else playerWebView.evaluateJavascript("(function(){var b=document.querySelector('.ytp-next-button, button[aria-label*=\"Next\"]');if(b){b.click();}else{var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=v.duration-0.5;}}})();", null)
             "PREV" -> playerWebView.evaluateJavascript("(function(){var b=document.querySelector('.ytp-prev-button, button[aria-label*=\"Previous\"]');if(b){b.click();}else{var v=document.querySelector('video');if(v){v.currentTime=0;}}})();", null)
             "SEEK" -> playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=${argMs / 1000.0};}})();", null)
@@ -1378,6 +1393,7 @@ class MainActivity : AppCompatActivity() {
         val wasPlaying = PlayBridge.isPlaying
         if (isInPictureInPictureMode) {
             popupOverlay.visibility = View.GONE
+            playerWebView.onResume(); playerWebView.resumeTimers()
             playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
             playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             playerContainer.x = 0f; playerContainer.y = 0f
@@ -1385,11 +1401,24 @@ class MainActivity : AppCompatActivity() {
             playerContainer.scaleX = 1f; playerContainer.scaleY = 1f
             playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             updateWatchPanelLayout(true)
-            val lockJs = if (wasPlaying) "window.__ptTransitionLockUntil=Date.now()+1400;" else ""
-            playerWebView.evaluateJavascript("(function(){${lockJs}document.documentElement.classList.add('pt-pip-mode');})();", null)
+            val lockJs = if (wasPlaying) "window.__ptTransitionLockUntil=Date.now()+2200;" else ""
+            playerWebView.evaluateJavascript("(function(){window.__ptInPip=true;window.__ptExplicitPause=${if (wasPlaying) "false" else "true"};${lockJs}document.documentElement.classList.add('pt-pip-mode');})();", null)
+            if (wasPlaying) {
+                playerWebView.postDelayed({
+                    if (isInPipMode) {
+                        playerWebView.onResume(); playerWebView.resumeTimers()
+                        playerWebView.evaluateJavascript("if(!window.__ptExplicitPause&&window.__ptSafePlay)window.__ptSafePlay();", null)
+                    }
+                }, 160L)
+                playerWebView.postDelayed({
+                    if (isInPipMode) {
+                        playerWebView.evaluateJavascript("if(!window.__ptExplicitPause&&window.__ptSafePlay)window.__ptSafePlay();", null)
+                    }
+                }, 520L)
+            }
         } else if (isPlayerVisible) {
             val inShorts = playerWebView.url.orEmpty().contains("/shorts/")
-            playerWebView.evaluateJavascript("document.documentElement.classList.remove('pt-pip-mode');", null)
+            playerWebView.evaluateJavascript("(function(){window.__ptInPip=false;window.__ptExplicitPause=false;document.documentElement.classList.remove('pt-pip-mode');})();", null)
             if (isPopupMode) {
                 enterInAppPopup()
             } else {
@@ -1401,7 +1430,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onPause() { super.onPause(); CookieManager.getInstance().flush() }
+    override fun onPause() { super.onPause(); if (isInPipMode) { playerWebView.onResume(); playerWebView.resumeTimers() }; CookieManager.getInstance().flush() }
 
     private fun startBackgroundService() {
         try {
