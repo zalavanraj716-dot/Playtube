@@ -196,26 +196,63 @@ object PlayerJsBuilder {
                 v.play().catch(function(){});
             };
 
-            // Reliably inject Speaker (Audio Output) button right to the left of Settings gear in top-right bar
+            // Emit Gemini sparkle when tapping any player control icon (never on empty video background)
+            document.addEventListener('touchstart', function(e) {
+                if (!e.touches || !e.touches.length) return;
+                var t = e.target;
+                if (t && t.closest && t.closest('button, [role="button"], .ytp-progress-bar-container, .progress-bar-line, #pt-video-audio-btn')) {
+                    if (window.PlayTubeBridge && PlayTubeBridge.onControlSparkle) {
+                        var touch = e.touches[0];
+                        var vw = window.innerWidth || 1;
+                        var vh = window.innerHeight || 1;
+                        PlayTubeBridge.onControlSparkle(touch.clientX / vw, touch.clientY / vh);
+                    }
+                }
+            }, { passive: true, capture: true });
+
+            // Strip "In this video >" chapter/key-moments pill from EVERY video
+            function hideInThisVideoPills() {
+                var nodes = document.querySelectorAll('#player-control-overlay button, #player-control-overlay [role="button"], .player-controls-bottom button');
+                for (var i = 0; i < nodes.length; i++) {
+                    var txt = (nodes[i].innerText || nodes[i].textContent || '').trim().toLowerCase();
+                    if (txt.indexOf('in this video') !== -1 || txt.indexOf('key moments') !== -1 || txt.indexOf('આ વિડિયોમાં') !== -1 || txt.indexOf('इस वीडियो में') !== -1) {
+                        nodes[i].style.setProperty('display', 'none', 'important');
+                        if (nodes[i].parentElement && nodes[i].parentElement.tagName && nodes[i].parentElement.tagName.toLowerCase().indexOf('chapter') !== -1) {
+                            nodes[i].parentElement.style.setProperty('display', 'none', 'important');
+                        }
+                    }
+                }
+            }
+
+            // Reliably find Settings gear (by selector OR rightmost top button) & inject Speaker button beside it
             function findSettingsAnchor() {
                 var direct = document.querySelector(
                     'button.player-settings-icon, .ytp-settings-button, ' +
                     '.player-controls-top button[aria-label*="Settings" i], ' +
-                    '.player-controls-top button[aria-label*="સેટિંગ" i], ' +
-                    '.player-controls-top button[aria-label*="सेटिंग" i], ' +
+                    '.player-controls-top button[aria-label*="More" i], ' +
                     '#player-control-overlay button[aria-label*="Settings" i]'
                 );
                 if (direct) return direct;
-                var topBar = document.querySelector('.player-controls-top, .ytp-chrome-top-buttons');
-                if (!topBar) return null;
-                var btns = topBar.querySelectorAll('button');
-                for (var i = btns.length - 1; i >= 0; i--) {
-                    if (btns[i].id !== 'pt-video-audio-btn') return btns[i];
+                var ov = document.querySelector('#player-control-overlay, .player-controls-top');
+                if (!ov) return null;
+                var ovRect = ov.getBoundingClientRect();
+                if (ovRect.width <= 0) return null;
+                var best = null, bestX = -1;
+                var btns = ov.querySelectorAll('button, [role="button"]');
+                for (var i = 0; i < btns.length; i++) {
+                    var b = btns[i];
+                    if (b.id === 'pt-video-audio-btn') continue;
+                    var r = b.getBoundingClientRect();
+                    if (r.width > 12 && r.height > 12 && (r.top - ovRect.top) < 70 && r.right > bestX) {
+                        bestX = r.right;
+                        best = b;
+                    }
                 }
-                return null;
+                return best;
             }
 
             function ensureVideoAudioBtn() {
+                hideInThisVideoPills();
                 if (!document.documentElement.classList.contains('pt-player-only')) return;
                 var gear = findSettingsAnchor();
                 if (!gear || !gear.parentNode) return;
@@ -238,8 +275,8 @@ object PlayerJsBuilder {
                 btn.id = 'pt-video-audio-btn';
                 btn.type = 'button';
                 btn.setAttribute('aria-label', 'Audio Output');
-                btn.style.cssText = 'display:inline-flex !important;align-items:center;justify-content:center;width:40px;height:40px;min-width:40px;padding:0;margin:0 2px;background:transparent;border:none;outline:none;color:#fff;cursor:pointer;vertical-align:middle;pointer-events:auto !important;flex-shrink:0;-webkit-tap-highlight-color:transparent;';
-                btn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="white"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
+                btn.style.cssText = 'display:inline-flex !important;align-items:center;justify-content:center;width:38px;height:38px;min-width:38px;padding:0;margin:0 2px;background:transparent;border:none;outline:none;color:#fff;cursor:pointer;vertical-align:middle;pointer-events:auto !important;flex-shrink:0;z-index:30;-webkit-tap-highlight-color:transparent;';
+                btn.innerHTML = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="white"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
                 var fire = function(ev) {
                     ev.preventDefault();
                     ev.stopPropagation();
@@ -477,6 +514,7 @@ object PlayerJsBuilder {
                     'html.pt-popup-mode #player-control-overlay, html.pt-popup-mode .player-controls-content, html.pt-popup-mode .player-controls-background, html.pt-popup-mode .player-controls-top, html.pt-popup-mode .ytp-chrome-top, html.pt-popup-mode .ytp-chrome-bottom, html.pt-popup-mode .ytp-spinner, html.pt-popup-mode #pt-video-audio-btn, html.pt-pip-mode #player-control-overlay, html.pt-pip-mode .player-controls-content, html.pt-pip-mode .player-controls-background, html.pt-pip-mode .player-controls-top, html.pt-pip-mode .ytp-chrome-top, html.pt-pip-mode .ytp-chrome-bottom, html.pt-pip-mode .ytp-spinner, html.pt-pip-mode #pt-video-audio-btn { display: none !important; opacity: 0 !important; }' +
                     'html.pt-popup-mode video, html.pt-popup-mode .html5-main-video, html.pt-pip-mode video, html.pt-pip-mode .html5-main-video { object-fit: cover !important; }' +
                     'button.ytp-unmute, .ytp-unmute, .ytm-mute-button, button.ytm-mute-button, .ytp-muted-autoplay-endscreen-overlay, ytm-player-unmute-button-renderer, button[aria-label*="Unmute" i], button[aria-label*="Tap to unmute" i] { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }' +
+                    '.ytm-chapter-title, ytm-macro-markers-entrypoint-renderer, .macro-markers-entrypoint, .ytp-chapter-container, .player-controls-bottom .ytm-chapter-title, button[aria-label*="In this video" i], button[aria-label*="View chapters" i], .time-display + button, .ytm-time-display + button { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }' +
                     'html.pt-shorts-only like-button-view-model, html.pt-shorts-only dislike-button-view-model, html.pt-shorts-only ytm-like-button-renderer, html.pt-shorts-only #comments-button, html.pt-shorts-only ytm-reel-player-overlay-renderer button[aria-label*="like" i], html.pt-shorts-only ytm-reel-player-overlay-renderer button[aria-label*="comment" i], html.pt-shorts-only ytm-reel-player-overlay-renderer button[aria-label*="Remix" i] { display: none !important; }' +
                     'bottom-sheet-container, ytm-bottom-sheet-renderer, .dialog-container, tp-yt-paper-dialog, yt-bottom-sheet-view-model { z-index: 2147483647 !important; pointer-events: auto !important; }';
                 document.head.appendChild(s);
@@ -646,34 +684,62 @@ object VideoSettingsSheet {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(14))
+            setPadding(dp(13), dp(11), dp(13), dp(13))
             background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
         }
-        root.addView(TextView(ctx).apply {
-            text = "Video Settings"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
-        })
 
-        fun sectionTitle(label: String) = TextView(ctx).apply {
-            text = label; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
+        // Title with vector Settings icon
+        val hdr = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+        }
+        hdr.addView(ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(AppIcons.settings(dp(16), p.textPrimary))
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(7) }
+        })
+        hdr.addView(TextView(ctx).apply {
+            text = "Video Settings"; textSize = 13.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+        })
+        root.addView(hdr)
+
+        fun sectionHeader(icon: Drawable, label: String) = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6); bottomMargin = dp(4) }
+            addView(ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(icon)
+                layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(5) }
+            })
+            addView(TextView(ctx).apply {
+                text = label; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
+            })
         }
 
-        fun makeChip(label: String, selected: Boolean, onClick: () -> Unit) = TextView(ctx).apply {
+        fun chipBg(selected: Boolean): Drawable = if (selected) {
+            GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(p.chipSelBg) }
+        } else {
+            PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(12).toFloat(), dp(1), p.isDark)
+        }
+
+        fun makeTextChip(label: String, selected: Boolean, onClick: () -> Unit) = TextView(ctx).apply {
             text = label; textSize = 11.5f; setTypeface(null, Typeface.BOLD)
             setTextColor(if (selected) p.chipSelText else p.textPrimary)
-            setPadding(dp(11), dp(6), dp(11), dp(6))
-            background = if (selected) {
-                GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
-            } else {
-                PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
-            }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = chipBg(selected)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
             AppTheme.attachBounce(this)
             setOnClickListener { onClick() }
         }
 
-        root.addView(sectionTitle("Video Quality"))
+        fun makeIconChip(icon: Drawable, label: String, selected: Boolean, onClick: () -> Unit) = IconPillButton(ctx, label, onClick).apply {
+            setPadding(dp(9), dp(5), dp(10), dp(5))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+            update(icon, label, if (selected) p.chipSelText else p.textPrimary, chipBg(selected))
+        }
+
+        // Quality Row
+        root.addView(sectionHeader(UiIcons.qualityHd(dp(14), p.textSecondary), "Quality"))
         val levels = if (availableLevels.isNotEmpty()) {
             (listOf("auto") + availableLevels.filter { it != "auto" }).distinct()
         } else {
@@ -683,7 +749,7 @@ object VideoSettingsSheet {
         val qRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val activeQ = currentQuality.ifBlank { "auto" }
         levels.forEach { code ->
-            qRow.addView(makeChip(qualityLabel(code), code == activeQ) {
+            qRow.addView(makeTextChip(qualityLabel(code), code == activeQ) {
                 onSelectQuality(code)
                 dialog.dismiss()
             })
@@ -691,13 +757,14 @@ object VideoSettingsSheet {
         qScroll.addView(qRow)
         root.addView(qScroll)
 
-        root.addView(sectionTitle("Playback Speed"))
+        // Speed Row
+        root.addView(sectionHeader(UiIcons.speedGauge(dp(14), p.textSecondary), "Speed"))
         val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
         val sScroll = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false }
         val sRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         speeds.forEach { sp ->
-            val lbl = if (sp == 1.0f) "Normal" else "${sp}x"
-            sRow.addView(makeChip(lbl, abs(sp - currentSpeed) < 0.05f) {
+            val lbl = if (sp == 1.0f) "1x" else "${sp}x"
+            sRow.addView(makeTextChip(lbl, abs(sp - currentSpeed) < 0.05f) {
                 onSelectSpeed(sp)
                 dialog.dismiss()
             })
@@ -705,38 +772,42 @@ object VideoSettingsSheet {
         sScroll.addView(sRow)
         root.addView(sScroll)
 
-        root.addView(sectionTitle("Controls"))
+        // Controls Row (every option has a clear icon!)
+        root.addView(sectionHeader(UiIcons.equalizer(dp(14), p.textSecondary), "Controls"))
         val actScroll = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false }
         val actRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        actRow.addView(makeChip("Audio Output", false) {
+        actRow.addView(makeIconChip(AudioOutputSheet.icon(dp(14), p.textPrimary), "Audio", false) {
             dialog.dismiss(); onOpenAudioOutput()
         })
-        actRow.addView(makeChip(if (loopEnabled) "Loop: ON" else "Loop: OFF", loopEnabled) {
+        val loopFg = if (loopEnabled) p.chipSelText else p.textPrimary
+        actRow.addView(makeIconChip(UiIcons.repeat(dp(14), loopFg, true), if (loopEnabled) "Loop ON" else "Loop", loopEnabled) {
             onToggleLoop(!loopEnabled); dialog.dismiss()
         })
-        actRow.addView(makeChip("Captions (CC)", false) {
+        actRow.addView(makeIconChip(UiIcons.captions(dp(14), p.textPrimary), "Captions", false) {
             onToggleCaptions(); dialog.dismiss()
         })
-        actRow.addView(makeChip("App Settings", false) {
+        actRow.addView(makeIconChip(AppIcons.settings(dp(14), p.textPrimary), "App", false) {
             dialog.dismiss(); onOpenAppSettings()
         })
         actScroll.addView(actRow)
         root.addView(actScroll)
 
-        root.addView(sectionTitle("Player Buttons"))
+        // Player Buttons Row (all with icons!)
+        root.addView(sectionHeader(UiIcons.video(dp(14), p.textSecondary), "Player"))
         val extraScroll = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false }
         val extraRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(
-            "Fullscreen" to "fullscreen",
-            "Mute / Unmute" to "mute",
-            "Prev" to "prev",
-            "Next" to "next"
-        ).forEach { (lbl, cmd) ->
-            extraRow.addView(makeChip(lbl, false) {
-                dialog.dismiss()
-                onRunControl(cmd)
-            })
-        }
+        extraRow.addView(makeIconChip(UiIcons.fullscreen(dp(14), p.textPrimary), "Full", false) {
+            dialog.dismiss(); onRunControl("fullscreen")
+        })
+        extraRow.addView(makeIconChip(UiIcons.muteSpeaker(dp(14), p.textPrimary), "Mute", false) {
+            dialog.dismiss(); onRunControl("mute")
+        })
+        extraRow.addView(makeIconChip(UiIcons.skipPrev(dp(14), p.textPrimary), "Prev", false) {
+            dialog.dismiss(); onRunControl("prev")
+        })
+        extraRow.addView(makeIconChip(UiIcons.skipNext(dp(14), p.textPrimary), "Next", false) {
+            dialog.dismiss(); onRunControl("next")
+        })
         extraScroll.addView(extraRow)
         root.addView(extraScroll)
 
@@ -745,14 +816,10 @@ object VideoSettingsSheet {
             scaleX = 0.92f; scaleY = 0.92f; alpha = 0f
         }
         dialog.setContentView(scroll)
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(UiIcons.compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
-            setGravity(Gravity.CENTER)
-        }
+        UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
-        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.7f)).start()
+        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
 
@@ -917,10 +984,19 @@ object AudioOutputSheet {
             setPadding(dp(14), dp(12), dp(14), dp(14))
             background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
         }
-        root.addView(TextView(ctx).apply {
-            text = "Audio Output"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+        val hdrRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
-        })
+            addView(ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(icon(dp(17), p.textPrimary))
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(7) }
+            })
+            addView(TextView(ctx).apply {
+                text = "Audio Output"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            })
+        }
+        root.addView(hdrRow)
 
         options.forEach { opt ->
             val active = if (opt.isSpeaker) (forcedSpeaker || !hasExternal) else (!forcedSpeaker)
@@ -953,6 +1029,13 @@ object AudioOutputSheet {
                 textSize = 10.5f
                 setTextColor(if (active) p.chipSelText else p.textSecondary)
             })
+            row.addView(ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                val ic = if (opt.isSpeaker) icon(dp(16), if (active) p.chipSelText else p.textPrimary)
+                    else UiIcons.bluetooth(dp(16), if (active) p.chipSelText else p.textPrimary)
+                setImageDrawable(ic)
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) }
+            })
             row.addView(txtCol)
             if (active) {
                 row.addView(ImageView(ctx).apply {
@@ -984,11 +1067,7 @@ object AudioOutputSheet {
             scaleX = 0.90f; scaleY = 0.90f; alpha = 0f
         }
         dialog.setContentView(scroll)
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(UiIcons.compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
-            setGravity(Gravity.CENTER)
-        }
+        UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
         scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).start()

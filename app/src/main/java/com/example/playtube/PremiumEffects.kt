@@ -8,6 +8,7 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
@@ -17,6 +18,7 @@ import android.os.SystemClock
 import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 object PremiumGlass {
@@ -79,25 +81,49 @@ object PremiumGlass {
     }
 }
 
-class WaterRippleOverlayView(ctx: Context) : View(ctx) {
-    private class Ripple {
+// Gemini-style Liquid Crystal Sparkle & Micro-Star Overlay (compact, gapless, zero allocations in onDraw)
+class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
+    private class Burst {
         var active = false
         var x = 0f
         var y = 0f
         var startMs = 0L
+        var scale = 1f
+        var seed = 0f
     }
 
     var isDarkTheme: Boolean = true
-    private val pool = Array(6) { Ripple() }
+    private val pool = Array(6) { Burst() }
     private var nextIdx = 0
+    private var lastTrailMs = 0L
     private val screenLoc = IntArray(2)
-    private val durationMs = 430f
+    private val durationMs = 420f
     private val density = ctx.resources.displayMetrics.density
-    private val maxRadius = 56f * density
+    private val baseRadius = 36f * density
 
-    private val outerRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val innerRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val glowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val starPath = Path()
+
+    // Pre-computed particle angles & distances (no allocations during draw)
+    private val pCount = 10
+    private val pAngles = FloatArray(pCount) { i -> (i * (2f * PI.toFloat() / pCount)) + (i % 3) * 0.21f }
+    private val pDistFrac = floatArrayOf(0.45f, 0.88f, 0.62f, 0.96f, 0.52f, 0.84f, 0.68f, 0.94f, 0.48f, 0.78f)
+    private val pIsStar = booleanArrayOf(true, false, true, false, true, false, true, false, false, true)
+    private val pSizeDp = floatArrayOf(4.2f, 2.1f, 3.6f, 1.8f, 3.8f, 2.2f, 3.3f, 1.9f, 1.6f, 3.1f)
+    private val geminiColorsDark = intArrayOf(
+        Color.rgb(122, 218, 255),
+        Color.rgb(154, 146, 255),
+        Color.rgb(228, 152, 255),
+        Color.rgb(245, 250, 255)
+    )
+    private val geminiColorsLight = intArrayOf(
+        Color.rgb(42, 138, 255),
+        Color.rgb(108, 92, 246),
+        Color.rgb(186, 86, 238),
+        Color.rgb(80, 178, 255)
+    )
 
     init {
         isClickable = false
@@ -105,66 +131,103 @@ class WaterRippleOverlayView(ctx: Context) : View(ctx) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    fun spawn(rawX: Float, rawY: Float) {
+    fun spawn(rawX: Float, rawY: Float, scale: Float = 1f) {
         getLocationOnScreen(screenLoc)
-        val r = pool[nextIdx]
+        val b = pool[nextIdx]
         nextIdx = (nextIdx + 1) % pool.size
-        r.x = rawX - screenLoc[0]
-        r.y = rawY - screenLoc[1]
-        r.startMs = SystemClock.uptimeMillis()
-        r.active = true
+        b.x = rawX - screenLoc[0]
+        b.y = rawY - screenLoc[1]
+        b.startMs = SystemClock.uptimeMillis()
+        b.scale = scale
+        b.seed = (nextIdx * 0.73f)
+        b.active = true
         postInvalidateOnAnimation()
+    }
+
+    fun spawnTrail(rawX: Float, rawY: Float) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastTrailMs < 68L) return
+        lastTrailMs = now
+        spawn(rawX, rawY, scale = 0.72f)
+    }
+
+    private fun drawFourPointStar(canvas: Canvas, cx: Float, cy: Float, r: Float, rotRad: Float) {
+        val inner = r * 0.28f
+        starPath.reset()
+        for (k in 0 until 8) {
+            val ang = rotRad + k * (PI.toFloat() / 4f)
+            val rad = if (k % 2 == 0) r else inner
+            val px = cx + cos(ang) * rad
+            val py = cy + sin(ang) * rad
+            if (k == 0) starPath.moveTo(px, py) else starPath.lineTo(px, py)
+        }
+        starPath.close()
+        canvas.drawPath(starPath, starPaint)
     }
 
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
         var anyActive = false
-        val primaryRgb = if (isDarkTheme) Color.rgb(138, 224, 255) else Color.rgb(66, 146, 255)
-        val coreRgb = if (isDarkTheme) Color.rgb(235, 248, 255) else Color.rgb(122, 188, 255)
+        val palette = if (isDarkTheme) geminiColorsDark else geminiColorsLight
 
-        for (r in pool) {
-            if (!r.active) continue
-            val t = (now - r.startMs) / durationMs
+        for (b in pool) {
+            if (!b.active) continue
+            val t = (now - b.startMs) / durationMs
             if (t >= 1f) {
-                r.active = false
+                b.active = false
                 continue
             }
             anyActive = true
             val inv = 1f - t
             val ease = 1f - inv * inv * inv
+            val maxR = baseRadius * b.scale
 
-            // Soft center splash glow
-            if (t < 0.48f) {
-                val gt = 1f - (t / 0.48f)
-                glowFillPaint.color = primaryRgb
-                glowFillPaint.alpha = (gt * gt * (if (isDarkTheme) 62f else 48f)).toInt().coerceIn(0, 255)
-                canvas.drawCircle(r.x, r.y, (8f + 22f * ease) * density, glowFillPaint)
-            }
+            // Gapless soft liquid Gemini aurora glow right under the touch point
+            val glowR = (10f * density + maxR * 0.92f * ease).coerceAtLeast(1f)
+            val cCore = palette[3]
+            val cMid = palette[1]
+            val cEdge = palette[0]
+            val aCore = (inv * inv * (if (isDarkTheme) 128f else 92f)).toInt().coerceIn(0, 255)
+            val aMid = (inv * inv * (if (isDarkTheme) 72f else 54f)).toInt().coerceIn(0, 255)
+            glowPaint.shader = RadialGradient(
+                b.x, b.y, glowR,
+                intArrayOf(
+                    Color.argb(aCore, Color.red(cCore), Color.green(cCore), Color.blue(cCore)),
+                    Color.argb(aMid, Color.red(cMid), Color.green(cMid), Color.blue(cMid)),
+                    Color.argb(0, Color.red(cEdge), Color.green(cEdge), Color.blue(cEdge))
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(b.x, b.y, glowR, glowPaint)
 
-            // Primary expanding water ring
-            val rad1 = 5f * density + maxRadius * ease
-            outerRingPaint.color = primaryRgb
-            outerRingPaint.strokeWidth = (2.8f - 1.8f * t) * density
-            outerRingPaint.alpha = (inv * inv * (if (isDarkTheme) 175f else 145f)).toInt().coerceIn(0, 255)
-            canvas.drawCircle(r.x, r.y, rad1, outerRingPaint)
+            // Cohesive crystal micro-stars & glowing dots expanding smoothly from the center
+            val fadeAlpha = (inv * (if (t < 0.15f) (t / 0.15f) else 1f) * (if (isDarkTheme) 235f else 205f)).toInt().coerceIn(0, 255)
+            for (i in 0 until pCount) {
+                val ang = pAngles[i] + b.seed + t * 0.35f
+                val dist = (4f * density + maxR * pDistFrac[i] * ease)
+                val px = b.x + cos(ang) * dist
+                val py = b.y + sin(ang) * dist
+                val col = palette[i % palette.size]
+                val sz = pSizeDp[i] * density * b.scale * (0.45f + 0.75f * sin(t * PI.toFloat()).coerceAtLeast(0f))
+                if (sz < 0.7f) continue
 
-            // Secondary pebble echo ring
-            if (t > 0.14f) {
-                val t2 = (t - 0.14f) / 0.86f
-                val inv2 = 1f - t2
-                val ease2 = 1f - inv2 * inv2 * inv2
-                val rad2 = 4f * density + (maxRadius * 0.72f) * ease2
-                innerRingPaint.color = coreRgb
-                innerRingPaint.strokeWidth = (1.8f - 1.0f * t2) * density
-                innerRingPaint.alpha = (inv2 * inv2 * (if (isDarkTheme) 135f else 110f)).toInt().coerceIn(0, 255)
-                canvas.drawCircle(r.x, r.y, rad2, innerRingPaint)
+                if (pIsStar[i]) {
+                    starPaint.color = col
+                    starPaint.alpha = fadeAlpha
+                    drawFourPointStar(canvas, px, py, sz, ang * 0.7f + t * 1.4f)
+                } else {
+                    dotPaint.color = col
+                    dotPaint.alpha = fadeAlpha
+                    canvas.drawCircle(px, py, sz * 0.72f, dotPaint)
+                }
             }
         }
         if (anyActive) postInvalidateOnAnimation()
     }
 
     override fun onDetachedFromWindow() {
-        for (r in pool) r.active = false
+        for (b in pool) b.active = false
         super.onDetachedFromWindow()
     }
 }
@@ -363,18 +426,16 @@ class VideoPulseLoaderView(ctx: Context) : View(ctx) {
         val cy = height / 2f
         if (cx <= 0f || cy <= 0f) return
 
-        // Expanding glowing pulse rings
         for (i in 0 until 2) {
             val p = (phase + i * 0.5f) % 1f
             val inv = 1f - p
             val rad = dpF(22f) + dpF(34f) * p
-            ringPaint.color = if (i == 0) Color.parseColor("#FF4D6D") else Color.parseColor("#7CD8FF")
+            ringPaint.color = if (i == 0) Color.parseColor("#8B7BFF") else Color.parseColor("#60C5FF")
             ringPaint.strokeWidth = dpF(2.2f) * inv + dpF(0.6f)
             ringPaint.alpha = (inv * inv * 190f).toInt().coerceIn(0, 255)
             canvas.drawCircle(cx, cy, rad, ringPaint)
         }
 
-        // Frosted glass center medallion
         val pulseScale = 1f + 0.05f * sin(phase * 2.0 * PI).toFloat()
         val baseR = dpF(22f) * pulseScale
         glassCirclePaint.color = Color.parseColor("#CC1E2030")
@@ -384,7 +445,6 @@ class VideoPulseLoaderView(ctx: Context) : View(ctx) {
         ringPaint.alpha = 160
         canvas.drawCircle(cx, cy, baseR, ringPaint)
 
-        // Centered Play triangle
         val s = dpF(9f) * pulseScale
         playPath.reset()
         playPath.moveTo(cx - s * 0.45f, cy - s * 0.72f)

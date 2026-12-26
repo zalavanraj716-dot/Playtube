@@ -138,7 +138,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerContainer: PlayerHostLayout
     private lateinit var playerWebView: WebView
     private lateinit var playerPulseLoader: VideoPulseLoaderView
-    private lateinit var watchDetailsPanel: LinearLayout
+    private lateinit var watchDetailsPanel: FrameLayout
+    private lateinit var watchHeaderBox: LinearLayout
+    private var watchHeaderVisible = true
     private lateinit var watchAmbientGlow: View
     private lateinit var watchMetaCard: LinearLayout
     private lateinit var watchAvatarBox: FrameLayout
@@ -171,7 +173,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var popupProgressFill: View
     private lateinit var popupDockTab: ImageView
     private lateinit var fullscreenContainer: FrameLayout
-    private lateinit var waterRippleOverlay: WaterRippleOverlayView
+    private lateinit var waterRippleOverlay: GeminiSparkleOverlayView
 
     private var isNativeFullscreen = false
     private var isFsScreenLocked = false
@@ -284,7 +286,7 @@ class MainActivity : AppCompatActivity() {
         buildPlayerUi()
         buildNativeSearchOverlay()
 
-        waterRippleOverlay = WaterRippleOverlayView(this).apply {
+        waterRippleOverlay = GeminiSparkleOverlayView(this).apply {
             elevation = dp(50).toFloat()
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
@@ -509,10 +511,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val hitLoc = IntArray(2)
+    private fun findInteractiveHit(view: View, rawX: Float, rawY: Float): Boolean {
+        if (view.visibility != View.VISIBLE || view === waterRippleOverlay) return false
+        view.getLocationOnScreen(hitLoc)
+        val x = rawX - hitLoc[0]
+        val y = rawY - hitLoc[1]
+        if (x < 0f || y < 0f || x > view.width || y > view.height) return false
+        if (view === playerWebView) return false
+        if (view is ViewGroup) {
+            for (i in view.childCount - 1 downTo 0) {
+                val child = view.getChildAt(i)
+                if (child.visibility == View.VISIBLE) {
+                    child.getLocationOnScreen(hitLoc)
+                    val cx = rawX - hitLoc[0]
+                    val cy = rawY - hitLoc[1]
+                    if (cx >= 0f && cy >= 0f && cx <= child.width && cy <= child.height) {
+                        if (findInteractiveHit(child, rawX, rawY)) return true
+                        // Stop at opaque top overlays so clicks don't fall through to views behind them
+                        if (child === searchOverlay || child === musicModeView || child === playerContainer ||
+                            child === watchDetailsPanel || child === fsLockShield || child === fullscreenContainer
+                        ) {
+                            return false
+                        }
+                    }
+                }
+            }
+        }
+        // Only spark on actual interactive controls/cards (never empty containers or WebView backdrop)
+        return (view.isClickable || view is SeekBar || view is EditText || view is IconPillButton) &&
+            view !== rootContainer && view !== nativeShell && view !== playerContainer &&
+            view !== watchDetailsPanel && view !== searchOverlay && view !== musicModeView &&
+            view !== fsLockShield && view !== fullscreenContainer
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN && !isCurrentlyInPip() && ::waterRippleOverlay.isInitialized) {
-            waterRippleOverlay.bringToFront()
-            waterRippleOverlay.spawn(ev.rawX, ev.rawY)
+            if (findInteractiveHit(rootContainer, ev.rawX, ev.rawY)) {
+                waterRippleOverlay.bringToFront()
+                waterRippleOverlay.spawn(ev.rawX, ev.rawY)
+            }
         }
         if (inAnyFullscreen() && !isFsScreenLocked && fsGestures?.onTouchEvent(ev) { super.dispatchTouchEvent(it) } == true) {
             return true
@@ -901,6 +939,7 @@ class MainActivity : AppCompatActivity() {
         searchPreviewLabel.setTextColor(p.textSecondary)
 
         watchDetailsPanel.setBackgroundColor(p.bg)
+        watchHeaderBox.setBackgroundColor(p.bg)
         watchAmbientGlow.visibility = if (p.isDark) View.VISIBLE else View.GONE
         watchAmbientGlow.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1121,7 +1160,7 @@ class MainActivity : AppCompatActivity() {
                 NativeYouTubeApi.search(q) { page ->
                     if (reqId != liveSearchPreviewReqId || searchInput.text.toString().trim() != q) return@search
                     searchPreviewShimmer.visibility = View.GONE
-                    val previews = page.items.take(8)
+                    val previews = rankSearchResults(q, page.items).take(8)
                     searchPreviewLabel.visibility = if (previews.isNotEmpty()) View.VISIBLE else View.GONE
                     searchPreviewAdapter.submit(previews)
                 }
@@ -1206,7 +1245,7 @@ class MainActivity : AppCompatActivity() {
         val reqId = ++feedRequestId
         val onDone: (FeedPage) -> Unit = { page ->
             if (reqId == feedRequestId) {
-                videoAdapter.submit(page.items); feedRecycler.scrollToPosition(0)
+                videoAdapter.submit(rankSearchResults(query, page.items)); feedRecycler.scrollToPosition(0)
                 setFeedLoading(false)
                 nextContinuation = page.continuation; nextEndpoint = page.endpoint
                 statusLabel.text = if (page.items.isEmpty()) "No videos loaded. Pull to refresh." else ""
@@ -1214,6 +1253,35 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (name == "All") NativeYouTubeApi.fetchHome(this, onDone) else NativeYouTubeApi.search(name, onDone)
+    }
+
+    private fun rankSearchResults(query: String, items: List<VideoItem>): List<VideoItem> {
+        if (items.size <= 1) return items
+        val qLower = query.trim().lowercase()
+        val tokens = qLower.split(Regex("\\s+")).filter { it.length >= 2 && it !in setOf("song", "songs", "video", "videos", "new", "full", "hd", "4k") }
+        val activeTokens = if (tokens.isNotEmpty()) tokens else qLower.split(Regex("\\s+")).filter { it.length >= 2 }
+        if (activeTokens.isEmpty()) return items
+
+        fun score(item: VideoItem): Int {
+            val hay = (item.title + " " + item.channel).lowercase()
+            var s = 0
+            if (hay.contains(qLower)) s += 100
+            var matched = 0
+            for (t in activeTokens) {
+                if (hay.contains(t)) {
+                    matched++
+                    s += 25
+                }
+            }
+            if (matched == activeTokens.size) s += 40
+            return s
+        }
+
+        val scored = items.mapIndexed { idx, item -> Triple(item, score(item), idx) }
+        val matchedItems = scored.filter { it.second > 0 }.sortedWith(compareByDescending<Triple<VideoItem, Int, Int>> { it.second }.thenBy { it.third }).map { it.first }
+        if (matchedItems.size >= 3) return matchedItems
+        val rest = scored.filter { it.second == 0 }.map { it.first }
+        return matchedItems + rest
     }
 
     private fun runNativeSearch(query: String) {
@@ -1387,6 +1455,30 @@ class MainActivity : AppCompatActivity() {
             .setDuration(240L).setInterpolator(DecelerateInterpolator(2.0f)).start()
         AppPrefs.savePopupPos(this, targetX, targetY)
         updatePipParams()
+    }
+
+    private fun setWatchHeaderVisible(show: Boolean, animate: Boolean) {
+        if (!::watchHeaderBox.isInitialized) return
+        if (watchHeaderVisible == show && animate) return
+        watchHeaderVisible = show
+        val h = (if (watchHeaderBox.height > 0) watchHeaderBox.height else dp(170)).toFloat()
+        watchHeaderBox.animate().cancel()
+        if (show) {
+            watchHeaderBox.visibility = View.VISIBLE
+            if (animate) {
+                watchHeaderBox.animate().translationY(0f).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).start()
+            } else {
+                watchHeaderBox.translationY = 0f; watchHeaderBox.alpha = 1f
+            }
+        } else {
+            if (animate) {
+                watchHeaderBox.animate().translationY(-h).alpha(0f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.6f)).withEndAction {
+                    if (!watchHeaderVisible) watchHeaderBox.visibility = View.INVISIBLE
+                }.start()
+            } else {
+                watchHeaderBox.translationY = -h; watchHeaderBox.alpha = 0f; watchHeaderBox.visibility = View.INVISIBLE
+            }
+        }
     }
 
     private fun updateWatchPanelLayout(hidePanel: Boolean) {
@@ -1744,6 +1836,20 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
+                fun onControlSparkle(xFrac: Float, yFrac: Float) {
+                    runOnUiThread {
+                        if (!isCurrentlyInPip() && isPlayerVisible && !isPopupMode && ::waterRippleOverlay.isInitialized) {
+                            val loc = IntArray(2)
+                            playerWebView.getLocationOnScreen(loc)
+                            val sx = loc[0] + (xFrac.coerceIn(0f, 1f) * playerWebView.width)
+                            val sy = loc[1] + (yFrac.coerceIn(0f, 1f) * playerWebView.height)
+                            waterRippleOverlay.bringToFront()
+                            waterRippleOverlay.spawn(sx, sy, 0.92f)
+                        }
+                    }
+                }
+
+                @JavascriptInterface
                 fun openAudioOutput() {
                     runOnUiThread {
                         AudioOutputSheet.show(this@MainActivity) {
@@ -1884,6 +1990,8 @@ class MainActivity : AppCompatActivity() {
                                     val cancelEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                                     v.onTouchEvent(cancelEv)
                                     cancelEv.recycle()
+                                    waterRippleOverlay.bringToFront()
+                                    waterRippleOverlay.spawn(ev.rawX, ev.rawY, 1.15f)
                                     toggleNativeFullscreen(true, fromAutoRotate = false)
                                     return@setOnTouchListener true
                                 }
@@ -1895,6 +2003,8 @@ class MainActivity : AppCompatActivity() {
                                     playerContainer.animate().cancel()
                                 }
                                 if (dragging) {
+                                    waterRippleOverlay.bringToFront()
+                                    waterRippleOverlay.spawnTrail(ev.rawX, ev.rawY)
                                     val clampedDy = (dy - dp(20)).coerceAtLeast(0f)
                                     val prog = (clampedDy / dp(200)).coerceIn(0f, 1f)
                                     playerContainer.translationY = clampedDy * 0.62f
@@ -1935,22 +2045,21 @@ class MainActivity : AppCompatActivity() {
         }
         playerContainer.addView(playerPulseLoader)
 
-        watchDetailsPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        watchDetailsPanel = FrameLayout(this).apply {
             isClickable = true; isFocusable = true
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
                 topMargin = portraitVideoHeight()
             }
         }
-        watchAmbientGlow = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10))
-        }
-        watchDetailsPanel.addView(watchAmbientGlow)
-
-        val watchHeaderBox = LinearLayout(this).apply {
+        watchHeaderBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            elevation = dp(6).toFloat()
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
         }
+        watchAmbientGlow = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8))
+        }
+        watchHeaderBox.addView(watchAmbientGlow)
 
         watchMetaCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2075,13 +2184,27 @@ class MainActivity : AppCompatActivity() {
         watchRelatedAdapter = VideoFeedAdapter(onMoreClick = { item -> showVideoOptions(item) }) { item ->
             openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item)
         }
-        watchRelatedAdapter.setHeaderView(watchHeaderBox)
         watchRelatedRecycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@MainActivity); adapter = watchRelatedAdapter
-            clipToPadding = false; setPadding(0, 0, 0, dp(20))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            clipToPadding = false; setPadding(0, dp(170), 0, dp(20))
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    if (dy > dp(4)) setWatchHeaderVisible(false, animate = true)
+                    else if (dy < -dp(4)) setWatchHeaderVisible(true, animate = true)
+                }
+            })
+        }
+        watchHeaderBox.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val hh = v.height
+            if (hh > 0 && watchRelatedRecycler.paddingTop != hh) {
+                val atTop = !watchRelatedRecycler.canScrollVertically(-1)
+                watchRelatedRecycler.setPadding(0, hh, 0, dp(20))
+                if (atTop) watchRelatedRecycler.scrollToPosition(0)
+            }
         }
         watchDetailsPanel.addView(watchRelatedRecycler)
+        watchDetailsPanel.addView(watchHeaderBox)
         playerContainer.addView(watchDetailsPanel)
 
         // Samsung Music-Style Full-Screen Audio Mode Panel
@@ -2494,6 +2617,7 @@ class MainActivity : AppCompatActivity() {
             watchTitleView.text = item?.title?.ifBlank { "Loading..." } ?: "Loading..."
             watchTitleView.maxLines = 2
             watchDescView.visibility = View.GONE
+            setWatchHeaderVisible(true, animate = false)
             watchChannelView.text = item?.meta?.ifBlank { item.channel } ?: "YouTube"
             watchAvatarLetter.text = item?.channel?.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
             ThumbLoader.load(item?.channelThumbUrl.orEmpty(), watchAvatarImg)

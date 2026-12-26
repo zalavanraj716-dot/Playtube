@@ -365,8 +365,7 @@ object PlayTubeSettingsSheet {
         dialog.setContentView(scroll)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(UiIcons.compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
-            setGravity(Gravity.BOTTOM)
+            UiIcons.applyDialogPosition(ctx, this)
         }
         dialog.show()
         scroll.animate().translationY(0f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator()).start()
@@ -423,8 +422,7 @@ object VideoOptionsSheet {
         dialog.setContentView(root)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(UiIcons.compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
-            setGravity(Gravity.BOTTOM)
+            UiIcons.applyDialogPosition(ctx, this)
         }
         dialog.show()
         root.animate().translationY(0f).alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
@@ -628,8 +626,7 @@ object QueueSheet {
         dialog.setContentView(root)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(UiIcons.compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
-            setGravity(Gravity.BOTTOM)
+            UiIcons.applyDialogPosition(ctx, this)
         }
         dialog.show()
         root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.6f)).withLayer().start()
