@@ -734,8 +734,7 @@ object PremiumQueueSheet {
             listCol.removeAllViews()
             if (queue.isEmpty()) {
                 listCol.addView(TextView(ctx).apply {
-                    text = "Queue is empty.
-Tap 3 dots on any video to add it here."
+                    text = "Queue is empty.\nTap 3 dots on any video to add it here."
                     textSize = 12.5f; setTextColor(p.textSecondary); gravity = Gravity.CENTER
                     setPadding(dp(12), dp(20), dp(12), dp(20))
                 })

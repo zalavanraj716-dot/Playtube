@@ -205,7 +205,7 @@ object PlayTubeSettingsSheet {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(22))
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
-                cornerRadius = dp(22).toFloat().toFloat(), dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), 0f, 0f, 0f, 0f)
+                cornerRadius = dp(22).toFloat()
                 setStroke(dp(1), p.barStroke)
             }
         }
@@ -491,7 +491,7 @@ object VideoOptionsSheet {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(22))
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
-                cornerRadius = dp(22).toFloat().toFloat(), dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), 0f, 0f, 0f, 0f)
+                cornerRadius = dp(22).toFloat()
                 setStroke(dp(1), p.barStroke)
             }
         }
@@ -548,7 +548,7 @@ object QueueSheet {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(22))
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
-                cornerRadius = dp(22).toFloat().toFloat(), dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), 0f, 0f, 0f, 0f)
+                cornerRadius = dp(22).toFloat()
                 setStroke(dp(1), p.barStroke)
             }
         }
