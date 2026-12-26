@@ -1,6 +1,19 @@
 package com.example.playtube
 
 import android.app.Dialog
+import android.widget.Toast
+import android.provider.Settings
+import android.os.Build
+import android.media.AudioManager
+import android.media.AudioDeviceInfo
+import android.graphics.drawable.Drawable
+import android.graphics.RectF
+import android.graphics.PixelFormat
+import android.graphics.Path
+import android.graphics.Paint
+import android.graphics.ColorFilter
+import android.graphics.Canvas
+import android.content.Intent
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -705,5 +718,237 @@ object VideoSettingsSheet {
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
         scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.6f)).start()
+    }
+}
+
+
+object AudioOutputSheet {
+    data class OutputOption(
+        val label: String,
+        val subtitle: String,
+        val isSpeaker: Boolean,
+        val device: AudioDeviceInfo?
+    )
+
+    fun icon(sizePx: Int, color: Int): Drawable = object : Drawable() {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.FILL
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = (sizePx * 0.095f).coerceAtLeast(1.8f)
+            strokeCap = Paint.Cap.ROUND
+        }
+        override fun getIntrinsicWidth(): Int = sizePx
+        override fun getIntrinsicHeight(): Int = sizePx
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val w = b.width().toFloat().coerceAtLeast(1f)
+            val h = b.height().toFloat().coerceAtLeast(1f)
+            val ox = b.left.toFloat()
+            val oy = b.top.toFloat()
+            val path = Path().apply {
+                moveTo(ox + w * 0.14f, oy + h * 0.37f)
+                lineTo(ox + w * 0.32f, oy + h * 0.37f)
+                lineTo(ox + w * 0.54f, oy + h * 0.18f)
+                lineTo(ox + w * 0.54f, oy + h * 0.82f)
+                lineTo(ox + w * 0.32f, oy + h * 0.63f)
+                lineTo(ox + w * 0.14f, oy + h * 0.63f)
+                close()
+            }
+            canvas.drawPath(path, fillPaint)
+            val r1 = RectF(ox + w * 0.44f, oy + h * 0.30f, ox + w * 0.72f, oy + h * 0.70f)
+            canvas.drawArc(r1, -48f, 96f, false, strokePaint)
+            val r2 = RectF(ox + w * 0.48f, oy + h * 0.16f, ox + w * 0.88f, oy + h * 0.84f)
+            canvas.drawArc(r2, -52f, 104f, false, strokePaint)
+        }
+        override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; strokePaint.alpha = alpha }
+        override fun setColorFilter(cf: ColorFilter?) { fillPaint.colorFilter = cf; strokePaint.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private fun isBluetoothType(t: Int): Boolean {
+        if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (t == AudioDeviceInfo.TYPE_BLE_HEADSET || t == AudioDeviceInfo.TYPE_BLE_SPEAKER) return true
+        }
+        return false
+    }
+
+    private fun isWiredOrUsbType(t: Int): Boolean {
+        if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_USB_DEVICE) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && t == AudioDeviceInfo.TYPE_USB_HEADSET) return true
+        return false
+    }
+
+    @Suppress("DEPRECATION")
+    fun resetToDefault(ctx: Context) {
+        try {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                am.clearCommunicationDevice()
+            }
+            am.isSpeakerphoneOn = false
+            am.mode = AudioManager.MODE_NORMAL
+        } catch (_: Exception) {}
+    }
+
+    @Suppress("DEPRECATION")
+    private fun routeToOption(ctx: Context, opt: OutputOption, hasExternal: Boolean) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        try {
+            if (opt.isSpeaker) {
+                if (hasExternal) {
+                    am.mode = AudioManager.MODE_IN_COMMUNICATION
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val spk = am.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                        if (spk != null) am.setCommunicationDevice(spk)
+                    }
+                    am.isSpeakerphoneOn = true
+                } else {
+                    resetToDefault(ctx)
+                }
+            } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    am.clearCommunicationDevice()
+                }
+                am.isSpeakerphoneOn = false
+                am.mode = AudioManager.MODE_NORMAL
+            }
+            Toast.makeText(ctx, "Audio: ${opt.label}", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(ctx, "Unable to switch audio directly", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openSystemMediaOutput(ctx: Context) {
+        val intents = listOf(
+            Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG").putExtra("package_name", ctx.packageName),
+            Intent("com.samsung.android.mdx.quickboard.action.OPEN_MEDIA_OUTPUT"),
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+        )
+        for (i in intents) {
+            try {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(i)
+                return
+            } catch (_: Exception) {}
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun show(ctx: Context, onDismiss: () -> Unit = {}) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val options = mutableListOf<OutputOption>()
+        val seenKeys = HashSet<String>()
+
+        var speakerDev: AudioDeviceInfo? = null
+        devices.forEach { d ->
+            if (d.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER && speakerDev == null) {
+                speakerDev = d
+            } else if (isBluetoothType(d.type)) {
+                val name = d.productName?.toString()?.trim().orEmpty().ifBlank { "Bluetooth Audio" }
+                val key = "bt:" + name.lowercase(Locale.US)
+                if (seenKeys.add(key)) {
+                    options.add(OutputOption(name, "Bluetooth Device", false, d))
+                }
+            } else if (isWiredOrUsbType(d.type)) {
+                val name = d.productName?.toString()?.trim().orEmpty().ifBlank { "Wired Headphones" }
+                val key = "wd:" + name.lowercase(Locale.US)
+                if (seenKeys.add(key)) {
+                    options.add(OutputOption(name, "Wired / USB Audio", false, d))
+                }
+            }
+        }
+        val hasExternal = options.isNotEmpty()
+        options.add(OutputOption("Phone Speaker", "Built-in Speaker", true, speakerDev))
+
+        val forcedSpeaker = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            am.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        } else {
+            am.isSpeakerphoneOn
+        }
+
+        val p = AppTheme.of(ctx)
+        fun dp(v: Int) = AppTheme.dp(ctx, v)
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), p.barStroke)
+            }
+        }
+        root.addView(TextView(ctx).apply {
+            text = "Audio Output"; textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        })
+
+        options.forEach { opt ->
+            val active = if (opt.isSpeaker) (forcedSpeaker || !hasExternal) else (!forcedSpeaker)
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(11), dp(14), dp(11))
+                background = if (active) {
+                    GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(p.chipSelBg) }
+                } else {
+                    AppTheme.glassRect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1))
+                }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                AppTheme.attachBounce(this)
+                setOnClickListener {
+                    routeToOption(ctx, opt, hasExternal)
+                    dialog.dismiss()
+                }
+            }
+            row.addView(TextView(ctx).apply {
+                text = if (active) "✓  ${opt.label}" else opt.label
+                textSize = 14f; setTypeface(null, Typeface.BOLD)
+                setTextColor(if (active) p.chipSelText else p.textPrimary)
+            })
+            row.addView(TextView(ctx).apply {
+                text = opt.subtitle
+                textSize = 11f
+                setTextColor(if (active) p.chipSelText else p.textSecondary)
+            })
+            root.addView(row)
+        }
+
+        val sysBtn = TextView(ctx).apply {
+            text = "System Media Output / Bluetooth"
+            textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            setTextColor(p.textPrimary)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = AppTheme.glassRect(p.iconTop, p.iconBot, p.iconStroke, dp(14).toFloat(), dp(1))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                dialog.dismiss()
+                openSystemMediaOutput(ctx)
+            }
+        }
+        root.addView(sysBtn)
+
+        val scroll = ScrollView(ctx).apply {
+            addView(root)
+            scaleX = 0.90f; scaleY = 0.90f; alpha = 0f
+        }
+        dialog.setContentView(scroll)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            val w = (ctx.resources.displayMetrics.widthPixels * 0.90f).toInt().coerceAtMost(dp(420))
+            setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.CENTER)
+        }
+        dialog.setOnDismissListener { onDismiss() }
+        dialog.show()
+        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).start()
     }
 }

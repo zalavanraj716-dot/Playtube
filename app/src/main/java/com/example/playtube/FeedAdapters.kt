@@ -101,9 +101,9 @@ class VideoFeedAdapter(
         }
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 12))
+            setPadding(dp(ctx, 4), dp(ctx, 4), dp(ctx, 4), dp(ctx, 5))
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                setMargins(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6))
+                setMargins(dp(ctx, 4), dp(ctx, 6), dp(ctx, 4), dp(ctx, 6))
             }
         }
         AppTheme.attachBounce(card, 0.985f)
@@ -123,10 +123,10 @@ class VideoFeedAdapter(
         }
         val badge = TextView(ctx).apply {
             textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
-            setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3))
+            setPadding(dp(ctx, 4), dp(ctx, 3), dp(ctx, 4), dp(ctx, 3))
             background = AppTheme.glassRect(Color.parseColor("#BF1A1A24"), Color.parseColor("#CC0D0D14"), Color.parseColor("#38FFFFFF"), dp(ctx, 8).toFloat(), dp(ctx, 1))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(0, 0, dp(ctx, 8), dp(ctx, 8))
+                setMargins(0, 0, dp(ctx, 4), dp(ctx, 4))
             }
         }
         thumbBox.addView(thumb); thumbBox.addView(badge); card.addView(thumbBox)
@@ -134,7 +134,7 @@ class VideoFeedAdapter(
         val infoRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                setMargins(dp(ctx, 2), dp(ctx, 10), 0, 0)
+                setMargins(dp(ctx, 2), dp(ctx, 4), 0, 0)
             }
         }
         val avatarBox = FrameLayout(ctx).apply {
