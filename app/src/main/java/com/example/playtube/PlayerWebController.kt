@@ -199,6 +199,65 @@ object PlayerJsBuilder {
                 v.play().catch(function(){});
             };
 
+            window.__ptLastTimeVal = -1;
+            window.__ptLastTimeAdvAt = 0;
+            window.__ptLastResyncAt = 0;
+
+            // Resync YouTube UI if video is actively playing while YouTube got stuck showing Spinner or Play icon
+            window.__ptResyncUi = function(hideOverlay) {
+                var v = document.querySelector('video');
+                if (!v) {
+                    document.documentElement.classList.remove('pt-actually-playing');
+                    return;
+                }
+                var now = Date.now();
+                var ct = v.currentTime || 0;
+                if (Math.abs(ct - window.__ptLastTimeVal) > 0.05) {
+                    window.__ptLastTimeVal = ct;
+                    window.__ptLastTimeAdvAt = now;
+                }
+                var isAdvancing = !v.paused && !v.ended && v.readyState >= 3 && (now - window.__ptLastTimeAdvAt < 1800);
+                document.documentElement.classList.toggle('pt-actually-playing', isAdvancing);
+                if (!isAdvancing) return;
+
+                var p = document.querySelector('#movie_player, .html5-video-player');
+                var st = -99;
+                try { if (p && typeof p.getPlayerState === 'function') st = p.getPlayerState(); } catch(e) {}
+
+                var stuckPausedBtn = false;
+                var midBtn = document.querySelector('.player-controls-middle button[aria-label*="Play" i], .player-control-play-pause-icon[aria-label*="Play" i]');
+                if (midBtn) {
+                    var lbl = (midBtn.getAttribute('aria-label') || '').toLowerCase();
+                    if (lbl.indexOf('play') !== -1 && lbl.indexOf('pause') === -1) stuckPausedBtn = true;
+                }
+                var stuckClass = !!(p && (p.classList.contains('paused-mode') || p.classList.contains('buffering-mode') || p.classList.contains('unstarted-mode')));
+                var needsSync = hideOverlay || (st !== -99 && st !== 1) || stuckPausedBtn || stuckClass;
+
+                if (needsSync && (hideOverlay || now - window.__ptLastResyncAt > 900)) {
+                    window.__ptLastResyncAt = now;
+                    try {
+                        v.dispatchEvent(new Event('play'));
+                        v.dispatchEvent(new Event('playing'));
+                        v.dispatchEvent(new Event('canplay'));
+                    } catch(e) {}
+                    if (p) {
+                        try {
+                            p.classList.remove('paused-mode', 'buffering-mode', 'unstarted-mode');
+                            p.classList.add('playing-mode');
+                            if (typeof p.playVideo === 'function' && st !== 1) {
+                                p.playVideo();
+                            }
+                        } catch(e) {}
+                    }
+                    if (hideOverlay) {
+                        try {
+                            var ov = document.querySelector('#player-control-overlay');
+                            if (ov) ov.classList.remove('fadein');
+                        } catch(e) {}
+                    }
+                }
+            };
+
             // Emit Gemini sparkle when tapping any player control icon (never on empty video background)
             document.addEventListener('touchstart', function(e) {
                 if (!e.touches || !e.touches.length) return;
@@ -543,6 +602,7 @@ object PlayerJsBuilder {
                     'html.pt-player-only #player-control-container, html.pt-player-only #player-control-overlay { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; z-index: 25 !important; }' +
                     'html.pt-player-only button[aria-label*="Previous" i], html.pt-player-only .ytp-prev-button, html.pt-player-only .player-controls-middle button { opacity: 1 !important; pointer-events: auto !important; }' +
                     'html.pt-player-only video, html.pt-player-only .html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; transform: none !important; object-fit: contain !important; opacity: 1 !important; }' +
+                    'html.pt-actually-playing .spinner, html.pt-actually-playing .ytp-spinner, html.pt-actually-playing .ytm-spinner, html.pt-actually-playing #player-control-overlay .spinner, html.pt-actually-playing .player-loading-overlay { display: none !important; opacity: 0 !important; visibility: hidden !important; }' +
                     'html.pt-zoom-fill #player-container-id, html.pt-zoom-fill #movie_player, html.pt-zoom-fill .html5-video-player, html.pt-zoom-fill .html5-video-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; }' +
                     'html.pt-zoom-fill video, html.pt-zoom-fill .html5-main-video { position: fixed !important; top: 0 !important; left: 0 !important; margin: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: cover !important; max-width: none !important; max-height: none !important; transform: none !important; }' +
                     'html.pt-popup-mode #player-control-overlay, html.pt-popup-mode .player-controls-content, html.pt-popup-mode .player-controls-background, html.pt-popup-mode .player-controls-top, html.pt-popup-mode .ytp-chrome-top, html.pt-popup-mode .ytp-chrome-bottom, html.pt-popup-mode .ytp-spinner, html.pt-popup-mode #pt-video-audio-btn, html.pt-pip-mode #player-control-overlay, html.pt-pip-mode .player-controls-content, html.pt-pip-mode .player-controls-background, html.pt-pip-mode .player-controls-top, html.pt-pip-mode .ytp-chrome-top, html.pt-pip-mode .ytp-chrome-bottom, html.pt-pip-mode .ytp-spinner, html.pt-pip-mode #pt-video-audio-btn { display: none !important; opacity: 0 !important; }' +
@@ -621,8 +681,24 @@ object PlayerJsBuilder {
                     }
                 });
                 v.addEventListener('play', function() { window.__ptUnmuteOnce(false); emitState(true); });
-                v.addEventListener('playing', function() { window.__ptUnmuteOnce(false); emitState(true); });
-                v.addEventListener('pause', function() { emitState(true); });
+                v.addEventListener('playing', function() {
+                    window.__ptLastTimeVal = v.currentTime || 0;
+                    window.__ptLastTimeAdvAt = Date.now();
+                    window.__ptUnmuteOnce(false);
+                    if (window.__ptResyncUi) window.__ptResyncUi(false);
+                    emitState(true);
+                });
+                v.addEventListener('timeupdate', function() {
+                    if (!v.paused && !v.ended) {
+                        window.__ptLastTimeVal = v.currentTime || 0;
+                        window.__ptLastTimeAdvAt = Date.now();
+                        if (v.readyState >= 3) document.documentElement.classList.add('pt-actually-playing');
+                    }
+                });
+                v.addEventListener('pause', function() {
+                    document.documentElement.classList.remove('pt-actually-playing');
+                    emitState(true);
+                });
                 v.addEventListener('seeked', function() { emitState(true); });
                 v.addEventListener('ended', function() {
                     emitState(true);
@@ -677,6 +753,7 @@ object PlayerJsBuilder {
                     if ((window.__ptInBackground || window.__ptInPip) && window.__ptShouldKeepPlaying && !window.__ptExplicitPause && v.paused && !v.ended) {
                         window.__ptSafePlay();
                     }
+                    if (window.__ptResyncUi) window.__ptResyncUi(false);
                     var vid = '';
                     try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
                     if (!(p && p.classList.contains('ad-showing'))) window.__ptUnmuteOnce(false);

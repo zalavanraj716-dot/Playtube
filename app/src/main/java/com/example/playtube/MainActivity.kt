@@ -495,7 +495,21 @@ class MainActivity : AppCompatActivity() {
 
         playerWebView.onResume()
         playerWebView.resumeTimers()
-        playerWebView.evaluateJavascript("window.__ptInBackground=false;", null)
+        if (PlayBridge.isPlaying) hidePulseLoader()
+        playerWebView.evaluateJavascript(
+            "(function(){window.__ptInBackground=false;window.__ptInPip=false;if(window.__ptResyncUi)window.__ptResyncUi(true);})();",
+            null
+        )
+        playerWebView.postDelayed({
+            if (isPlayerVisible && !isCurrentlyInPip()) {
+                playerWebView.evaluateJavascript("window.__ptResyncUi&&window.__ptResyncUi(true);", null)
+            }
+        }, 280L)
+        playerWebView.postDelayed({
+            if (isPlayerVisible && !isCurrentlyInPip()) {
+                playerWebView.evaluateJavascript("window.__ptResyncUi&&window.__ptResyncUi(false);", null)
+            }
+        }, 780L)
 
         val inShorts = playerWebView.url.orEmpty().contains("/shorts/")
         val isLand = isLandscapeNow()
