@@ -73,9 +73,9 @@ object PlayerJsBuilder {
             window.__ptTransitionLockUntil = 0;
             window.__ptInPip = false;
             window.__ptExplicitPause = false;
-            window.__ptEmptyVideoTapAt = 0;
             window.__ptUserMuted = false;
             window.__ptUnmutedVid = '';
+            window.__ptAutoStartedVid = '';
             window.__ptLastAppliedVid = '';
             window.__ptSleepStart = Date.now();
             window.__ptCancelHold = function() {};
@@ -101,27 +101,14 @@ object PlayerJsBuilder {
                 }, true);
             } catch(e) {}
 
-            // Track ONLY empty-video-area taps (never interferes with ANY button or AudioFocus/Mic)
-            document.addEventListener('touchstart', function(e) {
-                if (!document.documentElement.classList.contains('pt-player-only')) return;
-                var t = e.target;
-                var isControl = t && t.closest && t.closest('button, [role="button"], a, input, .player-controls-middle, .ytp-play-button, .player-controls-top, .player-controls-bottom');
-                if (isControl) {
-                    window.__ptEmptyVideoTapAt = 0;
-                } else {
-                    window.__ptEmptyVideoTapAt = Date.now();
-                }
-            }, { passive: true, capture: true });
-
-            // Clean pause guard: blocks ONLY empty-area tap pause, transition pause, and PiP pause
+            // Clean pause guard ONLY during System PiP & brief orientation transitions.
+            // NEVER interferes with normal taps, Pause button, 10s double-tap seek, or Mic!
             try {
                 var origPause = HTMLMediaElement.prototype.pause;
                 HTMLMediaElement.prototype.pause = function() {
                     if (!this.ended && !window.__ptExplicitPause) {
                         var now = Date.now();
-                        if (window.__ptInPip ||
-                            (window.__ptTransitionLockUntil && now < window.__ptTransitionLockUntil) ||
-                            (window.__ptEmptyVideoTapAt && (now - window.__ptEmptyVideoTapAt < 500))) {
+                        if (window.__ptInPip || (window.__ptTransitionLockUntil && now < window.__ptTransitionLockUntil)) {
                             return;
                         }
                     }
@@ -195,6 +182,7 @@ object PlayerJsBuilder {
                 }
             };
 
+            // Always prefer YouTube's player.playVideo() so Play/Pause icon stays 100% synced!
             window.__ptSafePlay = function() {
                 var v = document.querySelector('video');
                 var p = document.querySelector('#movie_player, .html5-video-player');
@@ -202,20 +190,46 @@ object PlayerJsBuilder {
                 window.__ptExplicitPause = false;
                 if (!window.__ptUserMuted && v.muted) v.muted = false;
                 if (p && typeof p.playVideo === 'function') {
-                    try { p.playVideo(); } catch(e) {}
+                    try { p.playVideo(); return; } catch(e) {}
                 }
                 v.play().catch(function(){});
             };
 
-            // Inject Speaker (Audio Output) button right next to YouTube's top-right Settings gear icon
+            // Reliably inject Speaker (Audio Output) button right to the left of Settings gear in top-right bar
+            function findSettingsAnchor() {
+                var direct = document.querySelector(
+                    'button.player-settings-icon, .ytp-settings-button, ' +
+                    '.player-controls-top button[aria-label*="Settings" i], ' +
+                    '.player-controls-top button[aria-label*="સેટિંગ" i], ' +
+                    '.player-controls-top button[aria-label*="सेटिंग" i], ' +
+                    '#player-control-overlay button[aria-label*="Settings" i]'
+                );
+                if (direct) return direct;
+                var topBar = document.querySelector('.player-controls-top, .ytp-chrome-top-buttons');
+                if (!topBar) return null;
+                var btns = topBar.querySelectorAll('button');
+                for (var i = btns.length - 1; i >= 0; i--) {
+                    if (btns[i].id !== 'pt-video-audio-btn') return btns[i];
+                }
+                return null;
+            }
+
             function ensureVideoAudioBtn() {
                 if (!document.documentElement.classList.contains('pt-player-only')) return;
-                var gear = document.querySelector('button.player-settings-icon, .ytp-settings-button, .player-controls-top button[aria-label*="Settings" i], #player-control-overlay button[aria-label*="Settings" i]');
+                var gear = findSettingsAnchor();
                 if (!gear || !gear.parentNode) return;
+                var anchor = gear;
+                if (gear.parentNode && gear.parentNode.tagName &&
+                    gear.parentNode.tagName.toLowerCase().indexOf('renderer') !== -1 &&
+                    gear.parentNode.parentNode) {
+                    anchor = gear.parentNode;
+                }
+                var parent = anchor.parentNode;
+                if (!parent) return;
                 var existing = document.getElementById('pt-video-audio-btn');
                 if (existing) {
-                    if (existing.parentNode !== gear.parentNode) {
-                        try { gear.parentNode.insertBefore(existing, gear); } catch(e) {}
+                    if (existing.parentNode !== parent) {
+                        try { parent.insertBefore(existing, anchor); } catch(e) {}
                     }
                     return;
                 }
@@ -223,10 +237,9 @@ object PlayerJsBuilder {
                 btn.id = 'pt-video-audio-btn';
                 btn.type = 'button';
                 btn.setAttribute('aria-label', 'Audio Output');
-                btn.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;margin:0 2px;background:transparent;border:none;outline:none;color:#fff;cursor:pointer;vertical-align:middle;pointer-events:auto;-webkit-tap-highlight-color:transparent;';
+                btn.style.cssText = 'display:inline-flex !important;align-items:center;justify-content:center;width:40px;height:40px;min-width:40px;padding:0;margin:0 2px;background:transparent;border:none;outline:none;color:#fff;cursor:pointer;vertical-align:middle;pointer-events:auto !important;flex-shrink:0;-webkit-tap-highlight-color:transparent;';
                 btn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="white"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
                 var fire = function(ev) {
-                    window.__ptEmptyVideoTapAt = Date.now();
                     ev.preventDefault();
                     ev.stopPropagation();
                     ev.stopImmediatePropagation();
@@ -239,7 +252,7 @@ object PlayerJsBuilder {
                 };
                 btn.addEventListener('click', fire, true);
                 btn.addEventListener('touchend', fire, true);
-                try { gear.parentNode.insertBefore(btn, gear); } catch(e) {}
+                try { parent.insertBefore(btn, anchor); } catch(e) {}
             }
 
             window.__ptOpenNativeSettings = function() {
@@ -325,7 +338,7 @@ object PlayerJsBuilder {
                 }
             };
 
-            // Prevent direct click on <video> from pausing; toggle controls overlay instead
+            // Intercept ONLY Fullscreen & Settings gear button clicks — let tap, double-tap 10s seek, and Play/Pause work 100% natively!
             document.addEventListener('click', function(e) {
                 var el = e.target;
                 if (!el || !el.closest) return;
@@ -333,16 +346,7 @@ object PlayerJsBuilder {
                 if (!document.documentElement.classList.contains('pt-player-only')) return;
 
                 var btn = el.closest('button, [role="button"]');
-                if (!btn) {
-                    if (el.tagName === 'VIDEO' || (el.classList && (el.classList.contains('html5-video-container') || el.classList.contains('html5-main-video')))) {
-                        window.__ptEmptyVideoTapAt = Date.now();
-                        e.preventDefault();
-                        e.stopImmediatePropagation();
-                        var ov = document.querySelector('#player-control-overlay');
-                        if (ov) ov.classList.toggle('fadein');
-                    }
-                    return;
-                }
+                if (!btn) return;
 
                 var lbl = (btn.getAttribute('aria-label') || btn.getAttribute('title') || '').toLowerCase();
                 if (lbl.indexOf('unmute') !== -1) { window.__ptUserMuted = false; return; }
@@ -351,7 +355,6 @@ object PlayerJsBuilder {
                 var isFs = btn.classList.contains('fullscreen-icon') || btn.classList.contains('ytp-fullscreen-button') ||
                     lbl.indexOf('full screen') !== -1 || lbl.indexOf('fullscreen') !== -1;
                 if (isFs) {
-                    window.__ptEmptyVideoTapAt = Date.now();
                     e.preventDefault();
                     e.stopImmediatePropagation();
                     var now = Date.now();
@@ -366,9 +369,9 @@ object PlayerJsBuilder {
                 }
 
                 var isGear = btn.classList.contains('player-settings-icon') || btn.classList.contains('ytp-settings-button') ||
-                    lbl === 'settings' || lbl.indexOf('playback settings') !== -1 || lbl.indexOf('video settings') !== -1;
+                    lbl === 'settings' || lbl.indexOf('playback settings') !== -1 || lbl.indexOf('video settings') !== -1 ||
+                    lbl.indexOf('સેટિંગ') !== -1 || lbl.indexOf('सेटिंग') !== -1;
                 if (isGear) {
-                    window.__ptEmptyVideoTapAt = Date.now();
                     e.preventDefault();
                     e.stopImmediatePropagation();
                     window.__ptOpenNativeSettings();
@@ -432,7 +435,7 @@ object PlayerJsBuilder {
                 };
             }
 
-            // Clean CSS: Portrait 16:9 Top, Landscape Split (58% Left), True Fullscreen (100%), Popup & System PiP
+            // Clean CSS: Invisible 0.1px sub-pixel non-fullscreen inset, Landscape Split, Fullscreen, Popup & PiP
             function ensureViewportCover() {
                 if (!document.head) return;
                 var m = document.querySelector('meta[name="viewport"]');
@@ -459,8 +462,8 @@ object PlayerJsBuilder {
                     'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, .sticky-player-spacer, ytm-pivot-bar-renderer, ytm-app-banner, .open-app-button, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module { display: none !important; height: 0 !important; }' +
                     'html.pt-player-only, html.pt-player-only body, html.pt-player-only ytm-app { overflow: hidden !important; background: #000 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; }' +
                     'html.pt-player-only .watch-below-the-player, html.pt-player-only ytm-single-column-watch-next-results-renderer, html.pt-player-only ytm-item-section-renderer, html.pt-player-only ytm-slim-video-metadata-section-renderer { display: none !important; }' +
-                    'html.pt-player-only:not(.pt-native-fs):not(.pt-land-split):not(.pt-pip-mode):not(.pt-popup-mode) #player-container-id { position: fixed !important; top: 0.35px !important; left: 0.35px !important; right: auto !important; bottom: auto !important; width: calc(100vw - 0.7px) !important; height: calc(56.25vw - 0.7px) !important; max-height: calc(62vh - 0.7px) !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; box-sizing: border-box !important; }' +
-                    'html.pt-player-only.pt-land-split:not(.pt-native-fs):not(.pt-pip-mode):not(.pt-popup-mode) #player-container-id { position: fixed !important; top: 0.35px !important; left: 0.35px !important; right: auto !important; bottom: auto !important; width: calc(58vw - 0.7px) !important; height: calc(100vh - 0.7px) !important; max-height: calc(100vh - 0.7px) !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; box-sizing: border-box !important; }' +
+                    'html.pt-player-only:not(.pt-native-fs):not(.pt-land-split):not(.pt-pip-mode):not(.pt-popup-mode) #player-container-id { position: fixed !important; top: 0 !important; left: 0 !important; right: auto !important; bottom: auto !important; width: calc(100vw - 0.1px) !important; height: calc(56.25vw - 0.1px) !important; max-height: calc(62vh - 0.1px) !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; box-sizing: border-box !important; }' +
+                    'html.pt-player-only.pt-land-split:not(.pt-native-fs):not(.pt-pip-mode):not(.pt-popup-mode) #player-container-id { position: fixed !important; top: 0 !important; left: 0 !important; right: auto !important; bottom: auto !important; width: calc(58vw - 0.1px) !important; height: calc(100vh - 0.1px) !important; max-height: calc(100vh - 0.1px) !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; box-sizing: border-box !important; }' +
                     'html.pt-popup-mode #player-container-id { position: fixed !important; top: 0 !important; left: 0 !important; right: auto !important; bottom: auto !important; width: 100vw !important; height: 56.25vw !important; max-height: 100vh !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; }' +
                     '@media (orientation: landscape) { html.pt-popup-mode #player-container-id { width: 177.78vh !important; height: 100vh !important; max-width: 100vw !important; } }' +
                     'html.pt-native-fs #player-container-id, html.pt-pip-mode #player-container-id { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-height: 100vh !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; }' +
@@ -480,7 +483,7 @@ object PlayerJsBuilder {
             injectCss();
             document.addEventListener('DOMContentLoaded', injectCss);
 
-            // Instant State Sync (0ms on play/pause/seeked + 600ms periodic heartbeat)
+            // Instant State Sync + Single-Shot Autoplay via YouTube API
             function applyQualityOnce(p, vid) {
                 var q = window.__ptPrefQuality;
                 if (!q || q === 'auto' || window.__ptLastAppliedVid === vid) return;
@@ -500,6 +503,7 @@ object PlayerJsBuilder {
                 if (vid && window.__ptLastVid !== vid) {
                     window.__ptUserMuted = false;
                     window.__ptUnmutedVid = '';
+                    window.__ptAutoStartedVid = '';
                 }
                 window.__ptLastVid = vid; window.__ptLastPlaying = playing; lastSync = now;
                 var tEl = document.querySelector('h2.slim-video-information-title, .slim-video-information-title, h1');
@@ -535,8 +539,12 @@ object PlayerJsBuilder {
                 v.addEventListener('loadedmetadata', function() { window.__ptUnmuteOnce(false); emitState(true); });
                 v.addEventListener('canplay', function() {
                     window.__ptUnmuteOnce(false);
-                    if (v.paused && !v.ended && !window.__ptExplicitPause && v.currentTime < 1.5) {
-                        v.play().catch(function(){});
+                    var vid = '';
+                    try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
+                    // Auto-start ONCE per video via YouTube API (never fires on 10s seeks!)
+                    if (vid && window.__ptAutoStartedVid !== vid && v.paused && !v.ended && !window.__ptExplicitPause && v.currentTime < 1.0) {
+                        window.__ptAutoStartedVid = vid;
+                        window.__ptSafePlay();
                     }
                 });
                 v.addEventListener('play', function() { window.__ptUnmuteOnce(false); emitState(true); });
@@ -583,7 +591,7 @@ object PlayerJsBuilder {
                     window.__ptSleepMs = 0;
                     window.__ptTransitionLockUntil = 0;
                     window.__ptExplicitPause = true;
-                    v.pause();
+                    if (p && typeof p.pauseVideo === 'function') { try { p.pauseVideo(); } catch(e) { v.pause(); } } else v.pause();
                 }
 
                 if (v) {
@@ -638,10 +646,7 @@ object VideoSettingsSheet {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(18))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
-                cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), p.barStroke)
-            }
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(24).toFloat(), dp(1), p.isDark)
         }
         root.addView(TextView(ctx).apply {
             text = "Video Settings"; textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
@@ -660,7 +665,7 @@ object VideoSettingsSheet {
             background = if (selected) {
                 GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
             } else {
-                AppTheme.glassRect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1))
+                PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
             AppTheme.attachBounce(this)
@@ -910,10 +915,7 @@ object AudioOutputSheet {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(18))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
-                cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), p.barStroke)
-            }
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(24).toFloat(), dp(1), p.isDark)
         }
         root.addView(TextView(ctx).apply {
             text = "Audio Output"; textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
@@ -928,7 +930,7 @@ object AudioOutputSheet {
                 background = if (active) {
                     GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(p.chipSelBg) }
                 } else {
-                    AppTheme.glassRect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1))
+                    PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
                 }
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
                 AppTheme.attachBounce(this)
@@ -955,7 +957,7 @@ object AudioOutputSheet {
             textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
             setTextColor(p.textPrimary)
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = AppTheme.glassRect(p.iconTop, p.iconBot, p.iconStroke, dp(14).toFloat(), dp(1))
+            background = PremiumGlass.rect(p.iconTop, p.iconBot, p.iconStroke, dp(14).toFloat(), dp(1), p.isDark)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
             AppTheme.attachBounce(this)
             setOnClickListener {
