@@ -501,14 +501,15 @@ object MediaDownloadManager {
                     for (attempt in 0..2) {
                         var conn: HttpURLConnection? = null
                         try {
-                            conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
+                            val c = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
                                 connectTimeout = 12000
                                 readTimeout = 15000
                                 setRequestProperty("User-Agent", ua)
                                 setRequestProperty("Range", "bytes=$downloaded-$end")
                             }
-                            if (conn.responseCode in 200..299) {
-                                conn.inputStream.use { inp ->
+                            conn = c
+                            if (c.responseCode in 200..299) {
+                                c.inputStream.use { inp ->
                                     while (true) {
                                         val r = inp.read(buf)
                                         if (r <= 0) break
@@ -534,17 +535,18 @@ object MediaDownloadManager {
         // Direct fallback when Content-Length is not reported
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
+            val c = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 12000
                 readTimeout = 20000
                 setRequestProperty("User-Agent", ua)
             }
-            if (conn.responseCode !in 200..299) return false
-            totalSize = conn.contentLengthLong
+            conn = c
+            if (c.responseCode !in 200..299) return false
+            totalSize = c.contentLengthLong
             var downloaded = 0L
             val buf = ByteArray(32 * 1024)
             FileOutputStream(dest).use { out ->
-                conn.inputStream.use { inp ->
+                c.inputStream.use { inp ->
                     while (true) {
                         val r = inp.read(buf)
                         if (r <= 0) break
