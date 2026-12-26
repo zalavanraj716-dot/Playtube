@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.text.Editable
 import android.text.TextUtils
@@ -617,6 +618,8 @@ object LocalAudioPlayer {
     private var player: MediaPlayer? = null
     private var activeSong: LocalSong? = null
     private var looping: Boolean = false
+    @Volatile private var isPreparing: Boolean = false
+    @Volatile private var desiredPlaying: Boolean = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
     var onStateChanged: ((song: LocalSong, playing: Boolean, posMs: Long, durMs: Long) -> Unit)? = null
@@ -626,6 +629,10 @@ object LocalAudioPlayer {
         override fun run() {
             val mp = player ?: return
             val song = activeSong ?: return
+            if (isPreparing) {
+                mainHandler.postDelayed(this, 260L)
+                return
+            }
             try {
                 val playing = mp.isPlaying
                 val pos = mp.currentPosition.toLong().coerceAtLeast(0L)
@@ -637,9 +644,16 @@ object LocalAudioPlayer {
     }
 
     fun currentSong(): LocalSong? = activeSong
-    fun isPlaying(): Boolean = try { player?.isPlaying == true } catch (_: Throwable) { false }
-    fun positionMs(): Long = try { player?.currentPosition?.toLong()?.coerceAtLeast(0L) ?: 0L } catch (_: Throwable) { 0L }
-    fun durationMs(): Long = try {
+
+    fun isPlaying(): Boolean = if (isPreparing) desiredPlaying else try {
+        player?.isPlaying == true
+    } catch (_: Throwable) { false }
+
+    fun positionMs(): Long = if (isPreparing) 0L else try {
+        player?.currentPosition?.toLong()?.coerceAtLeast(0L) ?: 0L
+    } catch (_: Throwable) { 0L }
+
+    fun durationMs(): Long = if (isPreparing) (activeSong?.durationMs ?: 0L) else try {
         val d = player?.duration?.toLong() ?: 0L
         if (d > 0L) d else (activeSong?.durationMs ?: 0L)
     } catch (_: Throwable) { activeSong?.durationMs ?: 0L }
@@ -652,52 +666,77 @@ object LocalAudioPlayer {
     fun play(ctx: Context, song: LocalSong) {
         releaseInternal()
         activeSong = song
+        isPreparing = true
+        desiredPlaying = true
+        emitNow()
+
+        val appCtx = ctx.applicationContext
         val mp = MediaPlayer()
         player = mp
         try {
+            mp.setWakeMode(appCtx, PowerManager.PARTIAL_WAKE_LOCK)
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
-            mp.setDataSource(ctx.applicationContext, song.contentUri)
+            mp.setDataSource(appCtx, song.contentUri)
             mp.isLooping = looping
             mp.setOnPreparedListener { p ->
+                if (player !== p) return@setOnPreparedListener
+                isPreparing = false
                 try {
-                    p.start()
+                    if (desiredPlaying) p.start()
                     emitNow()
                     mainHandler.removeCallbacks(ticker)
-                    mainHandler.postDelayed(ticker, 300L)
+                    if (desiredPlaying) mainHandler.postDelayed(ticker, 300L)
                 } catch (_: Throwable) {}
             }
-            mp.setOnErrorListener { _, _, _ -> true }
+            mp.setOnErrorListener { failedMp, _, _ ->
+                if (player === failedMp) {
+                    isPreparing = false
+                    desiredPlaying = false
+                    emitNow()
+                }
+                true
+            }
             mp.setOnCompletionListener { finished ->
-                if (player === finished && !looping) {
+                if (player === finished && !isPreparing && !looping) {
+                    desiredPlaying = false
                     emitNow()
                     onCompleted?.invoke()
                 }
             }
             mp.prepareAsync()
         } catch (_: Throwable) {
+            isPreparing = false
+            desiredPlaying = false
             releaseInternal()
         }
     }
 
     fun pause() {
-        try { player?.let { if (it.isPlaying) it.pause() } } catch (_: Throwable) {}
+        desiredPlaying = false
+        if (!isPreparing) {
+            try { player?.let { if (it.isPlaying) it.pause() } } catch (_: Throwable) {}
+        }
         mainHandler.removeCallbacks(ticker)
         emitNow()
     }
 
     fun resume() {
-        try { player?.let { if (!it.isPlaying) it.start() } } catch (_: Throwable) {}
+        desiredPlaying = true
+        if (!isPreparing) {
+            try { player?.let { if (!it.isPlaying) it.start() } } catch (_: Throwable) {}
+            mainHandler.removeCallbacks(ticker)
+            mainHandler.postDelayed(ticker, 300L)
+        }
         emitNow()
-        mainHandler.removeCallbacks(ticker)
-        mainHandler.postDelayed(ticker, 300L)
     }
 
     fun seekTo(ms: Long) {
+        if (isPreparing) return
         try {
             val dur = durationMs()
             val target = if (dur > 0L) ms.coerceIn(0L, dur) else ms.coerceAtLeast(0L)
@@ -707,16 +746,20 @@ object LocalAudioPlayer {
     }
 
     fun stop() {
+        isPreparing = false
+        desiredPlaying = false
         releaseInternal()
         activeSong = null
     }
 
     private fun releaseInternal() {
         mainHandler.removeCallbacks(ticker)
-        try { player?.stop() } catch (_: Throwable) {}
-        try { player?.reset() } catch (_: Throwable) {}
-        try { player?.release() } catch (_: Throwable) {}
+        val old = player
         player = null
+        try { old?.setOnPreparedListener(null); old?.setOnCompletionListener(null); old?.setOnErrorListener(null) } catch (_: Throwable) {}
+        try { old?.stop() } catch (_: Throwable) {}
+        try { old?.reset() } catch (_: Throwable) {}
+        try { old?.release() } catch (_: Throwable) {}
     }
 
     private fun emitNow() {

@@ -215,6 +215,34 @@ object FeedPersonalizer {
         return chosen
     }
 
+    private val fallbackDiscoveryTopics = listOf(
+        "Trending India music video",
+        "New Gujarati songs 2026",
+        "Latest Bollywood hit songs",
+        "Gujarati comedy video",
+        "Lofi chill songs Hindi",
+        "Live concert India",
+        "Viral shorts music mashup",
+        "New romantic songs 2026",
+        "Devotional bhajan Gujarati",
+        "Top Indian podcasts and clips"
+    )
+
+    fun getNextInfiniteQuery(ctx: Context, activeChip: String, step: Int): String {
+        val tastes = getTopQueries(ctx, 5)
+        if (activeChip != "All") {
+            val suffixes = listOf("latest", "new", "popular", "mix", "2026", "hits", "live")
+            return "$activeChip ${suffixes[step % suffixes.size]}"
+        }
+        val pool = mutableListOf<String>()
+        tastes.forEach { t ->
+            pool.add(t)
+            pool.add("$t new")
+        }
+        pool.addAll(fallbackDiscoveryTopics)
+        return pool[step % pool.size]
+    }
+
     fun hasPersonalization(ctx: Context): Boolean = getTopQueries(ctx, 1).isNotEmpty()
 
     fun reset(ctx: Context) {

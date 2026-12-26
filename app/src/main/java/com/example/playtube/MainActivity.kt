@@ -239,6 +239,9 @@ class MainActivity : AppCompatActivity() {
     private var nextEndpoint = "browse"
     private var isLoadingMore = false
     private var feedRequestId = 0
+    private val loadedFeedIds = HashSet<String>()
+    private var infinitePageStep = 0
+    private var loadMoreStartedAtMs = 0L
     private var liveSearchPreviewReqId = 0
 
     private val chipList = listOf("All", "Music", "Mixes", "Gujarati", "Trending", "Live", "Gaming", "News")
@@ -461,9 +464,30 @@ class MainActivity : AppCompatActivity() {
 
         if (!isPlayerVisible) {
             popupDockTab.visibility = View.GONE
-            musicModeView.visibility = View.GONE
             setFsLockUiVisible(false)
             applyFullscreenCutout(false)
+            if (isPlayingLocalAudio) {
+                playerWebView.visibility = View.GONE
+                if (isMusicMode) {
+                    playerContainer.visibility = View.VISIBLE
+                    playerContainer.alpha = 1f
+                    playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    musicModeView.visibility = View.VISIBLE
+                    musicModeView.bringToFront()
+                    waterRippleOverlay.bringToFront()
+                } else {
+                    musicModeView.visibility = View.GONE
+                    playerContainer.visibility = View.GONE
+                    if (!isLocalMiniHidden) {
+                        localMiniShadow.visibility = View.VISIBLE; localMiniShadow.bringToFront()
+                        localMiniBar.visibility = View.VISIBLE; localMiniBar.bringToFront()
+                        bottomPill.bringToFront()
+                    }
+                }
+                refreshMusicAndActionUi()
+            } else {
+                musicModeView.visibility = View.GONE
+            }
             updatePipParams()
             return
         }
@@ -789,9 +813,14 @@ class MainActivity : AppCompatActivity() {
                     if (dy > dp(4)) setBrowseBarsVisible(false, animate = true)
                     else if (dy < -dp(4)) setBrowseBarsVisible(true, animate = true)
                 }
-                if (dy <= 0 || isLoadingMore || nextContinuation.isNullOrBlank()) return
+                if (dy <= 0) return
                 val lm = rv.layoutManager as? LinearLayoutManager ?: return
-                if (lm.itemCount > 0 && lm.findLastVisibleItemPosition() >= lm.itemCount - 5) loadMoreVideos()
+                if (lm.itemCount > 0 && lm.findLastVisibleItemPosition() >= lm.itemCount - 6) loadMoreVideos()
+            }
+            override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE && !rv.canScrollVertically(1) && videoAdapter.itemCount > 0) {
+                    loadMoreVideos()
+                }
             }
         })
 
@@ -1460,15 +1489,61 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadMoreVideos() {
-        val token = nextContinuation ?: return
-        if (isLoadingMore) return
+        val now = SystemClock.uptimeMillis()
+        if (isLoadingMore && (now - loadMoreStartedAtMs < 12000L)) return
         isLoadingMore = true
+        loadMoreStartedAtMs = now
         val reqId = feedRequestId
-        NativeYouTubeApi.fetchNextPage(nextEndpoint, token) { page ->
-            if (reqId == feedRequestId) {
-                isLoadingMore = false; nextContinuation = page.continuation
-                if (page.items.isNotEmpty()) videoAdapter.append(page.items)
+
+        fun appendFresh(items: List<VideoItem>, newCont: String?, newEp: String) {
+            if (reqId != feedRequestId) return
+            val fresh = items.filter { it.id.length == 11 && loadedFeedIds.add(it.id) }
+            nextContinuation = newCont
+            nextEndpoint = newEp
+            isLoadingMore = false
+            if (fresh.isNotEmpty()) {
+                videoAdapter.append(fresh)
+            } else if (newCont == null) {
+                // Current branch exhausted: immediately seamlessly pull next personalized/discovery topic!
+                fetchEndlessFallbackPage(reqId)
             }
+        }
+
+        val token = nextContinuation
+        if (!token.isNullOrBlank()) {
+            NativeYouTubeApi.fetchNextPage(nextEndpoint, token) { page ->
+                if (reqId != feedRequestId) return@fetchNextPage
+                val fresh = page.items.filter { it.id.length == 11 && loadedFeedIds.add(it.id) }
+                nextContinuation = page.continuation
+                isLoadingMore = false
+                if (fresh.isNotEmpty()) {
+                    videoAdapter.append(fresh)
+                } else {
+                    nextContinuation = null
+                    fetchEndlessFallbackPage(reqId)
+                }
+            }
+        } else {
+            fetchEndlessFallbackPage(reqId)
+        }
+    }
+
+    private fun fetchEndlessFallbackPage(reqId: Int) {
+        val q = if (currentSearchQuery.isNotBlank()) {
+            val tags = listOf("latest", "new", "hits", "2026", "mix", "live")
+            "$currentSearchQuery ${tags[(infinitePageStep++) % tags.size]}"
+        } else {
+            FeedPersonalizer.getNextInfiniteQuery(this, activeChip, infinitePageStep++)
+        }
+        isLoadingMore = true
+        loadMoreStartedAtMs = SystemClock.uptimeMillis()
+        NativeYouTubeApi.search(q) { page ->
+            if (reqId != feedRequestId) return@search
+            val fresh = page.items.filter { it.id.length == 11 && loadedFeedIds.add(it.id) }
+            nextContinuation = page.continuation
+            nextEndpoint = page.endpoint
+            isLoadingMore = false
+            if (fresh.isNotEmpty()) videoAdapter.append(fresh)
         }
     }
 
@@ -1477,11 +1552,12 @@ class MainActivity : AppCompatActivity() {
         if (!forceRefresh) videoAdapter.submit(emptyList())
         setFeedLoading(true)
         statusLabel.visibility = View.GONE
-        nextContinuation = null; isLoadingMore = false
+        nextContinuation = null; isLoadingMore = false; loadedFeedIds.clear(); infinitePageStep = 0
         val reqId = ++feedRequestId
         if (name == "All") {
             FeedPersonalizer.fetchPersonalizedHome(this, forceRefresh) { items, cont, ep ->
                 if (reqId == feedRequestId) {
+                    loadedFeedIds.clear(); items.forEach { loadedFeedIds.add(it.id) }
                     videoAdapter.submit(items); feedRecycler.scrollToPosition(0)
                     setFeedLoading(false)
                     nextContinuation = cont; nextEndpoint = ep
@@ -1493,6 +1569,7 @@ class MainActivity : AppCompatActivity() {
             NativeYouTubeApi.search(name) { page ->
                 if (reqId == feedRequestId) {
                     val items = if (forceRefresh && page.items.size > 4) page.items.shuffled() else page.items
+                    loadedFeedIds.clear(); items.forEach { loadedFeedIds.add(it.id) }
                     videoAdapter.submit(items); feedRecycler.scrollToPosition(0)
                     setFeedLoading(false)
                     nextContinuation = page.continuation; nextEndpoint = page.endpoint
@@ -1537,11 +1614,13 @@ class MainActivity : AppCompatActivity() {
         videoAdapter.submit(emptyList())
         setFeedLoading(true)
         statusLabel.visibility = View.GONE
-        nextContinuation = null; isLoadingMore = false
+        nextContinuation = null; isLoadingMore = false; loadedFeedIds.clear(); infinitePageStep = 0
         val reqId = ++feedRequestId
         NativeYouTubeApi.search(query) { page ->
             if (reqId == feedRequestId) {
-                videoAdapter.submit(rankSearchResults(query, page.items)); feedRecycler.scrollToPosition(0)
+                val ranked = rankSearchResults(query, page.items)
+                loadedFeedIds.clear(); ranked.forEach { loadedFeedIds.add(it.id) }
+                videoAdapter.submit(ranked); feedRecycler.scrollToPosition(0)
                 setFeedLoading(false)
                 nextContinuation = page.continuation; nextEndpoint = page.endpoint
                 statusLabel.text = if (page.items.isEmpty()) "No results found." else ""
@@ -2627,7 +2706,7 @@ class MainActivity : AppCompatActivity() {
         btnPopupPlayPause = makeGlassPopupBtn(AppIcons.pause(dp(18)), Gravity.TOP or Gravity.START) {
             executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L)
         }
-        val btnClose = makeGlassPopupBtn(AppIcons.close(dp(16)), Gravity.TOP or Gravity.END) { hidePopupKeepAudio() }
+        val btnClose = makeGlassPopupBtn(AppIcons.close(dp(16)), Gravity.TOP or Gravity.END) { closePlayer() }
         val btnPopupNext = makeGlassPopupBtn(UiIcons.skipNext(dp(15), Color.WHITE), Gravity.BOTTOM or Gravity.END) {
             executeMediaCommand("NEXT", 0L)
         }.apply {
@@ -3641,9 +3720,10 @@ class MainActivity : AppCompatActivity() {
             playerWebView.onPause()
         }
 
-        if (orderedList.isNotEmpty()) {
+        if (orderedList.isNotEmpty() && orderedList !== localPlaylist) {
+            val copy = orderedList.toList()
             localPlaylist.clear()
-            localPlaylist.addAll(orderedList)
+            localPlaylist.addAll(copy)
         }
         localCurrentIdx = localPlaylist.indexOfFirst { it.id == song.id }
         isPlayingLocalAudio = true
@@ -3658,6 +3738,8 @@ class MainActivity : AppCompatActivity() {
         musicModeView.setLocalSongMode(true, song)
         LocalAudioPlayer.setLooping(repeatMode == RepeatMode.ONE)
         LocalAudioPlayer.play(this, song)
+        val th = AppTheme.of(this)
+        localMiniPlayPause.setImageDrawable(AppIcons.pause(dp(16), th.textPrimary))
         PlayBridge.update("local_${song.id}", song.title, song.artist, true, 0L, song.durationMs)
         if (!PlayBridge.serviceRunning) startBackgroundService()
 
@@ -3705,18 +3787,19 @@ class MainActivity : AppCompatActivity() {
             LocalAudioPlayer.pause()
             return
         }
+        if (localPlaylist.isEmpty()) localPlaylist.addAll(localMusicPanel.getSongs())
         if (localPlaylist.isEmpty()) return
         if (isShuffleEnabled && localPlaylist.size > 1) {
             var nextIdx = Random.nextInt(localPlaylist.size)
             if (nextIdx == localCurrentIdx) nextIdx = (nextIdx + 1) % localPlaylist.size
-            playLocalSong(localPlaylist[nextIdx], localPlaylist, openFullPanel = isMusicMode)
+            playLocalSong(localPlaylist[nextIdx], localPlaylist.toList(), openFullPanel = isMusicMode)
             return
         }
         val nextIdx = localCurrentIdx + 1
         if (nextIdx in localPlaylist.indices) {
-            playLocalSong(localPlaylist[nextIdx], localPlaylist, openFullPanel = isMusicMode)
+            playLocalSong(localPlaylist[nextIdx], localPlaylist.toList(), openFullPanel = isMusicMode)
         } else if (repeatMode == RepeatMode.ALL) {
-            playLocalSong(localPlaylist[0], localPlaylist, openFullPanel = isMusicMode)
+            playLocalSong(localPlaylist[0], localPlaylist.toList(), openFullPanel = isMusicMode)
         } else {
             LocalAudioPlayer.pause()
         }
@@ -3743,7 +3826,7 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         (localCurrentIdx + 1) % localPlaylist.size
                     }
-                    playLocalSong(localPlaylist[nextIdx], localPlaylist, openFullPanel = isMusicMode)
+                    playLocalSong(localPlaylist[nextIdx], localPlaylist.toList(), openFullPanel = isMusicMode)
                 }
             }
             "PREV" -> {
@@ -3752,7 +3835,7 @@ class MainActivity : AppCompatActivity() {
                     LocalAudioPlayer.seekTo(0L)
                 } else {
                     val prevIdx = if (localCurrentIdx > 0) localCurrentIdx - 1 else localPlaylist.lastIndex
-                    playLocalSong(localPlaylist[prevIdx], localPlaylist, openFullPanel = isMusicMode)
+                    playLocalSong(localPlaylist[prevIdx], localPlaylist.toList(), openFullPanel = isMusicMode)
                 }
             }
             "SEEK" -> LocalAudioPlayer.seekTo(argMs)
@@ -3771,7 +3854,7 @@ class MainActivity : AppCompatActivity() {
         val artist = PlayBridge.artist
         val thumb = currentWatchItem?.thumbUrl.orEmpty()
         playerWebView.evaluateJavascript(
-            "(function(){try{return JSON.stringify((window.ytInitialPlayerResponse&&window.ytInitialPlayerResponse.streamingData)||null);}catch(e){return 'null';}})()"
+            "(function(){try{var p=document.querySelector('#movie_player,.html5-video-player');var pr=(p&&typeof p.getPlayerResponse==='function')?p.getPlayerResponse():null;var sd=(pr&&pr.streamingData)||(window.ytInitialPlayerResponse&&window.ytInitialPlayerResponse.streamingData)||null;return JSON.stringify(sd);}catch(e){return 'null';}})()"
         ) { streamingJson ->
             runOnUiThread {
                 DownloadSheet.show(
