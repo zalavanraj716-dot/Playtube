@@ -411,6 +411,39 @@ object UiIcons {
         }
         c.drawPath(p, sp)
     }
+
+    fun download(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.095f)
+        c.drawLine(ox + s * 0.50f, oy + s * 0.18f, ox + s * 0.50f, oy + s * 0.64f, sp)
+        c.drawLine(ox + s * 0.30f, oy + s * 0.46f, ox + s * 0.50f, oy + s * 0.66f, sp)
+        c.drawLine(ox + s * 0.70f, oy + s * 0.46f, ox + s * 0.50f, oy + s * 0.66f, sp)
+        val tray = Path().apply {
+            moveTo(ox + s * 0.18f, oy + s * 0.68f)
+            lineTo(ox + s * 0.18f, oy + s * 0.82f)
+            lineTo(ox + s * 0.82f, oy + s * 0.82f)
+            lineTo(ox + s * 0.82f, oy + s * 0.68f)
+        }
+        c.drawPath(tray, sp)
+    }
+
+    fun arrowUp(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.11f)
+        c.drawLine(ox + s * 0.24f, oy + s * 0.62f, ox + s * 0.50f, oy + s * 0.34f, sp)
+        c.drawLine(ox + s * 0.76f, oy + s * 0.62f, ox + s * 0.50f, oy + s * 0.34f, sp)
+    }
+
+    fun arrowDown(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.11f)
+        c.drawLine(ox + s * 0.24f, oy + s * 0.38f, ox + s * 0.50f, oy + s * 0.66f, sp)
+        c.drawLine(ox + s * 0.76f, oy + s * 0.38f, ox + s * 0.50f, oy + s * 0.66f, sp)
+    }
+
+    fun dragHandle(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.10f)
+        c.drawLine(ox + s * 0.22f, oy + s * 0.32f, ox + s * 0.78f, oy + s * 0.32f, sp)
+        c.drawLine(ox + s * 0.22f, oy + s * 0.50f, ox + s * 0.78f, oy + s * 0.50f, sp)
+        c.drawLine(ox + s * 0.22f, oy + s * 0.68f, ox + s * 0.78f, oy + s * 0.68f, sp)
+    }
 }
 
 class IconPillButton(ctx: Context, label: String, onClick: () -> Unit) : LinearLayout(ctx) {
@@ -1118,7 +1151,8 @@ class MusicModeView(
     private val onCycleSleep: () -> Unit,
     private val onToggleAutoPlay: () -> Unit,
     private val onOpenVideoSettings: () -> Unit,
-    private val onShare: () -> Unit
+    private val onShare: () -> Unit,
+    private val onDownload: () -> Unit = {}
 ) : FrameLayout(ctx) {
 
     private fun dp(v: Int) = AppTheme.dp(context, v)
@@ -1158,12 +1192,14 @@ class MusicModeView(
     private val chipSpeed: IconPillButton
     private val chipSleep: IconPillButton
     private val chipAutoplay: IconPillButton
+    private val chipDownload: IconPillButton
     private val chipShare: IconPillButton
 
     private var durationMs = 0L
     private var userSeeking = false
     private var lastArtVid = ""
     private var isLandLayout = false
+    private var isLocalTrackMode = false
 
     init {
         isClickable = true
@@ -1365,8 +1401,9 @@ class MusicModeView(
         chipSpeed = IconPillButton(ctx, "Quality / Speed") { onOpenVideoSettings() }
         chipSleep = IconPillButton(ctx, "Sleep") { onCycleSleep() }
         chipAutoplay = IconPillButton(ctx, "Autoplay") { onToggleAutoPlay() }
+        chipDownload = IconPillButton(ctx, "Download") { onDownload() }
         chipShare = IconPillButton(ctx, "Share") { onShare() }
-        addPill(chipSpeed); addPill(chipSleep); addPill(chipAutoplay); addPill(chipShare)
+        addPill(chipDownload); addPill(chipSpeed); addPill(chipSleep); addPill(chipAutoplay); addPill(chipShare)
         bottomScroll.addView(bottomRow)
         rightStage.addView(bottomScroll)
 
@@ -1437,6 +1474,41 @@ class MusicModeView(
         else String.format(Locale.US, "%d:%02d", mins, secs)
     }
 
+    fun setLocalSongMode(isLocal: Boolean, song: LocalSong? = null) {
+        isLocalTrackMode = isLocal
+        val p = AppTheme.of(context)
+        if (isLocal && song != null) {
+            lastArtVid = "local_${song.id}"
+            modePill.update(
+                UiIcons.musicNote(dp(15), p.textPrimary),
+                "Library",
+                p.textPrimary,
+                PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
+            )
+            chipDownload.visibility = View.GONE
+            chipSpeed.visibility = View.GONE
+            chipShare.visibility = View.GONE
+            favBtn.visibility = View.GONE
+            artImg.scaleX = 1f; artImg.scaleY = 1f
+            LocalArtLoader.load(context, song, artImg) { bmp ->
+                PlayBridge.localArtwork = bmp
+                PlayBridge.serviceUpdater?.invoke()
+            }
+        } else {
+            modePill.update(
+                UiIcons.video(dp(15), p.textPrimary),
+                "Video",
+                p.textPrimary,
+                PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
+            )
+            chipDownload.visibility = View.VISIBLE
+            chipSpeed.visibility = View.VISIBLE
+            chipShare.visibility = View.VISIBLE
+            favBtn.visibility = View.VISIBLE
+            artImg.scaleX = 1.35f; artImg.scaleY = 1.35f
+        }
+    }
+
     fun applyTheme() {
         val p = AppTheme.of(context)
         val gradColors = if (p.isDark) {
@@ -1462,8 +1534,8 @@ class MusicModeView(
         btnMin.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnMin.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
         modePill.update(
-            UiIcons.video(dp(15), p.textPrimary),
-            "Video",
+            if (isLocalTrackMode) UiIcons.musicNote(dp(15), p.textPrimary) else UiIcons.video(dp(15), p.textPrimary),
+            if (isLocalTrackMode) "Library" else "Video",
             p.textPrimary,
             PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
         )
@@ -1494,6 +1566,7 @@ class MusicModeView(
 
         val chipBg = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
         chipSpeed.update(AppIcons.settings(dp(14), p.textPrimary), "Quality / Speed", p.textPrimary, chipBg)
+        chipDownload.update(UiIcons.download(dp(14), p.textPrimary), "Download", p.textPrimary, PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark))
         chipShare.update(AppIcons.share(dp(14), p.textPrimary), "Share", p.textPrimary, PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark))
     }
 

@@ -123,7 +123,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navHomeIcon: ImageView
     private lateinit var navHomeLabel: TextView
     private lateinit var navShortsIcon: ImageView
+    private lateinit var navMusicIcon: ImageView
+    private lateinit var navMusicLabel: TextView
     private lateinit var navShortsLabel: TextView
+    private lateinit var localMusicPanel: LocalMusicPanelView
+    private lateinit var localMiniBar: LinearLayout
+    private lateinit var localMiniArt: ImageView
+    private lateinit var localMiniTitle: TextView
+    private lateinit var localMiniArtist: TextView
+    private lateinit var localMiniPlayPause: ImageView
+    private lateinit var localMiniNext: ImageView
+    private lateinit var localMiniClose: ImageView
 
     private lateinit var searchOverlay: LinearLayout
     private lateinit var searchTopBar: LinearLayout
@@ -153,8 +163,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var watchDescView: TextView
     private lateinit var btnWatchSettings: ImageView
     private lateinit var btnWatchMinimize: ImageView
+    private lateinit var btnWatchDownload: ImageView
     private lateinit var btnWatchShare: ImageView
     private lateinit var pillMusicMode: IconPillButton
+    private lateinit var pillDownload: IconPillButton
     private lateinit var pillFavorite: IconPillButton
     private lateinit var pillEq: IconPillButton
     private lateinit var pillShuffle: IconPillButton
@@ -208,6 +220,10 @@ class MainActivity : AppCompatActivity() {
     private var isPlayerVisible = false
     private var isPopupMode = false
     private var isHiddenBgAudio = false
+    private var isPlayingLocalAudio = false
+    private var isLocalMiniHidden = false
+    private val localPlaylist = mutableListOf<LocalSong>()
+    private var localCurrentIdx = -1
     private var isPopupDocked = false
     private var popupDockedLeft = false
     private var isInPipMode = false
@@ -268,6 +284,7 @@ class MainActivity : AppCompatActivity() {
         isAutoPlayEnabled = MusicPrefs.isAutoPlayEnabled(this)
         SoundEffectsEngine.init(this)
         TouchSoundEngine.init(this)
+        setupLocalAudioCallbacks()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -520,8 +537,11 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("pt_open_player", false) && isPlayerVisible && (isHiddenBgAudio || isPopupMode)) {
-            if (isHiddenBgAudio) restoreFromHiddenBgAudio() else expandFromPopup()
+        if (intent.getBooleanExtra("pt_open_player", false)) {
+            if (isPlayingLocalAudio) openLocalMusicFullPanel()
+            else if (isPlayerVisible && (isHiddenBgAudio || isPopupMode)) {
+                if (isHiddenBgAudio) restoreFromHiddenBgAudio() else expandFromPopup()
+            }
         }
         handleIncomingIntent(intent)
     }
@@ -608,6 +628,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setBrowseBarsVisible(show: Boolean, animate: Boolean) {
+        if (activeTab == "music") return
         if (browseBarsVisible == show && animate) return
         browseBarsVisible = show
         val headerH = (if (browseHeaderBox.height > 0) browseHeaderBox.height else dp(112)).toFloat()
@@ -854,7 +875,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(8) }
             AppTheme.attachBounce(this)
-            setOnClickListener { restoreFromHiddenBgAudio() }
+            setOnClickListener { if (isPlayingLocalAudio) openLocalMusicFullPanel() else restoreFromHiddenBgAudio() }
         }
         topBar.addView(logoImg); topBar.addView(topTitle); topBar.addView(btnNowPlayingBg); topBar.addView(btnFavorites); topBar.addView(btnSearch); topBar.addView(btnSettings)
         topBar.setOnClickListener { openSearchOverlay() }
@@ -882,11 +903,99 @@ class MainActivity : AppCompatActivity() {
         browseHeaderBox.addView(chipScroll)
         nativeShell.addView(browseHeaderBox)
 
+        localMusicPanel = LocalMusicPanelView(
+            ctx = this,
+            onSongSelected = { song, list -> playLocalSong(song, list, openFullPanel = true) },
+            onShuffleAll = { list ->
+                if (list.isNotEmpty()) {
+                    isShuffleEnabled = true
+                    val pick = list[Random.nextInt(list.size)]
+                    playLocalSong(pick, list, openFullPanel = true)
+                }
+            },
+            onOrderChanged = { list ->
+                val curId = LocalAudioPlayer.currentSong()?.id
+                localPlaylist.clear()
+                localPlaylist.addAll(list)
+                if (curId != null) localCurrentIdx = localPlaylist.indexOfFirst { it.id == curId }
+            },
+            onRequestPermission = { requestLocalAudioPermission() }
+        ).apply {
+            visibility = View.GONE
+            elevation = dp(9).toFloat()
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        nativeShell.addView(localMusicPanel)
+
+        // Floating Frosted-Glass Mini-Player above bottom pill when a downloaded song is playing
+        localMiniBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            elevation = dp(13).toFloat()
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56), Gravity.BOTTOM).apply {
+                setMargins(dp(12), 0, dp(12), dp(64))
+            }
+            AppTheme.attachBounce(this)
+            setOnClickListener { openLocalMusicFullPanel() }
+        }
+        val miniArtWrap = FrameLayout(this).apply {
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(10).toFloat()) }
+            }
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) }
+        }
+        localMiniArt = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        miniArtWrap.addView(localMiniArt)
+        val miniInfo = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+        }
+        localMiniTitle = TextView(this).apply {
+            text = "Music"; textSize = 13f; setTypeface(null, Typeface.BOLD)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        }
+        localMiniArtist = TextView(this).apply {
+            text = "Local"; textSize = 10.5f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        }
+        miniInfo.addView(localMiniTitle); miniInfo.addView(localMiniArtist)
+        localMiniPlayPause = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(4) }
+            AppTheme.attachBounce(this)
+            setOnClickListener { executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L) }
+        }
+        localMiniNext = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(4) }
+            AppTheme.attachBounce(this)
+            setOnClickListener { executeMediaCommand("NEXT", 0L) }
+        }
+        localMiniClose = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                // Keep audio playing in background (clear notification to stop!)
+                isLocalMiniHidden = true
+                localMiniBar.visibility = View.GONE
+                btnNowPlayingBg.visibility = View.VISIBLE
+                Toast.makeText(this@MainActivity, "Playing in background (clear notification to stop)", Toast.LENGTH_SHORT).show()
+            }
+        }
+        localMiniBar.addView(miniArtWrap); localMiniBar.addView(miniInfo)
+        localMiniBar.addView(localMiniPlayPause); localMiniBar.addView(localMiniNext); localMiniBar.addView(localMiniClose)
+        nativeShell.addView(localMiniBar)
+
         bottomPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             elevation = dp(14).toFloat()
-            layoutParams = FrameLayout.LayoutParams(dp(220), dp(52), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(276), dp(52), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 bottomMargin = dp(6)
             }
         }
@@ -912,6 +1021,10 @@ class MainActivity : AppCompatActivity() {
 
         val (homeTab, hIcon, hLbl) = makeNavTab("Home") {
             closeSearchOverlay()
+            localMusicPanel.visibility = View.GONE
+            swipeRefresh.visibility = View.VISIBLE
+            browseHeaderBox.visibility = View.VISIBLE
+            if (isMusicMode) setMusicMode(false)
             updateNavTabs("home")
             if (isPlayerVisible && !isPopupMode && !isHiddenBgAudio) {
                 if (playerWebView.url.orEmpty().contains("/shorts/")) closePlayer()
@@ -922,14 +1035,29 @@ class MainActivity : AppCompatActivity() {
         }
         navHomeIcon = hIcon; navHomeLabel = hLbl
 
+        val (musicTab, mIcon, mLbl) = makeNavTab("Music") {
+            closeSearchOverlay()
+            if (isPlayerVisible && !isPopupMode && !isHiddenBgAudio) {
+                if (playerWebView.url.orEmpty().contains("/shorts/")) closePlayer()
+                else enterInAppPopup()
+            }
+            if (isMusicMode) setMusicMode(false)
+            updateNavTabs("music")
+            openLocalMusicTab()
+        }
+        navMusicIcon = mIcon; navMusicLabel = mLbl
+
         val (shortsTab, sIcon, sLbl) = makeNavTab("Shorts") {
             closeSearchOverlay()
+            localMusicPanel.visibility = View.GONE
+            swipeRefresh.visibility = View.VISIBLE
+            browseHeaderBox.visibility = View.VISIBLE
             updateNavTabs("shorts")
             openVideoInPlayer("https://m.youtube.com/shorts/")
         }
         navShortsIcon = sIcon; navShortsLabel = sLbl
 
-        bottomPill.addView(homeTab); bottomPill.addView(shortsTab)
+        bottomPill.addView(homeTab); bottomPill.addView(musicTab); bottomPill.addView(shortsTab)
         nativeShell.addView(bottomPill)
         rootContainer.addView(nativeShell)
     }
@@ -997,8 +1125,19 @@ class MainActivity : AppCompatActivity() {
         btnWatchSettings.setImageDrawable(AppIcons.settings(dp(17), p.textPrimary))
         btnWatchMinimize.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnWatchMinimize.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
+        btnWatchDownload.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnWatchDownload.setImageDrawable(UiIcons.download(dp(17), p.textPrimary))
         btnWatchShare.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnWatchShare.setImageDrawable(AppIcons.share(dp(17), p.textPrimary))
+        localMusicPanel.applyTheme()
+        localMiniBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
+        localMiniTitle.setTextColor(p.textPrimary)
+        localMiniArtist.setTextColor(p.textSecondary)
+        localMiniPlayPause.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        localMiniPlayPause.setImageDrawable(if (PlayBridge.isPlaying) AppIcons.pause(dp(16), p.textPrimary) else AppIcons.play(dp(16), p.textPrimary))
+        localMiniNext.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        localMiniNext.setImageDrawable(UiIcons.skipNext(dp(16), p.textPrimary))
+        localMiniClose.setImageDrawable(AppIcons.close(dp(14), p.textSecondary))
 
         musicModeView.setLandscapeMode(isLandscapeNow())
         musicModeView.applyTheme()
@@ -1015,17 +1154,27 @@ class MainActivity : AppCompatActivity() {
         activeTab = tab
         val p = AppTheme.of(this)
         val homeActive = (tab == "home")
+        val musicActive = (tab == "music")
         val shortsActive = (tab == "shorts")
+
         navHomeIcon.setImageDrawable(AppIcons.home(dp(22), homeActive, if (homeActive) p.textPrimary else p.textMuted))
         navHomeLabel.setTextColor(if (homeActive) p.textPrimary else p.textMuted)
         navHomeLabel.setTypeface(null, if (homeActive) Typeface.BOLD else Typeface.NORMAL)
+
+        navMusicIcon.setImageDrawable(UiIcons.musicNote(dp(21), if (musicActive) p.textPrimary else p.textMuted))
+        navMusicLabel.setTextColor(if (musicActive) p.textPrimary else p.textMuted)
+        navMusicLabel.setTypeface(null, if (musicActive) Typeface.BOLD else Typeface.NORMAL)
 
         navShortsIcon.setImageDrawable(AppIcons.shorts(dp(22), shortsActive, if (shortsActive) p.textPrimary else p.textMuted))
         navShortsLabel.setTextColor(if (shortsActive) p.textPrimary else p.textMuted)
         navShortsLabel.setTypeface(null, if (shortsActive) Typeface.BOLD else Typeface.NORMAL)
 
         if (animate) {
-            val popIcon = if (homeActive) navHomeIcon else navShortsIcon
+            val popIcon = when {
+                homeActive -> navHomeIcon
+                musicActive -> navMusicIcon
+                else -> navShortsIcon
+            }
             popIcon.animate().cancel()
             popIcon.scaleX = 0.78f; popIcon.scaleY = 0.78f
             popIcon.animate().scaleX(1f).scaleY(1f).setDuration(240L).setInterpolator(OvershootInterpolator(2.0f)).start()
@@ -1614,10 +1763,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setMusicMode(enable: Boolean) {
-        if (!isPlayerVisible || playerWebView.url.orEmpty().contains("/shorts/")) return
+        if (!isPlayingLocalAudio && (!isPlayerVisible || playerWebView.url.orEmpty().contains("/shorts/"))) return
         if (enable && isNativeFullscreen) toggleNativeFullscreen(false, fromAutoRotate = false)
         isMusicMode = enable
         if (enable) {
+            if (isPlayingLocalAudio) {
+                localMiniBar.visibility = View.GONE
+                playerContainer.x = 0f; playerContainer.y = 0f
+                playerContainer.translationX = 0f; playerContainer.translationY = 0f
+                playerContainer.alpha = 1f
+                playerContainer.isClickable = true; playerContainer.isFocusable = true
+                playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                playerContainer.visibility = View.VISIBLE
+                playerContainer.bringToFront()
+            } else {
+                musicModeView.setLocalSongMode(false, null)
+            }
             musicModeView.animate().cancel()
             musicModeView.alpha = 0f; musicModeView.translationY = dp(48).toFloat()
             musicModeView.visibility = View.VISIBLE
@@ -1632,9 +1793,13 @@ class MainActivity : AppCompatActivity() {
                 if (!isMusicMode) {
                     musicModeView.visibility = View.GONE
                     musicModeView.alpha = 1f; musicModeView.translationY = 0f
+                    if (isPlayingLocalAudio) {
+                        playerContainer.visibility = View.GONE
+                        if (!isLocalMiniHidden) localMiniBar.visibility = View.VISIBLE
+                    }
                 }
             }.start()
-            if (!isPopupMode && !isCurrentlyInPip()) {
+            if (!isPlayingLocalAudio && !isPopupMode && !isCurrentlyInPip()) {
                 updateWatchPanelLayout(hidePanel = isNativeFullscreen)
                 syncWebLayoutClasses(inShorts = false, isLand = isLandscapeNow())
             }
@@ -1666,7 +1831,7 @@ class MainActivity : AppCompatActivity() {
             RepeatMode.ONE -> RepeatMode.OFF
         }
         val loopOne = (repeatMode == RepeatMode.ONE)
-        playerWebView.evaluateJavascript("window.__ptSetLoop&&window.__ptSetLoop($loopOne);", null)
+        if (isPlayingLocalAudio) LocalAudioPlayer.setLooping(loopOne) else playerWebView.evaluateJavascript("window.__ptSetLoop&&window.__ptSetLoop($loopOne);", null)
         val msg = when (repeatMode) {
             RepeatMode.OFF -> "Repeat: OFF"
             RepeatMode.ALL -> "Repeat All"
@@ -1724,6 +1889,7 @@ class MainActivity : AppCompatActivity() {
         val sleepOn = sleepMins > 0
 
         pillMusicMode.update(UiIcons.musicNote(dp(14), pillFg(isMusicMode)), "Music", pillFg(isMusicMode), pillBg(isMusicMode))
+        pillDownload.update(UiIcons.download(dp(14), p.textPrimary), "Download", p.textPrimary, pillBg(false))
         pillFavorite.update(
             UiIcons.heart(dp(14), if (isFav) Color.parseColor("#FF3B5C") else p.textPrimary, isFav),
             if (isFav) "Saved" else "Save",
@@ -2178,6 +2344,12 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
             AppTheme.attachBounce(this); setOnClickListener { enterInAppPopup() }
         }
+        btnWatchDownload = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
+            AppTheme.attachBounce(this)
+            setOnClickListener { openDownloadSheetForCurrent() }
+        }
         btnWatchShare = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
@@ -2185,7 +2357,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { shareCurrentVideo() }
         }
         metaRow.addView(watchAvatarBox); metaRow.addView(watchChannelView)
-        metaRow.addView(btnWatchSettings); metaRow.addView(btnWatchMinimize); metaRow.addView(btnWatchShare)
+        metaRow.addView(btnWatchDownload); metaRow.addView(btnWatchSettings); metaRow.addView(btnWatchMinimize); metaRow.addView(btnWatchShare)
         watchMetaCard.addView(metaRow)
 
         // YouTube + Samsung Music Quick Action Pill Bar
@@ -2198,6 +2370,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(7) }
         }
         pillMusicMode = makeWatchPill("Music") { setMusicMode(true) }
+        pillDownload = makeWatchPill("Download") { openDownloadSheetForCurrent() }
         pillFavorite = makeWatchPill("Save") { toggleFavoriteCurrent() }
         pillEq = makeWatchPill("EQ") {
             SoundEffectsEngine.showEqualizerSheet(this) {
@@ -2209,7 +2382,7 @@ class MainActivity : AppCompatActivity() {
         pillRepeat = makeWatchPill("Repeat") { cycleRepeatMode() }
         pillAutoplay = makeWatchPill("Autoplay") { toggleAutoPlayMode() }
         pillSleep = makeWatchPill("Sleep") { cycleQuickSleepTimer() }
-        actionRow.addView(pillMusicMode); actionRow.addView(pillFavorite); actionRow.addView(pillEq)
+        actionRow.addView(pillMusicMode); actionRow.addView(pillDownload); actionRow.addView(pillFavorite); actionRow.addView(pillEq)
         actionRow.addView(pillShuffle); actionRow.addView(pillRepeat); actionRow.addView(pillAutoplay); actionRow.addView(pillSleep)
         actionScroll.addView(actionRow)
         watchMetaCard.addView(actionScroll)
@@ -2263,11 +2436,23 @@ class MainActivity : AppCompatActivity() {
         // Samsung Music-Style Full-Screen Audio Mode Panel
         musicModeView = MusicModeView(
             ctx = this,
-            onSwitchToVideo = { setMusicMode(false) },
+            onSwitchToVideo = {
+                if (isPlayingLocalAudio) {
+                    setMusicMode(false)
+                    updateNavTabs("music")
+                    openLocalMusicTab()
+                } else {
+                    setMusicMode(false)
+                }
+            },
             onMinimize = {
-                returnToMusicOnExpand = true
-                setMusicMode(false)
-                enterInAppPopup()
+                if (isPlayingLocalAudio) {
+                    setMusicMode(false)
+                } else {
+                    returnToMusicOnExpand = true
+                    setMusicMode(false)
+                    enterInAppPopup()
+                }
             },
             onPlayPause = { executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L) },
             onNext = { executeMediaCommand("NEXT", 0L) },
@@ -2282,7 +2467,8 @@ class MainActivity : AppCompatActivity() {
             onCycleSleep = { cycleQuickSleepTimer() },
             onToggleAutoPlay = { toggleAutoPlayMode() },
             onOpenVideoSettings = { playerWebView.evaluateJavascript("window.__ptOpenNativeSettings&&window.__ptOpenNativeSettings();", null) },
-            onShare = { shareCurrentVideo() }
+            onShare = { shareCurrentVideo() },
+            onDownload = { openDownloadSheetForCurrent() }
         ).apply {
             visibility = View.GONE
             elevation = dp(16).toFloat()
@@ -2548,6 +2734,12 @@ class MainActivity : AppCompatActivity() {
                         val curUrl = playerWebView.url.orEmpty()
                         if (curUrl.contains("/shorts/")) closePlayer() else enterInAppPopup()
                     }
+                    activeTab == "music" -> {
+                        localMusicPanel.visibility = View.GONE
+                        swipeRefresh.visibility = View.VISIBLE
+                        browseHeaderBox.visibility = View.VISIBLE
+                        updateNavTabs("home")
+                    }
                     currentSearchQuery.isNotBlank() -> { currentSearchQuery = ""; loadChip(activeChip) }
                     else -> moveTaskToBack(true)
                 }
@@ -2630,6 +2822,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openVideoInPlayer(url: String, item: VideoItem? = null, recordHistory: Boolean = true) {
+        if (isPlayingLocalAudio) stopLocalAudioOnly()
         val inPipNow = isCurrentlyInPip()
         if (!inPipNow) closeSearchOverlay()
 
@@ -2974,6 +3167,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun executeMediaCommand(cmd: String, argMs: Long) {
+        if (isPlayingLocalAudio) {
+            handleLocalMediaCommand(cmd, argMs)
+            return
+        }
         when (cmd) {
             "STOP" -> closePlayer()
             "PLAY" -> {
@@ -3216,10 +3413,248 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun hasLocalAudioPermission(): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestLocalAudioPermission() {
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        ActivityCompat.requestPermissions(this, arrayOf(perm), 202)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 202) {
+            if (hasLocalAudioPermission()) localMusicPanel.reloadSongs()
+            else localMusicPanel.showPermissionNeeded()
+        }
+    }
+
+    private fun openLocalMusicTab() {
+        swipeRefresh.visibility = View.GONE
+        browseHeaderBox.visibility = View.GONE
+        localMusicPanel.visibility = View.VISIBLE
+        localMusicPanel.bringToFront()
+        if (localMiniBar.visibility == View.VISIBLE) localMiniBar.bringToFront()
+        bottomPill.bringToFront()
+        waterRippleOverlay.bringToFront()
+        if (hasLocalAudioPermission()) {
+            localMusicPanel.reloadSongs()
+        } else {
+            localMusicPanel.showPermissionNeeded()
+            requestLocalAudioPermission()
+        }
+    }
+
+    private fun setupLocalAudioCallbacks() {
+        LocalAudioPlayer.onStateChanged = { song, playing, posMs, durMs ->
+            if (isPlayingLocalAudio) {
+                PlayBridge.update("local_${song.id}", song.title, song.artist, playing, posMs, durMs)
+                runOnUiThread {
+                    val p = AppTheme.of(this)
+                    localMiniTitle.text = song.title
+                    localMiniArtist.text = song.artist
+                    localMiniPlayPause.setImageDrawable(
+                        if (playing) AppIcons.pause(dp(16), p.textPrimary) else AppIcons.play(dp(16), p.textPrimary)
+                    )
+                    if (isMusicMode) {
+                        musicModeView.updateState(
+                            videoId = "local_${song.id}",
+                            title = song.title,
+                            channel = song.artist,
+                            playing = playing,
+                            posMs = posMs,
+                            durMs = durMs,
+                            isFav = false,
+                            shuffle = isShuffleEnabled,
+                            repeat = repeatMode,
+                            autoPlay = isAutoPlayEnabled,
+                            sleepMins = AppPrefs.getSleepMinutes(this)
+                        )
+                    }
+                }
+            }
+        }
+        LocalAudioPlayer.onCompleted = {
+            runOnUiThread {
+                if (isPlayingLocalAudio) handleLocalSongEnded()
+            }
+        }
+    }
+
+    private fun playLocalSong(song: LocalSong, orderedList: List<LocalSong>, openFullPanel: Boolean) {
+        // Stop any YouTube WebView playback cleanly so two tracks never play together
+        if (isPlayerVisible) {
+            isPlayerVisible = false
+            isPopupMode = false
+            isPopupDocked = false
+            isHiddenBgAudio = false
+            popupDockTab.visibility = View.GONE
+            popupOverlay.visibility = View.GONE
+            watchDetailsPanel.visibility = View.GONE
+            playerWebView.stopLoading()
+            playerWebView.evaluateJavascript("(function(){window.__ptTransitionLockUntil=0;window.__ptExplicitPause=true;var v=document.querySelector('video');if(v)v.pause();})();", null)
+            playerWebView.loadUrl("about:blank")
+            playerWebView.onPause()
+        }
+
+        if (orderedList.isNotEmpty()) {
+            localPlaylist.clear()
+            localPlaylist.addAll(orderedList)
+        }
+        localCurrentIdx = localPlaylist.indexOfFirst { it.id == song.id }
+        isPlayingLocalAudio = true
+        isLocalMiniHidden = false
+        btnNowPlayingBg.visibility = View.GONE
+
+        localMusicPanel.setPlayingSongId(song.id)
+        LocalArtLoader.load(this, song, localMiniArt)
+        localMiniTitle.text = song.title
+        localMiniArtist.text = song.artist
+
+        musicModeView.setLocalSongMode(true, song)
+        LocalAudioPlayer.setLooping(repeatMode == RepeatMode.ONE)
+        LocalAudioPlayer.play(this, song)
+        PlayBridge.update("local_${song.id}", song.title, song.artist, true, 0L, song.durationMs)
+        if (!PlayBridge.serviceRunning) startBackgroundService()
+
+        if (openFullPanel) {
+            setMusicMode(true)
+        } else if (!isMusicMode) {
+            localMiniBar.visibility = View.VISIBLE
+            localMiniBar.bringToFront()
+            bottomPill.bringToFront()
+        }
+    }
+
+    private fun openLocalMusicFullPanel() {
+        val song = LocalAudioPlayer.currentSong() ?: return
+        isLocalMiniHidden = false
+        btnNowPlayingBg.visibility = View.GONE
+        musicModeView.setLocalSongMode(true, song)
+        setMusicMode(true)
+    }
+
+    private fun stopLocalAudioOnly() {
+        isPlayingLocalAudio = false
+        isLocalMiniHidden = false
+        LocalAudioPlayer.stop()
+        PlayBridge.localArtwork = null
+        localMusicPanel.setPlayingSongId(-1L)
+        localMiniBar.visibility = View.GONE
+        btnNowPlayingBg.visibility = View.GONE
+        if (isMusicMode) {
+            isMusicMode = false
+            musicModeView.visibility = View.GONE
+        }
+        musicModeView.setLocalSongMode(false, null)
+    }
+
+    private fun handleLocalSongEnded() {
+        if (repeatMode == RepeatMode.ONE) {
+            LocalAudioPlayer.seekTo(0L)
+            LocalAudioPlayer.resume()
+            return
+        }
+        if (localPlaylist.isEmpty()) return
+        if (isShuffleEnabled && localPlaylist.size > 1) {
+            var nextIdx = Random.nextInt(localPlaylist.size)
+            if (nextIdx == localCurrentIdx) nextIdx = (nextIdx + 1) % localPlaylist.size
+            playLocalSong(localPlaylist[nextIdx], localPlaylist, openFullPanel = isMusicMode)
+            return
+        }
+        val nextIdx = localCurrentIdx + 1
+        if (nextIdx in localPlaylist.indices) {
+            playLocalSong(localPlaylist[nextIdx], localPlaylist, openFullPanel = isMusicMode)
+        } else if (repeatMode == RepeatMode.ALL) {
+            playLocalSong(localPlaylist[0], localPlaylist, openFullPanel = isMusicMode)
+        } else {
+            LocalAudioPlayer.pause()
+        }
+    }
+
+    private fun handleLocalMediaCommand(cmd: String, argMs: Long) {
+        when (cmd) {
+            "STOP" -> {
+                stopLocalAudioOnly()
+                playerContainer.visibility = View.GONE
+                PlayBridge.serviceRunning = false
+                PlayBridge.update("", "PlayTube", "YouTube", false, 0L, 0L)
+                try { stopService(Intent(this, BackgroundPlayService::class.java)) } catch (_: Exception) {}
+            }
+            "PLAY" -> LocalAudioPlayer.resume()
+            "PAUSE" -> LocalAudioPlayer.pause()
+            "NEXT" -> {
+                if (localPlaylist.isNotEmpty()) {
+                    val nextIdx = if (isShuffleEnabled && localPlaylist.size > 1) {
+                        var r = Random.nextInt(localPlaylist.size)
+                        if (r == localCurrentIdx) r = (r + 1) % localPlaylist.size
+                        r
+                    } else {
+                        (localCurrentIdx + 1) % localPlaylist.size
+                    }
+                    playLocalSong(localPlaylist[nextIdx], localPlaylist, openFullPanel = isMusicMode)
+                }
+            }
+            "PREV" -> {
+                if (LocalAudioPlayer.positionMs() > 3500L || localPlaylist.size <= 1) {
+                    LocalAudioPlayer.seekTo(0L)
+                } else {
+                    val prevIdx = if (localCurrentIdx > 0) localCurrentIdx - 1 else localPlaylist.lastIndex
+                    playLocalSong(localPlaylist[prevIdx], localPlaylist, openFullPanel = isMusicMode)
+                }
+            }
+            "SEEK" -> LocalAudioPlayer.seekTo(argMs)
+            "FWD" -> LocalAudioPlayer.seekTo(LocalAudioPlayer.positionMs() + 10_000L)
+            "REW" -> LocalAudioPlayer.seekTo((LocalAudioPlayer.positionMs() - 10_000L).coerceAtLeast(0L))
+        }
+    }
+
+    private fun openDownloadSheetForCurrent() {
+        val vid = currentWatchVid.ifBlank { PlayBridge.videoId }
+        if (vid.length != 11) {
+            Toast.makeText(this, "Play a YouTube video first to download", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val title = currentWatchTitle.ifBlank { PlayBridge.title }
+        val artist = PlayBridge.artist
+        val thumb = currentWatchItem?.thumbUrl.orEmpty()
+        playerWebView.evaluateJavascript(
+            "(function(){try{return JSON.stringify((window.ytInitialPlayerResponse&&window.ytInitialPlayerResponse.streamingData)||null);}catch(e){return 'null';}})()"
+        ) { streamingJson ->
+            runOnUiThread {
+                DownloadSheet.show(
+                    ctx = this,
+                    videoId = vid,
+                    title = title,
+                    artist = artist,
+                    thumbUrl = thumb,
+                    fallbackStreamingJson = streamingJson,
+                    onAudioSaved = {
+                        if (hasLocalAudioPermission()) localMusicPanel.reloadSongs()
+                    },
+                    onDismiss = {
+                        if (inAnyFullscreen()) applyFullscreenCutout(true)
+                    }
+                )
+            }
+        }
+    }
+
     override fun onDestroy() {
         try { unregisterReceiver(pipActionReceiver) } catch (_: Exception) {}
         orientationListener?.disable()
         SoundEffectsEngine.release()
+        LocalAudioPlayer.stop()
         TouchSoundEngine.release()
         AudioOutputSheet.resetToDefault(this)
         PlayBridge.commandListener = null

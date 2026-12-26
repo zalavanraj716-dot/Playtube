@@ -35,6 +35,7 @@ object PlayBridge {
     @Volatile var serviceUpdater: (() -> Unit)? = null
     @Volatile var pipUpdater: (() -> Unit)? = null
     @Volatile var timerResetter: (() -> Unit)? = null
+    @Volatile var localArtwork: Bitmap? = null
 
     fun update(
         newVideoId: String,
@@ -189,7 +190,17 @@ class BackgroundPlayService : Service() {
     }
 
     private fun fetchArtworkIfNeeded(vid: String) {
-        if (vid.isBlank() || vid == loadedArtVideoId) return
+        if (vid.isBlank()) return
+        if (vid.startsWith("local_")) {
+            val bmp = PlayBridge.localArtwork
+            if (vid != loadedArtVideoId || currentArtwork !== bmp) {
+                loadedArtVideoId = vid
+                currentArtwork = bmp
+                updateMediaSessionAndNotification(forceNotify = true)
+            }
+            return
+        }
+        if (vid == loadedArtVideoId) return
         loadedArtVideoId = vid
         currentArtwork = null
         artExecutor.execute {
