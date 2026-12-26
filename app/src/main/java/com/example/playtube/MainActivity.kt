@@ -1107,17 +1107,18 @@ class MainActivity : AppCompatActivity() {
 
         val (homeTab, hIcon, hLbl) = makeNavTab("Home") {
             closeSearchOverlay()
-            localMusicPanel.visibility = View.GONE
-            swipeRefresh.visibility = View.VISIBLE
-            browseHeaderBox.visibility = View.VISIBLE
+            val alreadyOnHome = (activeTab == "home")
+            val hadFullPlayer = (isPlayerVisible && !isPopupMode && !isHiddenBgAudio)
+            showHomeTabUi()
             if (isMusicMode) setMusicMode(false)
             updateNavTabs("home")
-            if (isPlayerVisible && !isPopupMode && !isHiddenBgAudio) {
+            if (hadFullPlayer) {
                 if (playerWebView.url.orEmpty().contains("/shorts/")) closePlayer()
                 else enterInAppPopup()
+            } else if (alreadyOnHome) {
+                if (currentSearchQuery.isNotBlank()) { currentSearchQuery = ""; loadChip("All") }
+                else feedRecycler.smoothScrollToPosition(0)
             }
-            if (currentSearchQuery.isNotBlank()) { currentSearchQuery = ""; loadChip("All") }
-            else feedRecycler.smoothScrollToPosition(0)
         }
         navHomeTab = homeTab; navHomeIcon = hIcon; navHomeLabel = hLbl
 
@@ -2976,9 +2977,7 @@ class MainActivity : AppCompatActivity() {
                         if (curUrl.contains("/shorts/")) closePlayer() else enterInAppPopup()
                     }
                     activeTab == "music" -> {
-                        localMusicPanel.visibility = View.GONE
-                        swipeRefresh.visibility = View.VISIBLE
-                        browseHeaderBox.visibility = View.VISIBLE
+                        showHomeTabUi()
                         updateNavTabs("home")
                     }
                     currentSearchQuery.isNotBlank() -> { currentSearchQuery = ""; loadChip(activeChip) }
