@@ -9,13 +9,13 @@
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="10"
+                android:startX="8"
                 android:startY="6"
-                android:endX="98"
+                android:endX="100"
                 android:endY="102">
-                <item android:offset="0.0" android:color="#1C2240" />
-                <item android:offset="0.55" android:color="#101426" />
-                <item android:offset="1.0" android:color="#080A14" />
+                <item android:offset="0.0" android:color="#191F3D" />
+                <item android:offset="0.52" android:color="#121428" />
+                <item android:offset="1.0" android:color="#090B16" />
             </gradient>
         </aapt:attr>
     </path>
@@ -23,11 +23,11 @@
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="32"
-                android:centerY="28"
-                android:gradientRadius="56">
-                <item android:offset="0.0" android:color="#665AC8FF" />
-                <item android:offset="0.55" android:color="#227C5CFF" />
+                android:centerX="30"
+                android:centerY="26"
+                android:gradientRadius="62">
+                <item android:offset="0.0" android:color="#6654B8FF" />
+                <item android:offset="0.6" android:color="#246B5CFF" />
                 <item android:offset="1.0" android:color="#00000000" />
             </gradient>
         </aapt:attr>
@@ -36,10 +36,10 @@
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="78"
-                android:centerY="80"
-                android:gradientRadius="48">
-                <item android:offset="0.0" android:color="#55FF3B66" />
+                android:centerX="82"
+                android:centerY="84"
+                android:gradientRadius="56">
+                <item android:offset="0.0" android:color="#66FF3864" />
                 <item android:offset="1.0" android:color="#00000000" />
             </gradient>
         </aapt:attr>

@@ -212,6 +212,10 @@ object PlayerJsBuilder {
 
             // Strip "In this video >" chapter/key-moments pill from EVERY video
             function hideInThisVideoPills() {
+                var prevBtns = document.querySelectorAll('#player-control-overlay button[aria-label*="Previous" i], #player-control-overlay .ytp-prev-button, #player-control-overlay button[aria-label*="પાછ"]');
+                for (var j = 0; j < prevBtns.length; j++) {
+                    try { prevBtns[j].removeAttribute('disabled'); prevBtns[j].setAttribute('aria-disabled', 'false'); } catch(e) {}
+                }
                 var nodes = document.querySelectorAll('#player-control-overlay button, #player-control-overlay [role="button"], .player-controls-bottom button');
                 for (var i = 0; i < nodes.length; i++) {
                     var txt = (nodes[i].innerText || nodes[i].textContent || '').trim().toLowerCase();
@@ -413,6 +417,26 @@ object PlayerJsBuilder {
                     e.preventDefault();
                     e.stopImmediatePropagation();
                     window.__ptOpenNativeSettings();
+                    return;
+                }
+
+                var isPrev = btn.classList.contains('ytp-prev-button') || lbl.indexOf('previous') !== -1 || lbl.indexOf('પાછ') !== -1 || lbl.indexOf('पिछला') !== -1;
+                if (isPrev) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    if (window.PlayTubeBridge && PlayTubeBridge.onPrevRequested) {
+                        PlayTubeBridge.onPrevRequested();
+                    }
+                    return;
+                }
+
+                var isNext = btn.classList.contains('ytp-next-button') || lbl === 'next video' || lbl === 'next' || lbl.indexOf('next video') !== -1 || lbl.indexOf('આગળ') !== -1 || lbl.indexOf('अगला') !== -1;
+                if (isNext) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    if (window.PlayTubeBridge && PlayTubeBridge.onVideoEnded) {
+                        PlayTubeBridge.onVideoEnded();
+                    }
                 }
             }, true);
 
@@ -508,6 +532,7 @@ object PlayerJsBuilder {
                     'html.pt-player-only #player { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; z-index: 1 !important; }' +
                     'html.pt-player-only .player-size, html.pt-player-only #movie_player, html.pt-player-only .html5-video-player, html.pt-player-only .html5-video-container { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; min-height: 0 !important; max-height: 100% !important; margin: 0 !important; padding: 0 !important; box-sizing: border-box !important; transform: none !important; }' +
                     'html.pt-player-only #player-control-container, html.pt-player-only #player-control-overlay { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; z-index: 25 !important; }' +
+                    'html.pt-player-only button[aria-label*="Previous" i], html.pt-player-only .ytp-prev-button, html.pt-player-only button[aria-label*="પાછ"] { opacity: 1 !important; pointer-events: auto !important; }' +
                     'html.pt-player-only video, html.pt-player-only .html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; transform: none !important; object-fit: contain !important; opacity: 1 !important; }' +
                     'html.pt-zoom-fill #player-container-id, html.pt-zoom-fill #movie_player, html.pt-zoom-fill .html5-video-player, html.pt-zoom-fill .html5-video-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; }' +
                     'html.pt-zoom-fill video, html.pt-zoom-fill .html5-main-video { position: fixed !important; top: 0 !important; left: 0 !important; margin: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: cover !important; max-width: none !important; max-height: none !important; transform: none !important; }' +

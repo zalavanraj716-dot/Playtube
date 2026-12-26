@@ -192,7 +192,7 @@ object TouchSoundEngine {
     }
 }
 
-// Galaxy AI Halftone Dot-Matrix Wave Ripple with Soft Luminous Glow (matched to video_1.mp4)
+// Compact Liquid-White Glow Ripple (tight 22dp radius, pre-cached shaders -> ZERO GC / ZERO LAG)
 class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
     private class Burst {
         var active = false
@@ -207,13 +207,38 @@ class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
     private var nextIdx = 0
     private var lastTrailMs = 0L
     private val screenLoc = IntArray(2)
-    private val durationMs = 520f
+    private val durationMs = 340f
     private val density = ctx.resources.displayMetrics.density
-    private val baseMaxRadius = 74f * density
-    private val dotSpacing = 6.8f * density
+    private val baseMaxRadius = 22f * density
+    private val dotSpacing = 4.2f * density
 
-    private val waveGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val dotHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val shaderMatrix = Matrix()
+    private val liquidWhiteDark = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(
+            Color.argb(235, 255, 255, 255),
+            Color.argb(145, 238, 246, 255),
+            Color.argb(0, 220, 238, 255)
+        ),
+        floatArrayOf(0f, 0.48f, 1f),
+        Shader.TileMode.CLAMP
+    )
+    private val liquidWhiteLight = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(
+            Color.argb(225, 255, 255, 255),
+            Color.argb(118, 175, 202, 248),
+            Color.argb(0, 150, 185, 245)
+        ),
+        floatArrayOf(0f, 0.52f, 1f),
+        Shader.TileMode.CLAMP
+    )
+
+    private val centerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * density
+    }
     private val dotCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     init {
@@ -237,18 +262,18 @@ class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
 
     fun spawnTrail(rawX: Float, rawY: Float) {
         val now = SystemClock.uptimeMillis()
-        if (now - lastTrailMs < 82L) return
+        if (now - lastTrailMs < 80L) return
         lastTrailMs = now
-        spawn(rawX, rawY, scale = 0.68f, playSound = false)
+        spawn(rawX, rawY, scale = 0.72f, playSound = false)
     }
 
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
         var anyActive = false
-
-        val glowRgb = if (isDarkTheme) Color.rgb(120, 214, 255) else Color.rgb(74, 134, 255)
-        val haloRgb = if (isDarkTheme) Color.rgb(156, 218, 255) else Color.rgb(92, 132, 255)
-        val coreRgb = if (isDarkTheme) Color.rgb(245, 251, 255) else Color.rgb(66, 108, 248)
+        val activeShader = if (isDarkTheme) liquidWhiteDark else liquidWhiteLight
+        centerGlowPaint.shader = activeShader
+        rimPaint.color = if (isDarkTheme) Color.WHITE else Color.rgb(245, 249, 255)
+        dotCorePaint.color = if (isDarkTheme) Color.WHITE else Color.rgb(248, 251, 255)
 
         for (b in pool) {
             if (!b.active) continue
@@ -262,28 +287,20 @@ class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
             val inv = 1f - t
             val ease = 1f - inv * inv * inv
             val maxR = baseMaxRadius * b.scale
-            val waveR = maxR * (0.14f + 0.92f * ease)
-            val bandHalf = 23f * density * b.scale
-            val env = min(1f, t / 0.14f) * (inv * (0.35f + 0.65f * inv))
+            val waveR = maxR * (0.16f + 0.84f * ease)
+            val bandHalf = 8.2f * density * b.scale
+            val env = inv * (0.30f + 0.70f * inv)
 
-            // 1. Soft luminous wave glow following the expanding dot crest
-            val glowOuter = (waveR + bandHalf * 1.15f).coerceAtLeast(4f)
-            val crestStop = (waveR / glowOuter).coerceIn(0.10f, 0.86f)
-            val innerStop = ((waveR - bandHalf * 0.9f) / glowOuter).coerceIn(0f, crestStop - 0.05f)
-            val glowAlpha = (env * (if (isDarkTheme) 84f else 56f)).toInt().coerceIn(0, 255)
-            waveGlowPaint.shader = RadialGradient(
-                b.x, b.y, glowOuter,
-                intArrayOf(
-                    Color.argb(0, Color.red(glowRgb), Color.green(glowRgb), Color.blue(glowRgb)),
-                    Color.argb(glowAlpha, Color.red(glowRgb), Color.green(glowRgb), Color.blue(glowRgb)),
-                    Color.argb(0, Color.red(glowRgb), Color.green(glowRgb), Color.blue(glowRgb))
-                ),
-                floatArrayOf(innerStop, crestStop, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(b.x, b.y, glowOuter, waveGlowPaint)
+            val bloomR = (9f * density + maxR * 0.92f * ease).coerceAtLeast(2f)
+            shaderMatrix.setScale(bloomR, bloomR)
+            shaderMatrix.postTranslate(b.x, b.y)
+            activeShader.setLocalMatrix(shaderMatrix)
+            centerGlowPaint.alpha = (env * 255f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(b.x, b.y, bloomR, centerGlowPaint)
 
-            // 2. Crisp halftone dot-matrix wave locked to a uniform geometric grid
+            rimPaint.alpha = (inv * inv * (if (isDarkTheme) 195f else 170f)).toInt().coerceIn(0, 255)
+            canvas.drawCircle(b.x, b.y, waveR, rimPaint)
+
             val outerBound = min(maxR, waveR + bandHalf)
             val innerBound = (waveR - bandHalf).coerceAtLeast(0f)
             val outerSq = outerBound * outerBound
@@ -293,9 +310,6 @@ class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
             val endCol = floor(((b.x + outerBound) / dotSpacing).toDouble()).toInt()
             val startRow = floor(((b.y - outerBound) / dotSpacing).toDouble()).toInt()
             val endRow = floor(((b.y + outerBound) / dotSpacing).toDouble()).toInt()
-
-            dotHaloPaint.color = haloRgb
-            dotCorePaint.color = coreRgb
 
             for (row in startRow..endRow) {
                 val py = row * dotSpacing
@@ -312,18 +326,12 @@ class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
                     val norm = abs(dist - waveR) / bandHalf
                     if (norm >= 1f) continue
 
-                    // Smooth bell-curve crest so dots grow & shrink organically without any gap
                     val bell = cos(norm * (PI.toFloat() * 0.5f))
-                    val edgeFade = (1f - (dist / maxR) * (dist / maxR)).coerceIn(0f, 1f)
-                    val intensity = bell * bell * env * (0.25f + 0.75f * edgeFade)
-                    if (intensity < 0.04f) continue
+                    val intensity = bell * bell * env
+                    if (intensity < 0.08f) continue
 
-                    val dotR = (0.48f + 2.10f * intensity) * density
-                    if (intensity > 0.28f) {
-                        dotHaloPaint.alpha = (intensity * (if (isDarkTheme) 98f else 72f)).toInt().coerceIn(0, 255)
-                        canvas.drawCircle(px, py, dotR * 1.85f, dotHaloPaint)
-                    }
-                    dotCorePaint.alpha = (intensity * (if (isDarkTheme) 248f else 215f)).toInt().coerceIn(0, 255)
+                    val dotR = (0.45f + 1.35f * intensity) * density
+                    dotCorePaint.alpha = (intensity * 245f).toInt().coerceIn(0, 255)
                     canvas.drawCircle(px, py, dotR, dotCorePaint)
                 }
             }

@@ -65,57 +65,34 @@ object ExtraIcons {
         strokeJoin = Paint.Join.ROUND
     }
 
-    // Pure-code Liquid Frosted-Glass PlayTube Logo matching the new XML Adaptive App Icon
+    // Clean Circular Play Icon matching the new Launcher Icon
     fun appLogo(sizePx: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val bgRect = RectF(ox + s * 0.04f, oy + s * 0.04f, ox + s * 0.96f, oy + s * 0.96f)
-        val r = s * 0.28f
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val cx = ox + s * 0.50f
+        val cy = oy + s * 0.50f
+        val r = s * 0.45f
+        val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                ox, oy, ox + s, oy + s,
-                intArrayOf(Color.parseColor("#1D2240"), Color.parseColor("#0D1020")),
+                ox + s * 0.10f, oy + s * 0.10f, ox + s * 0.90f, oy + s * 0.90f,
+                intArrayOf(Color.parseColor("#FF587C"), Color.parseColor("#FF2952"), Color.parseColor("#6E54FF")),
                 null, Shader.TileMode.CLAMP
             )
         }
-        c.drawRoundRect(bgRect, r, r, bgPaint)
-
-        val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                ox + s * 0.28f, oy + s * 0.24f, s * 0.56f,
-                intArrayOf(Color.parseColor("#5560C5FF"), Color.TRANSPARENT),
-                null, Shader.TileMode.CLAMP
-            )
-        }
-        c.drawRoundRect(bgRect, r, r, orbPaint)
-
-        val glassRect = RectF(ox + s * 0.14f, oy + s * 0.14f, ox + s * 0.86f, oy + s * 0.86f)
-        val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                ox + s * 0.14f, oy + s * 0.14f, ox + s * 0.86f, oy + s * 0.86f,
-                intArrayOf(Color.parseColor("#42FFFFFF"), Color.parseColor("#10FFFFFF")),
-                null, Shader.TileMode.CLAMP
-            )
-        }
-        c.drawRoundRect(glassRect, s * 0.21f, s * 0.21f, glassPaint)
-
+        c.drawCircle(cx, cy, r, circlePaint)
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = (s * 0.036f).coerceAtLeast(1.2f)
-            color = Color.parseColor("#66FFFFFF")
+            strokeWidth = (s * 0.045f).coerceAtLeast(1.2f)
+            color = Color.parseColor("#88FFFFFF")
         }
-        c.drawRoundRect(glassRect, s * 0.21f, s * 0.21f, rimPaint)
-
+        c.drawCircle(cx, cy, r - rimPaint.strokeWidth * 0.5f, rimPaint)
         val playPath = Path().apply {
-            moveTo(ox + s * 0.39f, oy + s * 0.31f)
+            moveTo(ox + s * 0.40f, oy + s * 0.31f)
             lineTo(ox + s * 0.72f, oy + s * 0.50f)
-            lineTo(ox + s * 0.39f, oy + s * 0.69f)
+            lineTo(ox + s * 0.40f, oy + s * 0.69f)
             close()
         }
         val playPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                ox + s * 0.36f, oy + s * 0.30f, ox + s * 0.72f, oy + s * 0.70f,
-                intArrayOf(Color.parseColor("#FF4B6E"), Color.parseColor("#FF2E54"), Color.parseColor("#7C5CFF")),
-                null, Shader.TileMode.CLAMP
-            )
+            color = Color.WHITE
+            style = Paint.Style.FILL
         }
         c.drawPath(playPath, playPaint)
     }
@@ -572,5 +549,99 @@ object InstagramShareSheet {
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
         root.animate().translationY(0f).alpha(1f).setDuration(210L).setInterpolator(DecelerateInterpolator(1.9f)).start()
+    }
+}
+
+
+object SmartVideoOptionsSheet {
+    fun show(
+        ctx: Context,
+        item: VideoItem,
+        isFav: Boolean,
+        onPlayNext: () -> Unit,
+        onAddQueue: () -> Unit,
+        onToggleFavorite: () -> Unit,
+        onDownload: () -> Unit,
+        onShare: () -> Unit,
+        onDismiss: () -> Unit = {}
+    ) {
+        val p = AppTheme.of(ctx)
+        fun dp(v: Int) = AppTheme.dp(ctx, v)
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
+        }
+
+        val hdr = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(7), dp(6), dp(8), dp(6))
+            background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(13).toFloat(), dp(1), p.isDark)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        val thumb = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(Color.parseColor("#181A26"))
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(8).toFloat()) }
+            }
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(8) }
+        }
+        ThumbLoader.load(item.thumbUrl.ifBlank { "https://i.ytimg.com/vi/${item.id}/hqdefault.jpg" }, thumb)
+        val info = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(TextView(ctx).apply {
+                text = item.title; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            })
+            addView(TextView(ctx).apply {
+                text = item.channel; textSize = 10.5f; setTextColor(p.textSecondary)
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            })
+        }
+        hdr.addView(thumb); hdr.addView(info)
+        root.addView(hdr)
+
+        fun addOption(icon: Drawable, label: String, onClick: () -> Unit) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                AppTheme.attachBounce(this)
+                setOnClickListener { dialog.dismiss(); onClick() }
+            }
+            row.addView(ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(icon)
+                layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) }
+            })
+            row.addView(TextView(ctx).apply {
+                text = label; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            })
+            root.addView(row)
+        }
+
+        addOption(
+            UiIcons.heart(dp(16), if (isFav) Color.parseColor("#FF3B5C") else p.textPrimary, isFav),
+            if (isFav) "Remove Like (Saved)" else "Like / Save to Favorites",
+            onToggleFavorite
+        )
+        addOption(UiIcons.download(dp(16), p.textPrimary), "Download (Audio / Video)", onDownload)
+        addOption(UiIcons.skipNext(dp(16), p.textPrimary), "Play Next", onPlayNext)
+        addOption(UiIcons.queueList(dp(16), p.textPrimary), "Add to Queue", onAddQueue)
+        addOption(AppIcons.share(dp(16), p.textPrimary), "Share", onShare)
+
+        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
+        dialog.setContentView(root)
+        UiIcons.applyDialogPosition(ctx, dialog.window)
+        dialog.setOnDismissListener { onDismiss() }
+        dialog.show()
+        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }

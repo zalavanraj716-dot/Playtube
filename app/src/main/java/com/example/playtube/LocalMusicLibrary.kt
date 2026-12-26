@@ -1,5 +1,6 @@
 package com.example.playtube
 
+import android.app.Dialog
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
@@ -12,6 +13,7 @@ import android.media.AudioAttributes
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -24,14 +26,20 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.Window
+import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import org.json.JSONArray
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -44,13 +52,83 @@ data class LocalSong(
     val durationMs: Long,
     val contentUri: Uri,
     val albumArtUri: Uri?,
-    val dateAdded: Long
+    val dateAdded: Long,
+    val folderPath: String,
+    val displayName: String
+)
+
+data class FolderInfo(
+    val path: String,
+    val count: Int,
+    val isCallRecording: Boolean
 )
 
 object LocalArtLoader {
     private val cache = object : LruCache<Long, Bitmap>(28) {}
     private val executor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun artKey(name: String): String =
+        name.lowercase(Locale.US)
+            .replace(Regex("_audio\\.(m4a|webm|mp3|opus)$"), "")
+            .replace(Regex("\\.(m4a|webm|mp3|opus|wav|aac)$"), "")
+            .replace(Regex("[^\\p{L}\\p{N}]+"), "_")
+            .trim('_')
+            .take(48)
+
+    fun saveDownloadedArt(ctx: Context, title: String, bmp: Bitmap) {
+        try {
+            val dir = File(ctx.filesDir, "song_art").apply { mkdirs() }
+            val key = artKey(title)
+            if (key.isBlank()) return
+            val f = File(dir, "$key.jpg")
+            FileOutputStream(f).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 90, out) }
+        } catch (_: Throwable) {}
+    }
+
+    private fun findSavedArt(ctx: Context, song: LocalSong): Bitmap? {
+        return try {
+            val dir = File(ctx.filesDir, "song_art")
+            if (!dir.exists()) return null
+            val keys = listOf(artKey(song.title), artKey(song.displayName)).filter { it.isNotBlank() }.distinct()
+            for (k in keys) {
+                val f = File(dir, "$k.jpg")
+                if (f.exists() && f.length() > 200L) {
+                    val bmp = BitmapFactory.decodeFile(f.absolutePath)
+                    if (bmp != null) return bmp
+                }
+            }
+            null
+        } catch (_: Throwable) { null }
+    }
+
+    // Auto-crops black letterbox top/bottom bars from 4:3 thumbnails (like YouTube hqdefault)
+    fun cropLetterboxBars(src: Bitmap): Bitmap {
+        return try {
+            val w = src.width
+            val h = src.height
+            if (w < 100 || h < 100) return src
+            fun rowIsBlack(y: Int): Boolean {
+                var sum = 0
+                val samples = 12
+                for (i in 1..samples) {
+                    val x = (w * i) / (samples + 1)
+                    val px = src.getPixel(x, y)
+                    sum += ((Color.red(px) + Color.green(px) + Color.blue(px)) / 3)
+                }
+                return (sum / samples) < 16
+            }
+            var top = 0
+            val maxCut = (h * 0.22f).toInt()
+            while (top < maxCut && rowIsBlack(top)) top++
+            var bot = h - 1
+            while ((h - 1 - bot) < maxCut && rowIsBlack(bot)) bot--
+            val newH = bot - top + 1
+            if (top >= 4 && newH >= (h * 0.55f).toInt()) {
+                Bitmap.createBitmap(src, 0, top, w, newH)
+            } else src
+        } catch (_: Throwable) { src }
+    }
 
     fun load(ctx: Context, song: LocalSong, target: ImageView, onBitmap: ((Bitmap?) -> Unit)? = null) {
         target.tag = song.id
@@ -84,31 +162,40 @@ object LocalArtLoader {
 
     fun decodeArt(ctx: Context, song: LocalSong): Bitmap? {
         cache.get(song.id)?.let { return it }
-        // 1. Embedded cover art via MediaMetadataRetriever
+
+        // 1. Saved PlayTube YouTube poster art
+        findSavedArt(ctx, song)?.let { saved ->
+            cache.put(song.id, saved)
+            return saved
+        }
+
+        // 2. Embedded cover art via MediaMetadataRetriever
         val mmr = MediaMetadataRetriever()
         try {
             mmr.setDataSource(ctx, song.contentUri)
             val pic = mmr.embeddedPicture
             if (pic != null && pic.isNotEmpty()) {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
-                val bmp = BitmapFactory.decodeByteArray(pic, 0, pic.size, opts)
-                if (bmp != null) {
-                    cache.put(song.id, bmp)
-                    return bmp
+                val raw = BitmapFactory.decodeByteArray(pic, 0, pic.size)
+                if (raw != null) {
+                    val clean = cropLetterboxBars(raw)
+                    cache.put(song.id, clean)
+                    return clean
                 }
             }
         } catch (_: Throwable) {
         } finally {
             try { mmr.release() } catch (_: Throwable) {}
         }
-        // 2. MediaStore album art fallback
+
+        // 3. MediaStore album art fallback
         song.albumArtUri?.let { artUri ->
             try {
                 ctx.contentResolver.openInputStream(artUri)?.use { inp ->
-                    val bmp = BitmapFactory.decodeStream(inp)
-                    if (bmp != null) {
-                        cache.put(song.id, bmp)
-                        return bmp
+                    val raw = BitmapFactory.decodeStream(inp)
+                    if (raw != null) {
+                        val clean = cropLetterboxBars(raw)
+                        cache.put(song.id, clean)
+                        return clean
                     }
                 }
             } catch (_: Throwable) {}
@@ -120,8 +207,50 @@ object LocalArtLoader {
 object LocalMusicStore {
     private const val PREF = "playtube_local_music_prefs"
     private const val KEY_ORDER = "song_order_csv_v1"
+    private const val KEY_FOLDERS = "selected_folders_json_v1"
+    private const val KEY_FOLDERS_SET = "selected_folders_configured_v1"
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val callRecKeywords = listOf(
+        "call", "record", "recording", "callrec", "voice", "sound_recorder",
+        "audiorecorder", "voice_note", "voicenote", "whatsapp voice", "whatsapp audio",
+        "acr", "cubeacr", "call_rec", "phone_record", "miui/sound", "recordings"
+    )
+
+    fun isCallRecordingPath(folderPath: String, displayName: String = ""): Boolean {
+        val fp = folderPath.lowercase(Locale.US)
+        val dn = displayName.lowercase(Locale.US)
+        if (fp.contains("playtube")) return false
+        if (callRecKeywords.any { fp.contains(it) }) return true
+        if (dn.startsWith("call recording") || dn.startsWith("call_rec") || dn.startsWith("voice ")) return true
+        return false
+    }
+
+    fun hasCustomFolders(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_FOLDERS_SET, false)
+
+    fun getSelectedFolders(ctx: Context): Set<String> {
+        val raw = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_FOLDERS, "[]") ?: "[]"
+        val out = HashSet<String>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i).trim()
+                if (s.isNotEmpty()) out.add(s)
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+
+    fun saveSelectedFolders(ctx: Context, folders: Set<String>) {
+        val arr = JSONArray()
+        folders.forEach { arr.put(it) }
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .putString(KEY_FOLDERS, arr.toString())
+            .putBoolean(KEY_FOLDERS_SET, true)
+            .apply()
+    }
 
     fun saveOrder(ctx: Context, songs: List<LocalSong>) {
         val csv = songs.joinToString(",") { it.id.toString() }
@@ -134,24 +263,35 @@ object LocalMusicStore {
         return raw.split(",").mapNotNull { it.trim().toLongOrNull() }
     }
 
-    fun loadSongsAsync(ctx: Context, onLoaded: (List<LocalSong>) -> Unit) {
+    fun loadLibraryAsync(
+        ctx: Context,
+        onLoaded: (visibleSongs: List<LocalSong>, allFolders: List<FolderInfo>) -> Unit
+    ) {
         val appCtx = ctx.applicationContext
         executor.execute {
             val rawSongs = mutableListOf<LocalSong>()
-            val projection = arrayOf(
+            val projection = mutableListOf(
                 MediaStore.Audio.Media._ID,
                 MediaStore.Audio.Media.TITLE,
                 MediaStore.Audio.Media.ARTIST,
                 MediaStore.Audio.Media.ALBUM,
                 MediaStore.Audio.Media.ALBUM_ID,
                 MediaStore.Audio.Media.DURATION,
-                MediaStore.Audio.Media.DATE_ADDED
+                MediaStore.Audio.Media.DATE_ADDED,
+                MediaStore.Audio.Media.DISPLAY_NAME
             )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                projection.add(MediaStore.Audio.Media.RELATIVE_PATH)
+            } else {
+                @Suppress("DEPRECATION")
+                projection.add(MediaStore.Audio.Media.DATA)
+            }
+
             val selection = "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 15000)"
             try {
                 appCtx.contentResolver.query(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    projection,
+                    projection.toTypedArray(),
                     selection,
                     null,
                     "${MediaStore.Audio.Media.DATE_ADDED} DESC"
@@ -163,6 +303,13 @@ object LocalMusicStore {
                     val cAlbumId = cur.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
                     val cDur = cur.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                     val cDate = cur.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                    val cDisp = cur.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                    val cFolder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cur.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        cur.getColumnIndex(MediaStore.Audio.Media.DATA)
+                    }
 
                     while (cur.moveToNext()) {
                         val id = cur.getLong(cId)
@@ -174,29 +321,272 @@ object LocalMusicStore {
                         val album = cur.getString(cAlbum)?.trim().orEmpty()
                         val albumId = cur.getLong(cAlbumId)
                         val dateAdded = cur.getLong(cDate)
+                        val dispName = cur.getString(cDisp)?.trim().orEmpty()
+
+                        val rawFolder = if (cFolder >= 0) cur.getString(cFolder).orEmpty() else ""
+                        val folderPath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            rawFolder.trim('/').ifBlank { "Internal Storage" }
+                        } else {
+                            val parent = File(rawFolder).parentFile?.absolutePath.orEmpty()
+                            parent.substringAfter("0/", parent).trim('/').ifBlank { "Internal Storage" }
+                        }
+
                         val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
                         val artUri = if (albumId > 0L) {
                             ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId)
                         } else null
-                        rawSongs.add(LocalSong(id, title, artist, album, dur, contentUri, artUri, dateAdded))
+
+                        rawSongs.add(LocalSong(id, title, artist, album, dur, contentUri, artUri, dateAdded, folderPath, dispName))
                     }
                 }
             } catch (_: Throwable) {}
 
-            // Apply custom user up/down order (newly downloaded songs always appear right at the top!)
+            // Build folder summary list
+            val folderCounts = LinkedHashMap<String, Int>()
+            rawSongs.forEach { s ->
+                folderCounts[s.folderPath] = (folderCounts[s.folderPath] ?: 0) + 1
+            }
+            val allFolders = folderCounts.map { (path, cnt) ->
+                FolderInfo(path, cnt, isCallRecordingPath(path))
+            }.sortedWith(compareBy<FolderInfo> { it.isCallRecording }.thenByDescending { it.path.contains("PlayTube", true) }.thenByDescending { it.count })
+
+            // Filter by user-selected folders, OR by default exclude ALL Call Recordings / Voice Recorder folders!
+            val useCustom = hasCustomFolders(appCtx)
+            val chosenSet = if (useCustom) getSelectedFolders(appCtx) else emptySet()
+            val filtered = if (useCustom) {
+                rawSongs.filter { it.folderPath in chosenSet }
+            } else {
+                rawSongs.filter { !isCallRecordingPath(it.folderPath, it.displayName) }
+            }
+
+            // Apply custom user up/down order (new downloads appear at top)
             val savedOrder = loadOrder(appCtx)
             val ordered = if (savedOrder.isEmpty()) {
-                rawSongs
+                filtered
             } else {
-                val byId = rawSongs.associateBy { it.id }
+                val byId = filtered.associateBy { it.id }
                 val savedSet = savedOrder.toHashSet()
-                val newSongs = rawSongs.filter { it.id !in savedSet }.sortedByDescending { it.dateAdded }
+                val newSongs = filtered.filter { it.id !in savedSet }.sortedByDescending { it.dateAdded }
                 val existingOrdered = savedOrder.mapNotNull { byId[it] }
                 newSongs + existingOrdered
             }
 
-            mainHandler.post { onLoaded(ordered) }
+            mainHandler.post { onLoaded(ordered, allFolders) }
         }
+    }
+}
+
+object MusicFoldersSheet {
+    fun show(
+        ctx: Context,
+        folders: List<FolderInfo>,
+        onApply: (Set<String>) -> Unit,
+        onDismiss: () -> Unit = {}
+    ) {
+        val p = AppTheme.of(ctx)
+        fun dp(v: Int) = AppTheme.dp(ctx, v)
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val selected = HashSet<String>()
+        if (LocalMusicStore.hasCustomFolders(ctx)) {
+            selected.addAll(LocalMusicStore.getSelectedFolders(ctx))
+        } else {
+            folders.filter { !it.isCallRecording }.forEach { selected.add(it.path) }
+        }
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
+        }
+
+        val hdr = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+            addView(ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(UiIcons.folder(dp(17), p.textPrimary))
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(7) }
+            })
+            addView(TextView(ctx).apply {
+                text = "Select Music Folders"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            })
+        }
+        root.addView(hdr)
+
+        val listCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        if (folders.isEmpty()) {
+            listCol.addView(TextView(ctx).apply {
+                text = "No audio folders found on device."
+                textSize = 12f; setTextColor(p.textSecondary); gravity = Gravity.CENTER
+                setPadding(dp(10), dp(18), dp(10), dp(18))
+            })
+        } else {
+            folders.forEach { f ->
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                    AppTheme.attachBounce(this)
+                }
+                val folderIcon = ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
+                }
+                val info = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                }
+                val nameTv = TextView(ctx).apply {
+                    text = f.path; textSize = 12f; setTypeface(null, Typeface.BOLD)
+                    maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
+                }
+                val subTv = TextView(ctx).apply {
+                    val tag = if (f.isCallRecording) " • Call / Voice Recording" else ""
+                    text = "${f.count} files$tag"; textSize = 10.5f
+                }
+                info.addView(nameTv); info.addView(subTv)
+                val checkIcon = ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+                }
+
+                fun refreshRow() {
+                    val active = f.path in selected
+                    val fg = if (active) p.chipSelText else p.textPrimary
+                    val subFg = if (active) p.chipSelText else p.textSecondary
+                    row.background = if (active) {
+                        GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+                    } else {
+                        PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
+                    }
+                    folderIcon.setImageDrawable(UiIcons.folder(dp(16), fg))
+                    nameTv.setTextColor(fg)
+                    subTv.setTextColor(subFg)
+                    checkIcon.visibility = if (active) View.VISIBLE else View.INVISIBLE
+                    checkIcon.setImageDrawable(UiIcons.check(dp(16), fg))
+                }
+                refreshRow()
+                row.setOnClickListener {
+                    if (f.path in selected) selected.remove(f.path) else selected.add(f.path)
+                    refreshRow()
+                }
+                row.addView(folderIcon); row.addView(info); row.addView(checkIcon)
+                listCol.addView(row)
+            }
+        }
+
+        val scroll = ScrollView(ctx).apply {
+            addView(listCol)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                UiIcons.compactDialogMaxHeight(ctx).coerceAtMost(dp(290))
+            )
+        }
+        root.addView(scroll)
+
+        val applyBtn = IconPillButton(ctx, "Apply Folders") {
+            LocalMusicStore.saveSelectedFolders(ctx, selected)
+            dialog.dismiss()
+            onApply(selected)
+        }.apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+            update(
+                UiIcons.check(dp(15), p.chipSelText),
+                "Apply Selected Folders",
+                p.chipSelText,
+                GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+            )
+        }
+        root.addView(applyBtn)
+
+        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
+        dialog.setContentView(root)
+        UiIcons.applyDialogPosition(ctx, dialog.window)
+        dialog.setOnDismissListener { onDismiss() }
+        dialog.show()
+        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
+    }
+}
+
+object LocalQueueSheet {
+    fun show(
+        ctx: Context,
+        songs: List<LocalSong>,
+        activeId: Long,
+        onSelect: (LocalSong) -> Unit
+    ) {
+        val p = AppTheme.of(ctx)
+        fun dp(v: Int) = AppTheme.dp(ctx, v)
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
+        }
+        val hdr = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+            addView(ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(UiIcons.queueList(dp(17), p.textPrimary))
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(7) }
+            })
+            addView(TextView(ctx).apply {
+                text = "Music Playlist (${songs.size})"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            })
+        }
+        root.addView(hdr)
+
+        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        songs.forEach { song ->
+            val active = (song.id == activeId)
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(7), dp(8), dp(7))
+                background = if (active) {
+                    GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+                } else {
+                    PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(13).toFloat(), dp(1), p.isDark)
+                }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                AppTheme.attachBounce(this)
+                setOnClickListener { dialog.dismiss(); onSelect(song) }
+            }
+            val info = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(TextView(ctx).apply {
+                    text = song.title; textSize = 12f; setTypeface(null, Typeface.BOLD)
+                    setTextColor(if (active) p.chipSelText else p.textPrimary)
+                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                })
+                addView(TextView(ctx).apply {
+                    text = song.artist; textSize = 10.5f
+                    setTextColor(if (active) p.chipSelText else p.textSecondary)
+                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                })
+            }
+            row.addView(info)
+            col.addView(row)
+        }
+        val scroll = ScrollView(ctx).apply {
+            addView(col)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                UiIcons.compactDialogMaxHeight(ctx).coerceAtMost(dp(320))
+            )
+        }
+        root.addView(scroll)
+        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
+        dialog.setContentView(root)
+        UiIcons.applyDialogPosition(ctx, dialog.window)
+        dialog.show()
+        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
 
@@ -224,11 +614,8 @@ object LocalAudioPlayer {
     }
 
     fun currentSong(): LocalSong? = activeSong
-
     fun isPlaying(): Boolean = try { player?.isPlaying == true } catch (_: Throwable) { false }
-
     fun positionMs(): Long = try { player?.currentPosition?.toLong()?.coerceAtLeast(0L) ?: 0L } catch (_: Throwable) { 0L }
-
     fun durationMs(): Long = try {
         val d = player?.duration?.toLong() ?: 0L
         if (d > 0L) d else (activeSong?.durationMs ?: 0L)
@@ -274,17 +661,13 @@ object LocalAudioPlayer {
     }
 
     fun pause() {
-        try {
-            player?.let { if (it.isPlaying) it.pause() }
-        } catch (_: Throwable) {}
+        try { player?.let { if (it.isPlaying) it.pause() } } catch (_: Throwable) {}
         mainHandler.removeCallbacks(ticker)
         emitNow()
     }
 
     fun resume() {
-        try {
-            player?.let { if (!it.isPlaying) it.start() }
-        } catch (_: Throwable) {}
+        try { player?.let { if (!it.isPlaying) it.start() } } catch (_: Throwable) {}
         emitNow()
         mainHandler.removeCallbacks(ticker)
         mainHandler.postDelayed(ticker, 300L)
@@ -357,15 +740,11 @@ class LocalMusicAdapter(
         return true
     }
 
-    fun currentItems(): List<LocalSong> = items.toList()
-
     override fun getItemCount(): Int = items.size
 
     private fun formatDur(ms: Long): String {
         val sec = (ms / 1000L).coerceAtLeast(0L)
-        val m = sec / 60L
-        val s = sec % 60L
-        return String.format(Locale.US, "%d:%02d", m, s)
+        return String.format(Locale.US, "%d:%02d", sec / 60L, sec % 60L)
     }
 
     class SongVH(
@@ -384,8 +763,7 @@ class LocalMusicAdapter(
         fun dp(v: Int) = AppTheme.dp(ctx, v)
 
         val card = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(8), dp(6), dp(8))
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(dp(10), dp(4), dp(10), dp(4))
@@ -421,17 +799,17 @@ class LocalMusicAdapter(
 
         val btnUp = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(34))
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(34))
             AppTheme.attachBounce(this)
         }
         val btnDown = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(34))
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(34))
             AppTheme.attachBounce(this)
         }
         val dragHandle = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(38))
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(38))
         }
 
         card.addView(artBox); card.addView(infoCol); card.addView(btnUp); card.addView(btnDown); card.addView(dragHandle)
@@ -449,11 +827,7 @@ class LocalMusicAdapter(
         holder.card.background = if (isActive) {
             PremiumGlass.rect(
                 if (p.isDark) Color.parseColor("#386366F1") else Color.parseColor("#266366F1"),
-                p.cardBot,
-                Color.parseColor("#AA6366F1"),
-                dp(16).toFloat(),
-                dp(1),
-                p.isDark
+                p.cardBot, Color.parseColor("#AA6366F1"), dp(16).toFloat(), dp(1), p.isDark
             )
         } else {
             PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(16).toFloat(), dp(1), p.isDark)
@@ -507,6 +881,7 @@ class LocalMusicPanelView(
     private val headerBar: LinearLayout
     private val titleTv: TextView
     private val countTv: TextView
+    private val btnFolders: ImageView
     private val btnShuffleAll: ImageView
     private val btnRefresh: ImageView
     private val filterInput: EditText
@@ -518,6 +893,7 @@ class LocalMusicPanelView(
     private val touchHelper: ItemTouchHelper
 
     private val masterSongs = mutableListOf<LocalSong>()
+    private val availableFolders = mutableListOf<FolderInfo>()
     private var filterText = ""
 
     init {
@@ -526,11 +902,10 @@ class LocalMusicPanelView(
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        // Top Bar
         headerBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             elevation = dp(8).toFloat()
-            setPadding(dp(14), dp(8), dp(12), dp(8))
+            setPadding(dp(14), dp(8), dp(10), dp(8))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply {
                 setMargins(dp(10), dp(6), dp(10), dp(6))
             }
@@ -540,29 +915,37 @@ class LocalMusicPanelView(
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleTv = TextView(ctx).apply {
-            text = "Downloaded Music"; textSize = 17f; setTypeface(null, Typeface.BOLD)
+            text = "Downloaded Music"; textSize = 16.5f; setTypeface(null, Typeface.BOLD)
         }
         countTv = TextView(ctx).apply {
-            text = "0 songs • Drag or tap arrows to reorder"; textSize = 11f
+            text = "0 songs • Select folders above"; textSize = 10.5f
         }
         titleCol.addView(titleTv); titleCol.addView(countTv)
 
+        // Folder Picker Icon Button (excludes Call Recordings by default + lets user choose folders!)
+        btnFolders = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                MusicFoldersSheet.show(context, availableFolders.toList(), onApply = { reloadSongs() })
+            }
+        }
         btnShuffleAll = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
             AppTheme.attachBounce(this)
             setOnClickListener { if (masterSongs.isNotEmpty()) onShuffleAll(masterSongs.toList()) }
         }
         btnRefresh = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             AppTheme.attachBounce(this)
             setOnClickListener { reloadSongs() }
         }
-        headerBar.addView(titleCol); headerBar.addView(btnShuffleAll); headerBar.addView(btnRefresh)
+        headerBar.addView(titleCol); headerBar.addView(btnFolders); headerBar.addView(btnShuffleAll); headerBar.addView(btnRefresh)
         col.addView(headerBar)
 
-        // Quick Filter Input
         filterInput = EditText(ctx).apply {
             hint = "Search downloaded songs..."
             textSize = 13.5f; isSingleLine = true
@@ -616,7 +999,6 @@ class LocalMusicPanelView(
         }
         touchHelper.attachToRecyclerView(recycler)
 
-        // Empty / Permission State
         emptyBox = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             setPadding(dp(24), dp(24), dp(24), dp(80))
@@ -624,8 +1006,8 @@ class LocalMusicPanelView(
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         emptyMsgTv = TextView(ctx).apply {
-            text = "No downloaded songs found."
-            textSize = 14f; gravity = Gravity.CENTER
+            text = "No songs found in selected folders."
+            textSize = 13.5f; gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14) }
         }
         btnGrantPerm = IconPillButton(ctx, "Allow Music Access") { onRequestPermission() }.apply {
@@ -640,10 +1022,7 @@ class LocalMusicPanelView(
     }
 
     fun getSongs(): List<LocalSong> = masterSongs.toList()
-
-    fun setPlayingSongId(id: Long) {
-        adapter.setPlayingId(id)
-    }
+    fun setPlayingSongId(id: Long) { adapter.setPlayingId(id) }
 
     fun showPermissionNeeded() {
         recycler.visibility = View.GONE
@@ -655,10 +1034,10 @@ class LocalMusicPanelView(
 
     fun reloadSongs() {
         btnGrantPerm.visibility = View.GONE
-        LocalMusicStore.loadSongsAsync(context) { list ->
-            masterSongs.clear()
-            masterSongs.addAll(list)
-            countTv.text = "${list.size} songs • Drag or tap arrows to reorder"
+        LocalMusicStore.loadLibraryAsync(context) { visible, folders ->
+            masterSongs.clear(); masterSongs.addAll(visible)
+            availableFolders.clear(); availableFolders.addAll(folders)
+            countTv.text = "${visible.size} songs • Call recordings hidden"
             applyFilter()
             onOrderChanged(masterSongs.toList())
         }
@@ -675,7 +1054,7 @@ class LocalMusicPanelView(
             emptyBox.visibility = View.VISIBLE
             btnGrantPerm.visibility = View.GONE
             emptyMsgTv.text = if (masterSongs.isEmpty()) {
-                "No downloaded songs found yet.\nDownload any song from a video and it will appear here!"
+                "No songs in selected folders.\nTap the Folder icon above to choose folders, or download songs from any video."
             } else {
                 "No songs matching \"$filterText\""
             }
@@ -691,6 +1070,8 @@ class LocalMusicPanelView(
         headerBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
         titleTv.setTextColor(p.textPrimary)
         countTv.setTextColor(p.textSecondary)
+        btnFolders.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnFolders.setImageDrawable(UiIcons.folder(dp(18), p.textPrimary))
         btnShuffleAll.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnShuffleAll.setImageDrawable(UiIcons.shuffle(dp(18), p.textPrimary))
         btnRefresh.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)

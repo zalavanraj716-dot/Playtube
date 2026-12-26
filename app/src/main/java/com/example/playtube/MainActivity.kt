@@ -224,6 +224,8 @@ class MainActivity : AppCompatActivity() {
     private var isLocalMiniHidden = false
     private val localPlaylist = mutableListOf<LocalSong>()
     private var localCurrentIdx = -1
+    private val capturedStreamUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private var nativeSleepRunnable: Runnable? = null
     private var isPopupDocked = false
     private var popupDockedLeft = false
     private var isInPipMode = false
@@ -619,6 +621,7 @@ class MainActivity : AppCompatActivity() {
                 val q = AppPrefs.getQuality(this)
                 val ms = AppPrefs.getSleepMinutes(this) * 60_000L
                 playerWebView.evaluateJavascript("window.__ptPrefQuality='$q';window.__ptSleepMs=$ms;window.__ptSleepStart=Date.now();window.__ptLastAppliedVid='';", null)
+                scheduleNativeSleepTimer(AppPrefs.getSleepMinutes(this))
                 PlayBridge.timerResetter?.invoke()
                 refreshMusicAndActionUi()
                 if (FeedPersonalizer.consumeResetFlag()) { currentSearchQuery = ""; loadChip("All", forceRefresh = true) }
@@ -1854,6 +1857,20 @@ class MainActivity : AppCompatActivity() {
         refreshMusicAndActionUi()
     }
 
+    private fun scheduleNativeSleepTimer(mins: Int) {
+        nativeSleepRunnable?.let { mainHandler.removeCallbacks(it) }
+        nativeSleepRunnable = null
+        if (mins <= 0) return
+        val r = Runnable {
+            AppPrefs.setSleepMinutes(this, 0)
+            executeMediaCommand("PAUSE", 0L)
+            Toast.makeText(this, "Sleep Timer ended — Playback paused", Toast.LENGTH_SHORT).show()
+            refreshMusicAndActionUi()
+        }
+        nativeSleepRunnable = r
+        mainHandler.postDelayed(r, mins * 60_000L)
+    }
+
     private fun cycleQuickSleepTimer() {
         val cur = AppPrefs.getSleepMinutes(this)
         val next = when {
@@ -1865,6 +1882,7 @@ class MainActivity : AppCompatActivity() {
         AppPrefs.setSleepMinutes(this, next)
         val ms = next * 60_000L
         playerWebView.evaluateJavascript("window.__ptSleepMs=$ms;window.__ptSleepStart=Date.now();", null)
+        scheduleNativeSleepTimer(next)
         PlayBridge.timerResetter?.invoke()
         Toast.makeText(this, if (next > 0) "Sleep Timer: ${next}m" else "Sleep Timer: OFF", Toast.LENGTH_SHORT).show()
         refreshMusicAndActionUi()
@@ -1908,19 +1926,38 @@ class MainActivity : AppCompatActivity() {
         pillSleep.update(UiIcons.moon(dp(14), pillFg(sleepOn)), if (sleepOn) "${sleepMins}m" else "Sleep", pillFg(sleepOn), pillBg(sleepOn))
 
         if (::musicModeView.isInitialized) {
-            musicModeView.updateState(
-                videoId = vid,
-                title = currentWatchTitle.ifBlank { PlayBridge.title },
-                channel = PlayBridge.artist,
-                playing = PlayBridge.isPlaying,
-                posMs = PlayBridge.positionMs,
-                durMs = PlayBridge.durationMs,
-                isFav = isFav,
-                shuffle = isShuffleEnabled,
-                repeat = repeatMode,
-                autoPlay = isAutoPlayEnabled,
-                sleepMins = sleepMins
-            )
+            if (isPlayingLocalAudio) {
+                val song = LocalAudioPlayer.currentSong()
+                if (song != null) {
+                    musicModeView.updateState(
+                        videoId = "local_${song.id}",
+                        title = song.title,
+                        channel = song.artist,
+                        playing = LocalAudioPlayer.isPlaying(),
+                        posMs = LocalAudioPlayer.positionMs(),
+                        durMs = LocalAudioPlayer.durationMs(),
+                        isFav = false,
+                        shuffle = isShuffleEnabled,
+                        repeat = repeatMode,
+                        autoPlay = isAutoPlayEnabled,
+                        sleepMins = sleepMins
+                    )
+                }
+            } else {
+                musicModeView.updateState(
+                    videoId = vid,
+                    title = currentWatchTitle.ifBlank { PlayBridge.title },
+                    channel = PlayBridge.artist,
+                    playing = PlayBridge.isPlaying,
+                    posMs = PlayBridge.positionMs,
+                    durMs = PlayBridge.durationMs,
+                    isFav = isFav,
+                    shuffle = isShuffleEnabled,
+                    repeat = repeatMode,
+                    autoPlay = isAutoPlayEnabled,
+                    sleepMins = sleepMins
+                )
+            }
         }
     }
 
@@ -2147,6 +2184,9 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                     val u = request?.url?.toString().orEmpty()
+                    if (u.contains("googlevideo.com/videoplayback") && capturedStreamUrls.size < 24) {
+                        capturedStreamUrls.add(u)
+                    }
                     return if (PlayTubeAdBlocker.isAdOrTrackerUrl(u)) PlayTubeAdBlocker.emptyResponse() else super.shouldInterceptRequest(view, request)
                 }
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean =
@@ -2357,7 +2397,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { shareCurrentVideo() }
         }
         metaRow.addView(watchAvatarBox); metaRow.addView(watchChannelView)
-        metaRow.addView(btnWatchDownload); metaRow.addView(btnWatchSettings); metaRow.addView(btnWatchMinimize); metaRow.addView(btnWatchShare)
+        metaRow.addView(btnWatchDownload); metaRow.addView(btnWatchMinimize); metaRow.addView(btnWatchShare)
         watchMetaCard.addView(metaRow)
 
         // YouTube + Samsung Music Quick Action Pill Bar
@@ -2382,7 +2422,7 @@ class MainActivity : AppCompatActivity() {
         pillRepeat = makeWatchPill("Repeat") { cycleRepeatMode() }
         pillAutoplay = makeWatchPill("Autoplay") { toggleAutoPlayMode() }
         pillSleep = makeWatchPill("Sleep") { cycleQuickSleepTimer() }
-        actionRow.addView(pillMusicMode); actionRow.addView(pillDownload); actionRow.addView(pillFavorite); actionRow.addView(pillEq)
+        actionRow.addView(pillMusicMode); actionRow.addView(pillFavorite); actionRow.addView(pillEq)
         actionRow.addView(pillShuffle); actionRow.addView(pillRepeat); actionRow.addView(pillAutoplay); actionRow.addView(pillSleep)
         actionScroll.addView(actionRow)
         watchMetaCard.addView(actionScroll)
@@ -2463,7 +2503,16 @@ class MainActivity : AppCompatActivity() {
             onToggleFavorite = { toggleFavoriteCurrent() },
             onOpenEqualizer = { SoundEffectsEngine.showEqualizerSheet(this) { refreshMusicAndActionUi() } },
             onOpenAudioOutput = { AudioOutputSheet.show(this) },
-            onOpenQueue = { openQueuePopup() },
+            onOpenQueue = {
+                if (isPlayingLocalAudio) {
+                    val curId = LocalAudioPlayer.currentSong()?.id ?: -1L
+                    LocalQueueSheet.show(this, localPlaylist.toList(), curId) { picked ->
+                        playLocalSong(picked, localPlaylist.toList(), openFullPanel = true)
+                    }
+                } else {
+                    openQueuePopup()
+                }
+            },
             onCycleSleep = { cycleQuickSleepTimer() },
             onToggleAutoPlay = { toggleAutoPlayMode() },
             onOpenVideoSettings = { playerWebView.evaluateJavascript("window.__ptOpenNativeSettings&&window.__ptOpenNativeSettings();", null) },
@@ -2858,6 +2907,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (!inPipNow && customFullscreenView != null) exitLegacyCustomFullscreen()
+        capturedStreamUrls.clear()
         isPlayerVisible = true
         isPopupMode = false
         isPopupDocked = false
@@ -3189,12 +3239,12 @@ class MainActivity : AppCompatActivity() {
             }
             "NEXT" -> playNextSmart()
             "PREV" -> {
-                if (PlayBridge.positionMs <= 4000L && sessionHistory.isNotEmpty()) {
+                if (sessionHistory.isNotEmpty()) {
                     val prev = sessionHistory.removeLast()
                     openVideoInPlayer("https://m.youtube.com/watch?v=${prev.id}", prev, recordHistory = false)
                 } else {
                     PlayBridge.updatePositionImmediate(0L)
-                    playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.currentTime=0;}})();", null)
+                    playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.currentTime=0;if(window.__ptSafePlay)window.__ptSafePlay();}})();", null)
                     if (isMusicMode) refreshMusicAndActionUi()
                 }
             }
@@ -3366,9 +3416,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showVideoOptions(item: VideoItem) {
-        VideoOptionsSheet.show(
-            this,
-            item,
+        val isFav = MusicPrefs.isFavorite(this, item.id)
+        SmartVideoOptionsSheet.show(
+            ctx = this,
+            item = item,
+            isFav = isFav,
             onPlayNext = {
                 playQueue.removeAll { it.id == item.id }
                 playQueue.add(0, item)
@@ -3381,11 +3433,30 @@ class MainActivity : AppCompatActivity() {
                 updateQueueBadge()
                 Toast.makeText(this, "Added to Queue (${playQueue.size})", Toast.LENGTH_SHORT).show()
             },
+            onToggleFavorite = {
+                val saved = MusicPrefs.toggleFavorite(this, item)
+                Toast.makeText(this, if (saved) "Saved to Favorites" else "Removed from Favorites", Toast.LENGTH_SHORT).show()
+                refreshMusicAndActionUi()
+            },
+            onDownload = {
+                val cap = if (item.id == currentWatchVid) capturedStreamUrls.toList() else emptyList()
+                DownloadSheet.show(
+                    ctx = this,
+                    videoId = item.id,
+                    title = item.title,
+                    artist = item.channel,
+                    thumbUrl = item.thumbUrl,
+                    capturedWebUrls = cap,
+                    onAudioSaved = { if (hasLocalAudioPermission()) localMusicPanel.reloadSongs() },
+                    onDismiss = { if (inAnyFullscreen()) applyFullscreenCutout(true) }
+                )
+            },
             onShare = {
                 InstagramShareSheet.show(this, item.id, item.title, item.channel, item.thumbUrl) {
                     if (inAnyFullscreen()) applyFullscreenCutout(true)
                 }
-            }
+            },
+            onDismiss = { if (inAnyFullscreen()) applyFullscreenCutout(true) }
         )
     }
 
@@ -3547,6 +3618,7 @@ class MainActivity : AppCompatActivity() {
     private fun stopLocalAudioOnly() {
         isPlayingLocalAudio = false
         isLocalMiniHidden = false
+        nativeSleepRunnable?.let { mainHandler.removeCallbacks(it) }
         LocalAudioPlayer.stop()
         PlayBridge.localArtwork = null
         localMusicPanel.setPlayingSongId(-1L)
@@ -3563,6 +3635,10 @@ class MainActivity : AppCompatActivity() {
         if (repeatMode == RepeatMode.ONE) {
             LocalAudioPlayer.seekTo(0L)
             LocalAudioPlayer.resume()
+            return
+        }
+        if (!isAutoPlayEnabled && repeatMode == RepeatMode.OFF) {
+            LocalAudioPlayer.pause()
             return
         }
         if (localPlaylist.isEmpty()) return
@@ -3639,6 +3715,7 @@ class MainActivity : AppCompatActivity() {
                     artist = artist,
                     thumbUrl = thumb,
                     fallbackStreamingJson = streamingJson,
+                    capturedWebUrls = capturedStreamUrls.toList(),
                     onAudioSaved = {
                         if (hasLocalAudioPermission()) localMusicPanel.reloadSongs()
                     },

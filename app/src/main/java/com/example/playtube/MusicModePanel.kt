@@ -438,6 +438,21 @@ object UiIcons {
         c.drawLine(ox + s * 0.76f, oy + s * 0.38f, ox + s * 0.50f, oy + s * 0.66f, sp)
     }
 
+    fun folder(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.095f)
+        val path = Path().apply {
+            moveTo(ox + s * 0.14f, oy + s * 0.30f)
+            lineTo(ox + s * 0.14f, oy + s * 0.78f)
+            lineTo(ox + s * 0.86f, oy + s * 0.78f)
+            lineTo(ox + s * 0.86f, oy + s * 0.34f)
+            lineTo(ox + s * 0.50f, oy + s * 0.34f)
+            lineTo(ox + s * 0.40f, oy + s * 0.22f)
+            lineTo(ox + s * 0.14f, oy + s * 0.22f)
+            close()
+        }
+        c.drawPath(path, sp)
+    }
+
     fun dragHandle(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
         val sp = strokePaint(color, s, 0.10f)
         c.drawLine(ox + s * 0.22f, oy + s * 0.32f, ox + s * 0.78f, oy + s * 0.32f, sp)
@@ -1586,7 +1601,7 @@ class MusicModeView(
         val p = AppTheme.of(context)
         if (title.isNotBlank()) titleTv.text = title
         if (channel.isNotBlank()) artistTv.text = channel
-        if (videoId.length == 11 && videoId != lastArtVid) {
+        if (!isLocalTrackMode && videoId.length == 11 && videoId != lastArtVid) {
             lastArtVid = videoId
             ThumbLoader.load("https://i.ytimg.com/vi/$videoId/hqdefault.jpg", artImg)
         }
