@@ -122,10 +122,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bottomPill: LinearLayout
     private lateinit var navHomeTab: LinearLayout
     private lateinit var navMusicTab: LinearLayout
+    private lateinit var navDownloadTab: LinearLayout
     private lateinit var navHomeIcon: ImageView
     private lateinit var navHomeLabel: TextView
     private lateinit var navMusicIcon: ImageView
     private lateinit var navMusicLabel: TextView
+    private lateinit var navDownloadIcon: ImageView
+    private lateinit var navDownloadLabel: TextView
+    private lateinit var downloadHubPanel: DownloadHubPanelView
+    private val watchDlProgressListener: () -> Unit = { updateWatchDownloadRing() }
     private lateinit var localMusicPanel: LocalMusicPanelView
     private lateinit var localMiniBar: LinearLayout
     private lateinit var localMiniArt: ImageView
@@ -165,7 +170,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var watchDescView: TextView
     private lateinit var btnWatchSettings: ImageView
     private lateinit var btnWatchMinimize: ImageView
-    private lateinit var btnWatchDownload: ImageView
+    private lateinit var btnWatchDownload: CircularDownloadButton
     private lateinit var btnWatchMusic: ImageView
     private lateinit var btnWatchShare: ImageView
     private lateinit var pillMusicMode: IconPillButton
@@ -294,6 +299,7 @@ class MainActivity : AppCompatActivity() {
         TouchSoundEngine.init(this)
         YtDlpEngine.warmup(this)
         setupLocalAudioCallbacks()
+        DownloadProgressBus.addListener(watchDlProgressListener)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -675,7 +681,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setBrowseBarsVisible(show: Boolean, animate: Boolean) {
-        if (activeTab == "music") return
+        if (activeTab == "music" || activeTab == "download") return
         if (browseBarsVisible == show && animate) return
         browseBarsVisible = show
         val headerH = (if (browseHeaderBox.height > 0) browseHeaderBox.height else dp(112)).toFloat()
@@ -728,7 +734,7 @@ class MainActivity : AppCompatActivity() {
             feedRecycler.setPadding(dp(6), dp(6), dp(6), dp(18))
             feedShimmer.setPadding(0, dp(6), 0, 0)
             swipeRefresh.setProgressViewOffset(false, dp(8), dp(60))
-            if (activeTab != "music") setBrowseBarsVisible(false, animate)
+            if (activeTab != "music" && activeTab != "download") setBrowseBarsVisible(false, animate)
         } else {
             if (curLm == null || curLm is GridLayoutManager) {
                 feedRecycler.layoutManager = LinearLayoutManager(this)
@@ -742,7 +748,7 @@ class MainActivity : AppCompatActivity() {
             }
             applyPortPad()
             browseHeaderBox.post { if (!isLandscapeNow()) applyPortPad() }
-            if (activeTab != "music") setBrowseBarsVisible(true, animate)
+            if (activeTab != "music" && activeTab != "download") setBrowseBarsVisible(true, animate)
         }
     }
 
@@ -979,6 +985,21 @@ class MainActivity : AppCompatActivity() {
         }
         nativeShell.addView(localMusicPanel)
 
+        downloadHubPanel = DownloadHubPanelView(
+            ctx = this,
+            onAudioSaved = { if (hasLocalAudioPermission()) localMusicPanel.reloadSongs() },
+            onPlayYouTubeUrl = { ytUrl ->
+                showHomeTabUi()
+                updateNavTabs("home")
+                openVideoInPlayer(ytUrl)
+            }
+        ).apply {
+            visibility = View.GONE
+            elevation = dp(9).toFloat()
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        nativeShell.addView(downloadHubPanel)
+
         // Soft shadow scrim behind bottom mini-player so it visually pops over the light/dark song list!
         localMiniShadow = View(this).apply {
             visibility = View.GONE
@@ -1082,7 +1103,7 @@ class MainActivity : AppCompatActivity() {
                 outlineAmbientShadowColor = Color.parseColor("#66000000")
                 outlineSpotShadowColor = Color.parseColor("#88000000")
             }
-            layoutParams = FrameLayout.LayoutParams(dp(218), dp(54), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(288), dp(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 bottomMargin = dp(8)
             }
         }
@@ -1135,7 +1156,19 @@ class MainActivity : AppCompatActivity() {
         }
         navMusicTab = musicTab; navMusicIcon = mIcon; navMusicLabel = mLbl
 
-        bottomPill.addView(homeTab); bottomPill.addView(musicTab)
+        val (dlTab, dIcon, dLbl) = makeNavTab("Download") {
+            closeSearchOverlay()
+            if (isPlayerVisible && !isPopupMode && !isHiddenBgAudio) {
+                if (playerWebView.url.orEmpty().contains("/shorts/")) closePlayer()
+                else enterInAppPopup()
+            }
+            if (isMusicMode) setMusicMode(false)
+            updateNavTabs("download")
+            openDownloadTab()
+        }
+        navDownloadTab = dlTab; navDownloadIcon = dIcon; navDownloadLabel = dLbl
+
+        bottomPill.addView(homeTab); bottomPill.addView(musicTab); bottomPill.addView(dlTab)
         nativeShell.addView(bottomPill)
         rootContainer.addView(nativeShell)
     }
@@ -1159,11 +1192,11 @@ class MainActivity : AppCompatActivity() {
         topTitle.setTextColor(p.textPrimary)
         btnNowPlayingBg.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#FF3B5C"), Color.parseColor("#6366F1"))).apply { shape = GradientDrawable.OVAL; setStroke(dp(1), Color.parseColor("#88FFFFFF")) }
         btnNowPlayingBg.setImageDrawable(UiIcons.musicNote(dp(18), Color.WHITE))
-        btnFavorites.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnFavorites.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnFavorites.setImageDrawable(UiIcons.heart(dp(18), Color.parseColor("#FF3B5C"), true))
-        btnSearch.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnSearch.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnSearch.setImageDrawable(AppIcons.search(dp(19), p.textPrimary))
-        btnSettings.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnSettings.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnSettings.setImageDrawable(AppIcons.settings(dp(19), p.textPrimary))
         chipScroll.setBackgroundColor(Color.TRANSPARENT)
         swipeRefresh.setProgressBackgroundColorSchemeColor(if (p.isDark) Color.parseColor("#20202C") else Color.WHITE)
@@ -1207,12 +1240,13 @@ class MainActivity : AppCompatActivity() {
         btnWatchSettings.setImageDrawable(AppIcons.settings(dp(17), p.textPrimary))
         btnWatchMinimize.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnWatchMinimize.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
-        btnWatchDownload.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
-        btnWatchDownload.setImageDrawable(UiIcons.download(dp(17), p.textPrimary))
-        btnWatchMusic.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnWatchDownload.applyTheme()
+        btnWatchMusic.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnWatchMusic.setImageDrawable(UiIcons.musicNote(dp(17), p.textPrimary))
-        btnWatchShare.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnWatchShare.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnWatchShare.setImageDrawable(AppIcons.share(dp(17), p.textPrimary))
+        btnWatchMinimize.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
+        downloadHubPanel.applyTheme()
         localMusicPanel.applyTheme()
         localMiniShadow.background = GradientDrawable(
             GradientDrawable.Orientation.BOTTOM_TOP,
@@ -1251,6 +1285,7 @@ class MainActivity : AppCompatActivity() {
         val p = AppTheme.of(this)
         val homeActive = (tab == "home")
         val musicActive = (tab == "music")
+        val dlActive = (tab == "download")
 
         fun activeCapsule(): Drawable = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1266,6 +1301,7 @@ class MainActivity : AppCompatActivity() {
         if (::navHomeTab.isInitialized) {
             navHomeTab.background = if (homeActive) activeCapsule() else null
             navMusicTab.background = if (musicActive) activeCapsule() else null
+            navDownloadTab.background = if (dlActive) activeCapsule() else null
         }
 
         navHomeIcon.setImageDrawable(AppIcons.home(dp(21), homeActive, if (homeActive) activeCol else mutedCol))
@@ -1276,10 +1312,14 @@ class MainActivity : AppCompatActivity() {
         navMusicLabel.setTextColor(if (musicActive) activeCol else mutedCol)
         navMusicLabel.setTypeface(null, if (musicActive) Typeface.BOLD else Typeface.NORMAL)
 
+        navDownloadIcon.setImageDrawable(UiIcons.download(dp(20), if (dlActive) activeCol else mutedCol))
+        navDownloadLabel.setTextColor(if (dlActive) activeCol else mutedCol)
+        navDownloadLabel.setTypeface(null, if (dlActive) Typeface.BOLD else Typeface.NORMAL)
+
 
 
         if (animate) {
-            val popIcon = if (musicActive) navMusicIcon else navHomeIcon
+            val popIcon = when { musicActive -> navMusicIcon; dlActive -> navDownloadIcon; else -> navHomeIcon }
             popIcon.animate().cancel()
             popIcon.scaleX = 0.78f; popIcon.scaleY = 0.78f
             popIcon.animate().scaleX(1f).scaleY(1f).setDuration(240L).setInterpolator(OvershootInterpolator(2.0f)).start()
@@ -2547,24 +2587,22 @@ class MainActivity : AppCompatActivity() {
         }
         btnWatchMinimize = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             AppTheme.attachBounce(this); setOnClickListener { enterInAppPopup() }
         }
-        btnWatchDownload = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
-            AppTheme.attachBounce(this)
+        btnWatchDownload = CircularDownloadButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(7) }
             setOnClickListener { openDownloadSheetForCurrent() }
         }
         btnWatchMusic = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(7) }
             AppTheme.attachBounce(this)
             setOnClickListener { setMusicMode(true) }
         }
         btnWatchShare = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(7) }
             AppTheme.attachBounce(this)
             setOnClickListener { shareCurrentVideo() }
         }
@@ -2977,7 +3015,7 @@ class MainActivity : AppCompatActivity() {
                         val curUrl = playerWebView.url.orEmpty()
                         if (curUrl.contains("/shorts/")) closePlayer() else enterInAppPopup()
                     }
-                    activeTab == "music" -> {
+                    activeTab == "music" || activeTab == "download" -> {
                         showHomeTabUi()
                         updateNavTabs("home")
                     }
@@ -3120,6 +3158,7 @@ class MainActivity : AppCompatActivity() {
             watchTitleView.maxLines = 2
             watchDescView.visibility = View.GONE
             setWatchHeaderVisible(true, animate = false)
+            updateWatchDownloadRing()
             watchChannelView.text = item?.meta?.ifBlank { item.channel } ?: "YouTube"
             watchAvatarLetter.text = item?.channel?.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
             ThumbLoader.load(item?.channelThumbUrl.orEmpty(), watchAvatarImg)
@@ -3721,6 +3760,7 @@ class MainActivity : AppCompatActivity() {
     private fun showHomeTabUi() {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(rootContainer.windowToken, 0)
         localMusicPanel.visibility = View.GONE
+        downloadHubPanel.visibility = View.GONE
         swipeRefresh.visibility = View.VISIBLE
         if (!isLandscapeNow() || browseBarsVisible) {
             browseHeaderBox.visibility = View.VISIBLE
@@ -3737,7 +3777,39 @@ class MainActivity : AppCompatActivity() {
         waterRippleOverlay.bringToFront()
     }
 
+    private fun openDownloadTab() {
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(rootContainer.windowToken, 0)
+        swipeRefresh.visibility = View.GONE
+        browseHeaderBox.visibility = View.GONE
+        localMusicPanel.visibility = View.GONE
+        downloadHubPanel.visibility = View.VISIBLE
+        downloadHubPanel.bringToFront()
+        downloadHubPanel.refreshDownloads()
+        if (localMiniBar.visibility == View.VISIBLE) {
+            localMiniShadow.bringToFront()
+            localMiniBar.bringToFront()
+        }
+        bottomPill.animate().cancel()
+        bottomPill.visibility = View.VISIBLE
+        bottomPill.translationY = 0f
+        bottomPill.alpha = 1f
+        bottomPill.bringToFront()
+        waterRippleOverlay.bringToFront()
+    }
+
+    private fun updateWatchDownloadRing() {
+        if (!::btnWatchDownload.isInitialized) return
+        val key = currentWatchVid.ifBlank { PlayBridge.videoId }
+        val st = DownloadProgressBus.getStateForKey(key)
+        if (st != null && st.active) {
+            btnWatchDownload.setProgressState(true, st.percent)
+        } else {
+            btnWatchDownload.setProgressState(false, 0)
+        }
+    }
+
     private fun openLocalMusicTab() {
+        downloadHubPanel.visibility = View.GONE
         swipeRefresh.visibility = View.GONE
         browseHeaderBox.visibility = View.GONE
         localMusicPanel.visibility = View.VISIBLE
@@ -3864,6 +3936,7 @@ class MainActivity : AppCompatActivity() {
         isPlayingLocalAudio = false
         isLocalMiniHidden = false
         nativeSleepRunnable?.let { mainHandler.removeCallbacks(it) }
+        DownloadProgressBus.removeListener(watchDlProgressListener)
         LocalAudioPlayer.stop()
         PlayBridge.localArtwork = null
         localMusicPanel.setPlayingSongId(-1L)

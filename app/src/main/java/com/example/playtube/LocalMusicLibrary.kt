@@ -135,6 +135,15 @@ object LocalArtLoader {
         } catch (_: Throwable) { src }
     }
 
+    fun loadBitmapOnly(ctx: Context, song: LocalSong, onBitmap: (Bitmap?) -> Unit) {
+        cache.get(song.id)?.let { onBitmap(it); return }
+        executor.execute {
+            val bmp = decodeArt(ctx.applicationContext, song)
+            if (bmp != null) cache.put(song.id, bmp)
+            mainHandler.post { onBitmap(bmp) }
+        }
+    }
+
     fun load(ctx: Context, song: LocalSong, target: ImageView, onBitmap: ((Bitmap?) -> Unit)? = null) {
         target.tag = song.id
         cache.get(song.id)?.let { bmp ->
@@ -1340,9 +1349,9 @@ class LocalMusicPanelView(
         heroCard.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
         titleTv.setTextColor(p.textPrimary)
         countTv.setTextColor(p.textSecondary)
-        btnFolders.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnFolders.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(12).toFloat(), dp(1), p.isDark)
         btnFolders.setImageDrawable(UiIcons.folder(dp(18), p.textPrimary))
-        btnRefresh.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnRefresh.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(12).toFloat(), dp(1), p.isDark)
         btnRefresh.setImageDrawable(ExtraIcons.refresh(dp(18), p.textPrimary))
 
         btnPlayAllPill.update(

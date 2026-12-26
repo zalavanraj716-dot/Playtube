@@ -42,8 +42,10 @@ import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 
 data class DownloadOption(
     val label: String,
@@ -57,6 +59,79 @@ data class DownloadOption(
     val approxBytes: Long,
     val height: Int
 )
+
+data class ResolvedMediaInfo(
+    val url: String,
+    val title: String,
+    val artist: String,
+    val thumbUrl: String,
+    val options: List<DownloadOption>
+)
+
+data class DownloadProgressState(
+    val jobId: Int,
+    val mediaKey: String,
+    val title: String,
+    val qualityLabel: String,
+    val isAudio: Boolean,
+    val percent: Int,
+    val downloadedMb: Double,
+    val totalMb: Double,
+    val remainingMb: Double,
+    val speedText: String,
+    val etaText: String,
+    val statusText: String,
+    val active: Boolean,
+    val done: Boolean,
+    val failed: Boolean
+)
+
+// Live Download Progress & History Bus (drives Circular Watch Button, Notification & Download Tab)
+object DownloadProgressBus {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val activeMap = LinkedHashMap<Int, DownloadProgressState>()
+    private val recentCompleted = mutableListOf<DownloadProgressState>()
+
+    fun addListener(l: () -> Unit) {
+        if (!listeners.contains(l)) listeners.add(l)
+    }
+
+    fun removeListener(l: () -> Unit) {
+        listeners.remove(l)
+    }
+
+    fun publish(state: DownloadProgressState) {
+        synchronized(this) {
+            if (state.active) {
+                activeMap[state.jobId] = state
+            } else {
+                activeMap.remove(state.jobId)
+                recentCompleted.removeAll { it.jobId == state.jobId }
+                recentCompleted.add(0, state)
+                if (recentCompleted.size > 25) recentCompleted.removeAt(recentCompleted.lastIndex)
+            }
+        }
+        mainHandler.post {
+            listeners.forEach { try { it() } catch (_: Throwable) {} }
+        }
+    }
+
+    fun getActiveDownloads(): List<DownloadProgressState> = synchronized(this) {
+        activeMap.values.toList().reversed()
+    }
+
+    fun getRecentDownloads(): List<DownloadProgressState> = synchronized(this) {
+        recentCompleted.toList()
+    }
+
+    fun getStateForKey(key: String): DownloadProgressState? = synchronized(this) {
+        if (key.isNotBlank()) {
+            activeMap.values.lastOrNull { it.mediaKey == key }?.let { return it }
+        }
+        activeMap.values.lastOrNull()
+    }
+}
 
 object YtDlpEngine {
     private const val PREF = "playtube_ytdlp_prefs"
@@ -123,6 +198,22 @@ object YtDlpEngine {
 object YoutubeStreamExtractor {
     private val executor = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val urlRegex = Regex("https?://[^\\s\"'<>]+")
+
+    fun extractFirstUrl(raw: String): String {
+        val m = urlRegex.find(raw.trim())
+        return m?.value?.trimEnd('.', ',', ')', ']', ';') ?: raw.trim()
+    }
+
+    fun isYouTubeUrl(url: String): Boolean {
+        val low = url.lowercase(Locale.US)
+        return low.contains("youtube.com/") || low.contains("youtu.be/") || low.contains("music.youtube.com/")
+    }
+
+    fun extractYouTubeId(url: String): String {
+        val m = Regex("(?:v=|youtu\\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})").find(url)
+        return m?.groupValues?.getOrNull(1).orEmpty()
+    }
 
     private fun defaultPresetOptions(): List<DownloadOption> = listOf(
         DownloadOption(
@@ -150,10 +241,10 @@ object YoutubeStreamExtractor {
             height = 0
         ),
         DownloadOption(
-            label = "1080p Full HD MP4",
-            subLabel = "H.264 + AAC • Movies/PlayTube",
+            label = "Best Quality Video (MP4)",
+            subLabel = "Highest Available • Movies/PlayTube",
             isAudio = false,
-            formatSelector = "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
+            formatSelector = "bestvideo[vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo+bestaudio/best",
             audioCodec = null,
             audioQuality = null,
             mimeType = "video/mp4",
@@ -184,45 +275,53 @@ object YoutubeStreamExtractor {
             ext = "mp4",
             approxBytes = 0L,
             height = 480
-        ),
-        DownloadOption(
-            label = "360p MP4",
-            subLabel = "Data Saver • Movies/PlayTube",
-            isAudio = false,
-            formatSelector = "bestvideo[height<=360]+bestaudio/best[height<=360]/best",
-            audioCodec = null,
-            audioQuality = null,
-            mimeType = "video/mp4",
-            ext = "mp4",
-            approxBytes = 0L,
-            height = 360
         )
     )
 
-    fun fetchOptions(ctx: Context, videoId: String, onResult: (List<DownloadOption>) -> Unit) {
+    fun fetchMediaInfoAndOptions(
+        ctx: Context,
+        targetUrl: String,
+        hintTitle: String = "",
+        hintArtist: String = "",
+        hintThumb: String = "",
+        onResult: (ResolvedMediaInfo) -> Unit
+    ) {
         val appCtx = ctx.applicationContext
+        val cleanUrl = extractFirstUrl(targetUrl)
         executor.execute {
             if (!YtDlpEngine.ensureInitialized(appCtx)) {
-                mainHandler.post { onResult(defaultPresetOptions()) }
+                mainHandler.post {
+                    onResult(ResolvedMediaInfo(cleanUrl, hintTitle.ifBlank { "Media" }, hintArtist, hintThumb, defaultPresetOptions()))
+                }
                 return@execute
             }
             YtDlpEngine.maybeAutoUpdate(appCtx, force = false)
 
-            var parsed = queryFormatsWithYtDlp(videoId)
-            if (parsed.isEmpty()) {
-                // Auto-update yt-dlp once and retry if extraction returned empty
+            var info = queryInfoWithYtDlp(cleanUrl, hintTitle, hintArtist, hintThumb)
+            if (info == null) {
                 if (YtDlpEngine.maybeAutoUpdate(appCtx, force = true)) {
-                    parsed = queryFormatsWithYtDlp(videoId)
+                    info = queryInfoWithYtDlp(cleanUrl, hintTitle, hintArtist, hintThumb)
                 }
             }
-            val finalOpts = if (parsed.isNotEmpty()) parsed else defaultPresetOptions()
-            mainHandler.post { onResult(finalOpts) }
+            val finalInfo = info ?: ResolvedMediaInfo(
+                cleanUrl,
+                hintTitle.ifBlank { "Shared Video" },
+                hintArtist.ifBlank { UriHostHelper.hostLabel(cleanUrl) },
+                hintThumb,
+                defaultPresetOptions()
+            )
+            mainHandler.post { onResult(finalInfo) }
         }
     }
 
-    private fun queryFormatsWithYtDlp(videoId: String): List<DownloadOption> {
+    private fun queryInfoWithYtDlp(
+        targetUrl: String,
+        hintTitle: String,
+        hintArtist: String,
+        hintThumb: String
+    ): ResolvedMediaInfo? {
         return try {
-            val req = YoutubeDLRequest("https://www.youtube.com/watch?v=$videoId").apply {
+            val req = YoutubeDLRequest(targetUrl).apply {
                 addOption("--dump-single-json")
                 addOption("--no-playlist")
                 addOption("--no-warnings")
@@ -232,11 +331,17 @@ object YoutubeStreamExtractor {
             val res = YoutubeDL.getInstance().execute(req)
             val raw = res.out.trim()
             val start = raw.indexOf('{')
-            if (start < 0) return emptyList()
+            if (start < 0) return null
             val root = JSONObject(raw.substring(start))
-            parseYtDlpJson(root)
+            val title = root.optString("title").trim().ifBlank { hintTitle.ifBlank { "Downloaded Media" } }
+            val artist = root.optString("uploader").trim()
+                .ifBlank { root.optString("channel").trim() }
+                .ifBlank { hintArtist.ifBlank { UriHostHelper.hostLabel(targetUrl) } }
+            val thumb = root.optString("thumbnail").trim().ifBlank { hintThumb }
+            val opts = parseYtDlpJson(root)
+            ResolvedMediaInfo(targetUrl, title, artist, thumb, opts)
         } catch (_: Throwable) {
-            emptyList()
+            null
         }
     }
 
@@ -249,7 +354,7 @@ object YoutubeStreamExtractor {
         var bestOpusKbps = 0
         var bestOpusSize = 0L
 
-        data class VidInfo(val height: Int, val fps: Int, val size: Long, val isAvc: Boolean)
+        data class VidInfo(val height: Int, val fps: Int, val size: Long, val isAvc: Boolean, val hasAudio: Boolean)
         val videoByHeight = LinkedHashMap<Int, VidInfo>()
 
         for (i in 0 until formats.length()) {
@@ -264,7 +369,6 @@ object YoutubeStreamExtractor {
             else if (durationSec > 0.0 && tbr > 0.0) ((tbr * 1000.0 / 8.0) * durationSec).toLong()
             else 0L
 
-            // Audio-only streams
             if ((vcodec == "none" || vcodec.isBlank()) && acodec != "none" && acodec.isNotBlank()) {
                 val kbps = abr.toInt().coerceAtLeast(32)
                 if (ext == "m4a" || acodec.contains("mp4a")) {
@@ -280,15 +384,15 @@ object YoutubeStreamExtractor {
                 }
             }
 
-            // Video streams
             if (vcodec != "none" && vcodec.isNotBlank()) {
                 val h = f.optInt("height", 0)
                 if (h !in 240..2160) continue
                 val fps = f.optInt("fps", 30)
                 val isAvc = vcodec.startsWith("avc") || vcodec.contains("h264")
+                val hasAud = acodec != "none" && acodec.isNotBlank()
                 val prev = videoByHeight[h]
                 if (prev == null || (isAvc && !prev.isAvc) || (isAvc == prev.isAvc && estBytes > prev.size)) {
-                    videoByHeight[h] = VidInfo(h, fps, estBytes, isAvc)
+                    videoByHeight[h] = VidInfo(h, fps, estBytes, isAvc, hasAud)
                 }
             }
         }
@@ -343,17 +447,21 @@ object YoutubeStreamExtractor {
 
         val allowedHeights = listOf(2160, 1440, 1080, 720, 480, 360, 240)
         val videoList = mutableListOf<DownloadOption>()
+        val usedHeights = HashSet<Int>()
         for (targetH in allowedHeights) {
-            val match = videoByHeight.values.firstOrNull { kotlin.math.abs(it.height - targetH) <= 40 } ?: continue
+            val match = videoByHeight.values.firstOrNull { abs(it.height - targetH) <= 55 && it.height !in usedHeights } ?: continue
+            usedHeights.add(match.height)
             val h = match.height
             val qLbl = when {
                 h >= 2100 -> "4K (2160p)"
                 h >= 1400 -> "2K (1440p)"
-                h >= 1040 -> if (match.fps >= 50) "1080p60 Full HD" else "1080p Full HD"
-                h >= 700 -> if (match.fps >= 50) "720p60 HD" else "720p HD"
+                h >= 1020 -> if (match.fps >= 50) "1080p60 Full HD" else "1080p Full HD"
+                h >= 680 -> if (match.fps >= 50) "720p60 HD" else "720p HD"
                 else -> "${h}p"
             }
-            val totalEst = if (match.size > 0L) match.size + topAudioBytes else 0L
+            val totalEst = if (match.size > 0L) {
+                if (match.hasAudio) match.size else match.size + topAudioBytes
+            } else 0L
             videoList.add(
                 DownloadOption(
                     label = "$qLbl MP4",
@@ -369,8 +477,47 @@ object YoutubeStreamExtractor {
                 )
             )
         }
+        // For vertical Reels/TikTok/Instagram videos with non-standard heights (e.g. 1280px, 1920px)
+        if (videoList.isEmpty() && videoByHeight.isNotEmpty()) {
+            videoByHeight.values.sortedByDescending { it.height }.take(4).forEach { match ->
+                val h = match.height
+                val totalEst = if (match.size > 0L) (if (match.hasAudio) match.size else match.size + topAudioBytes) else 0L
+                videoList.add(
+                    DownloadOption(
+                        label = "${h}p HD MP4",
+                        subLabel = "Original Quality • Movies/PlayTube",
+                        isAudio = false,
+                        formatSelector = "bestvideo[height<=$h]+bestaudio/best[height<=$h]/best",
+                        audioCodec = null,
+                        audioQuality = null,
+                        mimeType = "video/mp4",
+                        ext = "mp4",
+                        approxBytes = totalEst,
+                        height = h
+                    )
+                )
+            }
+        }
 
         return if (videoList.isNotEmpty()) audioList + videoList else defaultPresetOptions()
+    }
+}
+
+object UriHostHelper {
+    fun hostLabel(url: String): String {
+        return try {
+            val h = URL(url).host.lowercase(Locale.US).removePrefix("www.").removePrefix("m.")
+            when {
+                h.contains("instagram") -> "Instagram"
+                h.contains("youtube") || h.contains("youtu.be") -> "YouTube"
+                h.contains("facebook") || h.contains("fb.") -> "Facebook"
+                h.contains("twitter") || h == "x.com" -> "X"
+                h.contains("reddit") -> "Reddit"
+                else -> h.substringBefore('.').replaceFirstChar { it.uppercase() }.ifBlank { "Web" }
+            }
+        } catch (_: Exception) {
+            "Web"
+        }
     }
 }
 
@@ -379,6 +526,8 @@ object MediaDownloadManager {
     private val executor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val notifCounter = AtomicInteger(3100)
+    private val sizeRegex = Regex("of\\s+~?\\s*([0-9.]+)\\s*(GiB|MiB|KiB|GB|MB|KB|B)", RegexOption.IGNORE_CASE)
+    private val speedRegex = Regex("at\\s+([0-9.]+\\s*(?:GiB|MiB|KiB|GB|MB|KB|B)/s)", RegexOption.IGNORE_CASE)
 
     private fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -401,6 +550,36 @@ object MediaDownloadManager {
         else String.format(Locale.US, "%d KB", (bytes / 1024L).coerceAtLeast(1L))
     }
 
+    fun formatMb(mb: Double): String {
+        if (mb <= 0.0) return "0.0 MB"
+        return if (mb >= 1024.0) String.format(Locale.US, "%.2f GB", mb / 1024.0)
+        else String.format(Locale.US, "%.1f MB", mb)
+    }
+
+    private fun parseSizeMb(line: String): Double {
+        val m = sizeRegex.find(line) ?: return 0.0
+        val value = m.groupValues[1].toDoubleOrNull() ?: return 0.0
+        val unit = m.groupValues[2].lowercase(Locale.US)
+        return when {
+            unit.startsWith("g") -> value * 1024.0
+            unit.startsWith("m") -> value
+            unit.startsWith("k") -> value / 1024.0
+            else -> value / (1024.0 * 1024.0)
+        }
+    }
+
+    private fun parseSpeedText(line: String): String {
+        val raw = speedRegex.find(line)?.groupValues?.getOrNull(1).orEmpty()
+        return raw.replace("MiB", "MB", true).replace("KiB", "KB", true).replace("GiB", "GB", true)
+    }
+
+    private fun formatEta(sec: Long): String {
+        if (sec <= 0L) return ""
+        val m = sec / 60L
+        val s = sec % 60L
+        return if (m > 0L) "${m}m ${s}s" else "${s}s"
+    }
+
     fun startDownload(
         ctx: Context,
         videoId: String,
@@ -408,6 +587,7 @@ object MediaDownloadManager {
         artist: String,
         thumbUrl: String,
         opt: DownloadOption,
+        mediaUrl: String = "",
         onFinished: (success: Boolean, isAudio: Boolean) -> Unit = { _, _ -> }
     ) {
         val appCtx = ctx.applicationContext
@@ -416,8 +596,23 @@ object MediaDownloadManager {
         val notifId = notifCounter.incrementAndGet()
         val safeTitle = sanitizeFileName(title)
         val cleanArtist = artist.trim().ifBlank { "PlayTube" }
+        val resolvedUrl = mediaUrl.ifBlank {
+            if (videoId.length == 11) "https://www.youtube.com/watch?v=$videoId" else videoId
+        }
+        val mediaKey = videoId.ifBlank { resolvedUrl }
 
-        fun updateNotif(text: String, progress: Int, done: Boolean, failed: Boolean = false) {
+        fun pushState(
+            pct: Int,
+            dlMb: Double,
+            totMb: Double,
+            speed: String,
+            eta: String,
+            shortText: String,
+            bigText: String,
+            done: Boolean,
+            failed: Boolean
+        ) {
+            val remMb = (totMb - dlMb).coerceAtLeast(0.0)
             val icon = when {
                 failed -> android.R.drawable.stat_notify_error
                 done -> android.R.drawable.stat_sys_download_done
@@ -426,23 +621,57 @@ object MediaDownloadManager {
             val b = NotificationCompat.Builder(appCtx, CHANNEL_ID)
                 .setSmallIcon(icon)
                 .setContentTitle(safeTitle)
-                .setContentText(text)
+                .setContentText(shortText)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
                 .setOnlyAlertOnce(true)
                 .setOngoing(!done && !failed)
                 .setAutoCancel(done || failed)
-            if (!done && !failed) b.setProgress(100, progress.coerceIn(0, 100), progress < 0)
+            if (speed.isNotBlank() && !done && !failed) b.setSubText(speed)
+            if (!done && !failed) b.setProgress(100, pct.coerceIn(0, 100), pct < 0)
             try { nm.notify(notifId, b.build()) } catch (_: Exception) {}
+
+            DownloadProgressBus.publish(
+                DownloadProgressState(
+                    jobId = notifId,
+                    mediaKey = mediaKey,
+                    title = safeTitle,
+                    qualityLabel = opt.label,
+                    isAudio = opt.isAudio,
+                    percent = pct.coerceIn(0, 100),
+                    downloadedMb = dlMb,
+                    totalMb = totMb,
+                    remainingMb = remMb,
+                    speedText = speed,
+                    etaText = eta,
+                    statusText = shortText,
+                    active = !done && !failed,
+                    done = done,
+                    failed = failed
+                )
+            )
         }
 
         mainHandler.post {
             Toast.makeText(appCtx, "Downloading ${opt.label}...", Toast.LENGTH_SHORT).show()
         }
-        updateNotif("Preparing ${opt.label}...", -1, done = false)
+        val initTotalMb = if (opt.approxBytes > 0L) opt.approxBytes / (1024.0 * 1024.0) else 0.0
+        pushState(
+            pct = 0,
+            dlMb = 0.0,
+            totMb = initTotalMb,
+            speed = "",
+            eta = "",
+            shortText = "Starting ${opt.label}...",
+            bigText = "Preparing ${opt.label}...",
+            done = false,
+            failed = false
+        )
 
         executor.execute {
             val jobDir = File(appCtx.cacheDir, "ytdl_job_$notifId").apply { mkdirs() }
             var ok = false
             var errMsg = "Download error"
+            var finalTotalMb = initTotalMb
 
             try {
                 if (!YtDlpEngine.ensureInitialized(appCtx)) {
@@ -452,8 +681,7 @@ object MediaDownloadManager {
 
                 fun runYtDlpDownload(): File? {
                     jobDir.listFiles()?.forEach { try { it.delete() } catch (_: Exception) {} }
-                    val watchUrl = "https://www.youtube.com/watch?v=$videoId"
-                    val req = YoutubeDLRequest(watchUrl).apply {
+                    val req = YoutubeDLRequest(resolvedUrl).apply {
                         addOption("--no-playlist")
                         addOption("--no-mtime")
                         addOption("--no-part")
@@ -469,15 +697,46 @@ object MediaDownloadManager {
                         addOption("-o", File(jobDir, "media.%(ext)s").absolutePath)
                     }
 
+                    var lastEmitMs = 0L
                     var lastPct = -1
+                    var knownTotalMb = initTotalMb
+                    var knownSpeed = ""
                     val pid = "pt_dl_$notifId"
-                    YoutubeDL.getInstance().execute(req, pid) { progress, etaSec, _ ->
+
+                    YoutubeDL.getInstance().execute(req, pid) { progress, etaSec, line ->
+                        val parsedMb = parseSizeMb(line)
+                        if (parsedMb > 0.0) {
+                            knownTotalMb = parsedMb
+                            finalTotalMb = parsedMb
+                        }
+                        val sp = parseSpeedText(line)
+                        if (sp.isNotBlank()) knownSpeed = sp
+
                         val p = progress.toInt().coerceIn(0, 99)
-                        if (p != lastPct && (p - lastPct >= 2 || p >= 98)) {
+                        val now = System.currentTimeMillis()
+                        if ((p != lastPct && now - lastEmitMs >= 320L) || p >= 98) {
                             lastPct = p
-                            val etaTxt = if (etaSec > 0L) " • ${etaSec}s left" else ""
-                            val stage = if (p >= 98) "Merging with FFmpeg..." else "Downloading ${opt.label} ($p%)$etaTxt"
-                            updateNotif(stage, p, done = false)
+                            lastEmitMs = now
+                            val dlMb = if (knownTotalMb > 0.0) (knownTotalMb * p) / 100.0 else 0.0
+                            val remMb = (knownTotalMb - dlMb).coerceAtLeast(0.0)
+                            val etaStr = formatEta(etaSec)
+
+                            val shortLine: String
+                            val fullLine: String
+                            if (p >= 98) {
+                                shortLine = "99% • Merging with FFmpeg..."
+                                fullLine = "Merging ${opt.label} with FFmpeg..."
+                            } else if (knownTotalMb > 0.0) {
+                                val spdPart = if (knownSpeed.isNotBlank()) " • $knownSpeed" else ""
+                                val etaPart = if (etaStr.isNotBlank()) " • $etaStr left" else ""
+                                shortLine = "$p% • ${formatMb(dlMb)} / ${formatMb(knownTotalMb)} (${formatMb(remMb)} left)"
+                                fullLine = "Downloaded: ${formatMb(dlMb)} / ${formatMb(knownTotalMb)}\nRemaining: ${formatMb(remMb)} (${100 - p}%)$spdPart$etaPart"
+                            } else {
+                                val etaPart = if (etaStr.isNotBlank()) " • $etaStr left" else ""
+                                shortLine = "$p% downloaded • ${100 - p}% left$etaPart"
+                                fullLine = "Downloading ${opt.label}: $p% done (${100 - p}% remaining)$etaPart"
+                            }
+                            pushState(p, dlMb, knownTotalMb, knownSpeed, etaStr, shortLine, fullLine, done = false, failed = false)
                         }
                     }
 
@@ -490,8 +749,7 @@ object MediaDownloadManager {
                     runYtDlpDownload()
                 } catch (firstErr: Throwable) {
                     errMsg = firstErr.message?.lines()?.lastOrNull { it.isNotBlank() }?.take(70) ?: "yt-dlp error"
-                    // Auto-update yt-dlp and retry ONCE automatically if first attempt failed!
-                    updateNotif("Updating yt-dlp engine & retrying...", -1, done = false)
+                    pushState(-1, 0.0, finalTotalMb, "", "", "Updating engine & retrying...", "Updating yt-dlp engine & retrying...", done = false, failed = false)
                     if (YtDlpEngine.maybeAutoUpdate(appCtx, force = true)) {
                         runYtDlpDownload()
                     } else null
@@ -501,6 +759,8 @@ object MediaDownloadManager {
                     throw IllegalStateException(errMsg)
                 }
 
+                val actualSizeMb = outFile.length() / (1024.0 * 1024.0)
+                finalTotalMb = actualSizeMb
                 val actualExt = outFile.extension.lowercase(Locale.US).ifBlank { opt.ext }
                 val actualMime = when (actualExt) {
                     "mp3" -> "audio/mpeg"
@@ -511,7 +771,7 @@ object MediaDownloadManager {
                 }
                 val fileName = "${safeTitle}_${if (opt.isAudio) "audio" else "${opt.height}p"}.$actualExt"
 
-                updateNotif("Saving to Storage...", 99, done = false)
+                pushState(99, actualSizeMb, actualSizeMb, "", "", "Saving ${formatMb(actualSizeMb)} to storage...", "Saving to device storage...", done = false, failed = false)
                 ok = saveToDeviceStorage(appCtx, outFile, fileName, safeTitle, cleanArtist, actualMime, opt.isAudio)
                 if (!ok) errMsg = "Storage save failed"
                 else if (opt.isAudio) {
@@ -528,13 +788,14 @@ object MediaDownloadManager {
 
             if (ok) {
                 val locText = if (opt.isAudio) "Saved to Music/PlayTube" else "Saved to Movies/PlayTube"
-                updateNotif(locText, 100, done = true)
+                val szStr = if (finalTotalMb > 0.0) " (${formatMb(finalTotalMb)})" else ""
+                pushState(100, finalTotalMb, finalTotalMb, "", "", "$locText$szStr", "100% Complete • $locText$szStr", done = true, failed = false)
                 mainHandler.post {
-                    Toast.makeText(appCtx, "$locText (${opt.label})", Toast.LENGTH_LONG).show()
+                    Toast.makeText(appCtx, "$locText$szStr", Toast.LENGTH_LONG).show()
                     onFinished(true, opt.isAudio)
                 }
             } else {
-                updateNotif("Failed: $errMsg", 0, done = false, failed = true)
+                pushState(0, 0.0, finalTotalMb, "", "", "Failed: $errMsg", "Download failed: $errMsg", done = false, failed = true)
                 mainHandler.post {
                     Toast.makeText(appCtx, "Download failed: $errMsg", Toast.LENGTH_LONG).show()
                     onFinished(false, opt.isAudio)
@@ -545,11 +806,11 @@ object MediaDownloadManager {
 
     private fun saveCoverArtForSong(ctx: Context, safeTitle: String, videoId: String, thumbUrl: String) {
         val urls = listOfNotNull(
+            thumbUrl.takeIf { it.startsWith("http") },
             if (videoId.length == 11) "https://i.ytimg.com/vi/$videoId/maxresdefault.jpg" else null,
             if (videoId.length == 11) "https://i.ytimg.com/vi/$videoId/sddefault.jpg" else null,
-            thumbUrl.takeIf { it.startsWith("http") },
             if (videoId.length == 11) "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" else null
-        )
+        ).distinct()
         for (u in urls) {
             var conn: HttpURLConnection? = null
             try {
@@ -673,8 +934,40 @@ object DownloadSheet {
     ) {
         if (videoId.length != 11) {
             Toast.makeText(ctx, "Open a video first to download", Toast.LENGTH_SHORT).show()
+            onDismiss()
             return
         }
+        val ytUrl = "https://www.youtube.com/watch?v=$videoId"
+        showForUrl(
+            ctx = ctx,
+            rawUrl = ytUrl,
+            hintVideoId = videoId,
+            hintTitle = title,
+            hintArtist = artist,
+            hintThumb = thumbUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
+            onAudioSaved = onAudioSaved,
+            onDismiss = onDismiss
+        )
+    }
+
+    fun showForUrl(
+        ctx: Context,
+        rawUrl: String,
+        hintVideoId: String = "",
+        hintTitle: String = "",
+        hintArtist: String = "",
+        hintThumb: String = "",
+        onPlayInApp: ((String) -> Unit)? = null,
+        onAudioSaved: () -> Unit = {},
+        onDismiss: () -> Unit = {}
+    ) {
+        val cleanUrl = YoutubeStreamExtractor.extractFirstUrl(rawUrl)
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+            Toast.makeText(ctx, "Please paste a valid video or reel link", Toast.LENGTH_SHORT).show()
+            onDismiss()
+            return
+        }
+        val detectedVid = hintVideoId.ifBlank { YoutubeStreamExtractor.extractYouTubeId(cleanUrl) }
         val p = AppTheme.of(ctx)
         fun dp(v: Int) = AppTheme.dp(ctx, v)
         val dialog = Dialog(ctx)
@@ -683,7 +976,7 @@ object DownloadSheet {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(14))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(24).toFloat(), dp(1), p.isDark)
         }
 
         val hdr = LinearLayout(ctx).apply {
@@ -695,13 +988,29 @@ object DownloadSheet {
                 layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(7) }
             })
             addView(TextView(ctx).apply {
-                text = "Download Quality"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                text = "Download • ${UriHostHelper.hostLabel(cleanUrl)}"
+                textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
+            if (onPlayInApp != null && YoutubeStreamExtractor.isYouTubeUrl(cleanUrl)) {
+                addView(IconPillButton(ctx, "Play") {
+                    dialog.dismiss()
+                    onPlayInApp(cleanUrl)
+                }.apply {
+                    setPadding(dp(9), dp(4), dp(10), dp(4))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+                    update(
+                        AppIcons.play(dp(12), p.chipSelText),
+                        "Play",
+                        p.chipSelText,
+                        GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(p.chipSelBg) }
+                    )
+                })
+            }
             addView(ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.CENTER
                 setImageDrawable(ExtraIcons.refresh(dp(16), p.textSecondary))
-                background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+                background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(10).toFloat(), dp(1), p.isDark)
                 layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
                 AppTheme.attachBounce(this)
                 setOnClickListener {
@@ -721,30 +1030,39 @@ object DownloadSheet {
         val preview = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(7), dp(6), dp(8), dp(6))
-            background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(13).toFloat(), dp(1), p.isDark)
+            background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(14).toFloat(), dp(1), p.isDark)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
         val thumb = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setBackgroundColor(Color.parseColor("#181A26"))
             outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(8).toFloat()) }
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(9).toFloat()) }
             }
             clipToOutline = true
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(38)).apply { marginEnd = dp(9) }
         }
-        ThumbLoader.load(thumbUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }, thumb)
+        val initThumb = hintThumb.ifBlank { if (detectedVid.length == 11) "https://i.ytimg.com/vi/$detectedVid/hqdefault.jpg" else "" }
+        if (initThumb.isNotBlank()) ThumbLoader.load(initThumb, thumb)
+        else {
+            thumb.scaleType = ImageView.ScaleType.CENTER
+            thumb.setImageDrawable(UiIcons.video(dp(20), Color.WHITE))
+        }
+
+        val titleTv = TextView(ctx).apply {
+            text = hintTitle.ifBlank { "Fetching video details..." }
+            textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        }
+        val artistTv = TextView(ctx).apply {
+            text = hintArtist.ifBlank { UriHostHelper.hostLabel(cleanUrl) }
+            textSize = 10.5f; setTextColor(p.textSecondary)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        }
         val infoCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addView(TextView(ctx).apply {
-                text = title.ifBlank { "YouTube Video" }; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            })
-            addView(TextView(ctx).apply {
-                text = artist.ifBlank { "YouTube" }; textSize = 10.5f; setTextColor(p.textSecondary)
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            })
+            addView(titleTv); addView(artistTv)
         }
         preview.addView(thumb); preview.addView(infoCol)
         root.addView(preview)
@@ -784,16 +1102,24 @@ object DownloadSheet {
             })
         }
 
-        fun makeOptionRow(opt: DownloadOption): View {
+        fun makeOptionRow(info: ResolvedMediaInfo, opt: DownloadOption): View {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(11), dp(8), dp(11), dp(8))
-                background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
+                background = PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
                 AppTheme.attachBounce(this)
                 setOnClickListener {
                     dialog.dismiss()
-                    MediaDownloadManager.startDownload(ctx, videoId, title, artist, thumbUrl, opt) { ok, isAud ->
+                    MediaDownloadManager.startDownload(
+                        ctx = ctx,
+                        videoId = detectedVid,
+                        title = info.title,
+                        artist = info.artist,
+                        thumbUrl = info.thumbUrl,
+                        opt = opt,
+                        mediaUrl = info.url
+                    ) { ok, isAud ->
                         if (ok && isAud) onAudioSaved()
                     }
                 }
@@ -832,8 +1158,14 @@ object DownloadSheet {
             return row
         }
 
-        YoutubeStreamExtractor.fetchOptions(ctx, videoId) { list ->
-            if (!dialog.isShowing) return@fetchOptions
+        YoutubeStreamExtractor.fetchMediaInfoAndOptions(ctx, cleanUrl, hintTitle, hintArtist, initThumb) { info ->
+            if (!dialog.isShowing) return@fetchMediaInfoAndOptions
+            titleTv.text = info.title
+            artistTv.text = info.artist
+            if (info.thumbUrl.startsWith("http")) {
+                thumb.scaleType = ImageView.ScaleType.CENTER_CROP
+                ThumbLoader.load(info.thumbUrl, thumb)
+            }
             loadingBox.visibility = View.GONE
             optionsScroll.visibility = View.VISIBLE
             optionsCol.visibility = View.VISIBLE
@@ -841,20 +1173,20 @@ object DownloadSheet {
 
             optionsScroll.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                if (list.size > 5) UiIcons.compactDialogMaxHeight(ctx).coerceAtMost(dp(330))
+                if (info.options.size > 5) UiIcons.compactDialogMaxHeight(ctx).coerceAtMost(dp(330))
                 else ViewGroup.LayoutParams.WRAP_CONTENT
             )
 
-            val audioOpts = list.filter { it.isAudio }
-            val videoOpts = list.filter { !it.isAudio }
+            val audioOpts = info.options.filter { it.isAudio }
+            val videoOpts = info.options.filter { !it.isAudio }
 
             if (audioOpts.isNotEmpty()) {
                 optionsCol.addView(sectionHeader(UiIcons.musicNote(dp(14), p.textSecondary), "Audio (Saves to Music/PlayTube)"))
-                audioOpts.forEach { optionsCol.addView(makeOptionRow(it)) }
+                audioOpts.forEach { optionsCol.addView(makeOptionRow(info, it)) }
             }
             if (videoOpts.isNotEmpty()) {
                 optionsCol.addView(sectionHeader(UiIcons.video(dp(14), p.textSecondary), "Video (Saves to Movies/PlayTube)"))
-                videoOpts.forEach { optionsCol.addView(makeOptionRow(it)) }
+                videoOpts.forEach { optionsCol.addView(makeOptionRow(info, it)) }
             }
         }
 

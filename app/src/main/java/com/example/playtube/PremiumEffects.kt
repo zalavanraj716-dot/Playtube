@@ -130,6 +130,15 @@ object PremiumGlass {
         }
     }
 
+    fun squircle(
+        topColor: Int,
+        botColor: Int,
+        strokeColor: Int,
+        radiusPx: Float,
+        strokePx: Int,
+        isDark: Boolean
+    ): Drawable = rect(topColor, botColor, strokeColor, radiusPx, strokePx, isDark)
+
     private fun blendColor(c1: Int, c2: Int, ratio: Float): Int {
         val inv = 1f - ratio
         val a = (Color.alpha(c1) * inv + Color.alpha(c2) * ratio).toInt().coerceIn(0, 255)

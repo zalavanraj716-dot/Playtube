@@ -1269,7 +1269,7 @@ class MusicModeView(
 
     private val artWrap: FrameLayout
     private val artFrame: FrameLayout
-    private val artImg: ImageView
+    private val artImg: SketchArtworkView
     private val visualizer: SpectrumVisualizerView
 
     private val titleTv: TextView
@@ -1423,10 +1423,7 @@ class MusicModeView(
             clipToOutline = true
             layoutParams = LayoutParams(dp(286), dp(286), Gravity.CENTER)
         }
-        artImg = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            scaleX = 1.35f; scaleY = 1.35f
-            setBackgroundColor(Color.parseColor("#181A28"))
+        artImg = SketchArtworkView(ctx).apply {
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         artFrame.addView(artImg)
@@ -1574,10 +1571,10 @@ class MusicModeView(
     private fun updateLyricsBtnStyle() {
         val p = AppTheme.of(context)
         if (isLyricsOpen) {
-            btnLyrics.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(p.chipSelBg) }
+            btnLyrics.background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
             btnLyrics.setImageDrawable(UiIcons.lyrics(dp(17), p.chipSelText))
         } else {
-            btnLyrics.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+            btnLyrics.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
             btnLyrics.setImageDrawable(UiIcons.lyrics(dp(17), p.textPrimary))
         }
     }
@@ -1653,14 +1650,10 @@ class MusicModeView(
             chipSpeed.visibility = View.GONE
             chipShare.visibility = View.VISIBLE
             favBtn.visibility = View.GONE
-            artImg.setImageDrawable(null)
-            artImg.scaleX = 1f; artImg.scaleY = 1f
-            LocalArtLoader.load(context, song, artImg) { bmp ->
-                if (bmp != null && bmp.width > (bmp.height * 1.25f)) {
-                    artImg.scaleType = ImageView.ScaleType.FIT_CENTER
-                } else if (bmp != null) {
-                    artImg.scaleType = ImageView.ScaleType.CENTER_CROP
-                }
+            val targetKey = "local_${song.id}"
+            LocalArtLoader.loadBitmapOnly(context, song) { bmp ->
+                if (currentTrackKey != targetKey) return@loadBitmapOnly
+                artImg.setArtwork(targetKey, bmp, animate = true)
                 meshBg.updateFromBitmap(bmp)
                 val pal = meshBg.getPaletteColors()
                 squigglySeek.setPaletteColors(pal)
@@ -1686,15 +1679,14 @@ class MusicModeView(
             chipShare.visibility = View.VISIBLE
             favBtn.visibility = View.VISIBLE
             lastArtVid = ""
-            artImg.setImageDrawable(null)
-            artImg.scaleType = ImageView.ScaleType.CENTER_CROP
-            artImg.scaleX = 1.35f; artImg.scaleY = 1.35f
+            artImg.isDarkTheme = p.isDark
         }
     }
 
     fun applyTheme() {
         val p = AppTheme.of(context)
         meshBg.isDarkTheme = p.isDark
+        artImg.isDarkTheme = p.isDark
         val pal = meshBg.getPaletteColors()
         squigglySeek.isDarkTheme = p.isDark
         squigglySeek.setPaletteColors(pal)
@@ -1706,7 +1698,7 @@ class MusicModeView(
             setColor(if (p.isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#33000000"))
         }
 
-        btnMin.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnMin.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnMin.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
         modePill.update(
             UiIcons.video(dp(15), p.textPrimary),
@@ -1718,11 +1710,11 @@ class MusicModeView(
         qualityBadge.background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(10).toFloat(), dp(1), p.isDark)
 
         updateLyricsBtnStyle()
-        btnAudio.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnAudio.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(17), p.textPrimary))
-        btnEq.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnEq.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnEq.setImageDrawable(UiIcons.equalizer(dp(17), p.textPrimary))
-        btnQueueTop.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnQueueTop.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnQueueTop.setImageDrawable(UiIcons.queueList(dp(17), p.textPrimary))
 
         visualizer.isDarkTheme = p.isDark
@@ -1731,9 +1723,9 @@ class MusicModeView(
         posTv.setTextColor(p.textSecondary)
         durTv.setTextColor(p.textSecondary)
 
-        btnPrev.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnPrev.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnPrev.setImageDrawable(UiIcons.skipPrev(dp(20), p.textPrimary))
-        btnNext.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        btnNext.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnNext.setImageDrawable(UiIcons.skipNext(dp(20), p.textPrimary))
         lastMorphPlaying = null
         updatePlayPauseMorph(true)
@@ -1770,8 +1762,10 @@ class MusicModeView(
             lastArtVid = videoId
             currentTrackKey = videoId
             val artUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-            ThumbLoader.load(artUrl, artImg)
-            ObsidianArtPalette.fetchUrlBitmap(artUrl) { bmp ->
+            val capturedVid = videoId
+            ObsidianArtPalette.fetchHdUrlBitmap(artUrl) { bmp ->
+                if (lastArtVid != capturedVid) return@fetchHdUrlBitmap
+                artImg.setArtwork(capturedVid, bmp, animate = true)
                 meshBg.updateFromBitmap(bmp)
                 val pal = meshBg.getPaletteColors()
                 squigglySeek.setPaletteColors(pal)
