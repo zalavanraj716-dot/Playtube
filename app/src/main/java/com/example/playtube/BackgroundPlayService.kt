@@ -56,6 +56,18 @@ object PlayBridge {
             pipUpdater?.invoke()
         }
     }
+
+    fun updatePlayStateImmediate(playing: Boolean) {
+        val changed = (isPlaying != playing)
+        isPlaying = playing
+        serviceUpdater?.invoke()
+        if (changed) pipUpdater?.invoke()
+    }
+
+    fun updatePositionImmediate(posMs: Long) {
+        positionMs = posMs.coerceAtLeast(0L)
+        serviceUpdater?.invoke()
+    }
 }
 
 class BackgroundPlayService : Service() {
@@ -74,11 +86,16 @@ class BackgroundPlayService : Service() {
     private val artExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
-    private val fiveHourMs = 5L * 60L * 60L * 1000L
     private val autoStopRunnable = Runnable {
         PlayBridge.commandListener?.invoke("PAUSE", 0L)
         releaseWakeLock()
     }
+
+    private var loadedArtVideoId: String = ""
+    private var currentArtwork: Bitmap? = null
+    private var lastNotifKey: String = ""
+    @Volatile private var isStopping: Boolean = false
+
     private fun acquireWakeLock() {
         try {
             if (wakeLock == null) {
@@ -95,16 +112,13 @@ class BackgroundPlayService : Service() {
             }
         } catch (_: Exception) {}
     }
+
     private fun releaseWakeLock() {
         try {
             mainHandler.removeCallbacks(autoStopRunnable)
             if (wakeLock?.isHeld == true) wakeLock?.release()
         } catch (_: Exception) {}
     }
-    private var loadedArtVideoId: String = ""
-    private var currentArtwork: Bitmap? = null
-    private var lastNotifKey: String = ""
-    @Volatile private var isStopping: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -119,6 +133,7 @@ class BackgroundPlayService : Service() {
                 override fun onSeekTo(pos: Long) { PlayBridge.commandListener?.invoke("SEEK", pos) }
                 override fun onFastForward() { PlayBridge.commandListener?.invoke("FWD", 10_000L) }
                 override fun onRewind() { PlayBridge.commandListener?.invoke("REW", 10_000L) }
+                override fun onStop() { PlayBridge.commandListener?.invoke("STOP", 0L) }
             })
             isActive = true
         }
@@ -127,7 +142,7 @@ class BackgroundPlayService : Service() {
         PlayBridge.serviceUpdater = {
             mainHandler.post {
                 fetchArtworkIfNeeded(PlayBridge.videoId)
-                updateMediaSessionAndNotification()
+                updateMediaSessionAndNotification(forceNotify = false)
             }
         }
     }
@@ -136,9 +151,10 @@ class BackgroundPlayService : Service() {
         if (intent?.action == ACTION_STOP) {
             releaseWakeLock()
             isStopping = true
+            lastNotifKey = ""
             PlayBridge.serviceRunning = false
             PlayBridge.serviceUpdater = null
-        PlayBridge.timerResetter = null
+            PlayBridge.timerResetter = null
             mainHandler.removeCallbacksAndMessages(null)
             mediaSession.isActive = false
             PlayBridge.commandListener?.invoke("STOP", 0L)
@@ -168,13 +184,14 @@ class BackgroundPlayService : Service() {
             startForeground(NOTIF_ID, notif)
         }
         acquireWakeLock()
-        updateMediaSessionAndNotification()
+        updateMediaSessionAndNotification(forceNotify = true)
         return START_STICKY
     }
 
     private fun fetchArtworkIfNeeded(vid: String) {
         if (vid.isBlank() || vid == loadedArtVideoId) return
         loadedArtVideoId = vid
+        currentArtwork = null
         artExecutor.execute {
             var conn: HttpURLConnection? = null
             try {
@@ -189,7 +206,7 @@ class BackgroundPlayService : Service() {
                         mainHandler.post {
                             if (loadedArtVideoId == vid) {
                                 currentArtwork = bmp
-                                updateMediaSessionAndNotification()
+                                updateMediaSessionAndNotification(forceNotify = true)
                             }
                         }
                     }
@@ -201,7 +218,7 @@ class BackgroundPlayService : Service() {
         }
     }
 
-    private fun updateMediaSessionAndNotification() {
+    private fun updateMediaSessionAndNotification(forceNotify: Boolean) {
         if (isStopping) return
         val state = if (PlayBridge.isPlaying) {
             PlaybackStateCompat.STATE_PLAYING
@@ -216,7 +233,8 @@ class BackgroundPlayService : Service() {
             PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
             PlaybackStateCompat.ACTION_SEEK_TO or
             PlaybackStateCompat.ACTION_FAST_FORWARD or
-            PlaybackStateCompat.ACTION_REWIND
+            PlaybackStateCompat.ACTION_REWIND or
+            PlaybackStateCompat.ACTION_STOP
 
         mediaSession.setPlaybackState(
             PlaybackStateCompat.Builder()
@@ -236,7 +254,7 @@ class BackgroundPlayService : Service() {
         mediaSession.setMetadata(metaBuilder.build())
 
         val notifKey = "${PlayBridge.videoId}|${PlayBridge.title}|${PlayBridge.artist}|${PlayBridge.isPlaying}|${currentArtwork != null}"
-        if (notifKey != lastNotifKey) {
+        if (forceNotify || notifKey != lastNotifKey) {
             lastNotifKey = notifKey
             val nm = getSystemService(NotificationManager::class.java)
             nm.notify(NOTIF_ID, buildNotification())
@@ -276,7 +294,8 @@ class BackgroundPlayService : Service() {
             .setContentTitle(PlayBridge.title)
             .setContentText(PlayBridge.artist)
             .setContentIntent(openIntent)
-            .setOngoing(false)
+            .setOngoing(PlayBridge.isPlaying)
+            .setOnlyAlertOnce(true)
             .setDeleteIntent(actionIntent(ACTION_STOP, 4))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(android.R.drawable.ic_media_previous, "Previous", actionIntent(ACTION_PREV, 1))
@@ -308,7 +327,8 @@ class BackgroundPlayService : Service() {
 
     override fun onDestroy() {
         isStopping = true
-            PlayBridge.serviceRunning = false
+        lastNotifKey = ""
+        PlayBridge.serviceRunning = false
         PlayBridge.serviceUpdater = null
         PlayBridge.timerResetter = null
         mainHandler.removeCallbacksAndMessages(null)
