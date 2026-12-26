@@ -292,6 +292,7 @@ class MainActivity : AppCompatActivity() {
         isAutoPlayEnabled = MusicPrefs.isAutoPlayEnabled(this)
         SoundEffectsEngine.init(this)
         TouchSoundEngine.init(this)
+        YtDlpEngine.warmup(this)
         setupLocalAudioCallbacks()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
