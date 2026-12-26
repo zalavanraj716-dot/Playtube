@@ -58,4 +58,13 @@ object AppPrefs {
 
     fun getPopupY(ctx: Context): Float =
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getFloat(KEY_POPUP_Y, -1f)
+
+    private const val KEY_TOUCH_SOUND = "touch_sound_enabled"
+
+    fun isTouchSoundEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_TOUCH_SOUND, true)
+
+    fun setTouchSoundEnabled(ctx: Context, enabled: Boolean) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(KEY_TOUCH_SOUND, enabled).apply()
+    }
 }

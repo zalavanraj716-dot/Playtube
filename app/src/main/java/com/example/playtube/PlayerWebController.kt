@@ -786,6 +786,16 @@ object VideoSettingsSheet {
         actRow.addView(makeIconChip(UiIcons.captions(dp(14), p.textPrimary), "Captions", false) {
             onToggleCaptions(); dialog.dismiss()
         })
+        val tsOn = AppPrefs.isTouchSoundEnabled(ctx)
+        val tsFg = if (tsOn) p.chipSelText else p.textPrimary
+        val tsIc = if (tsOn) AudioOutputSheet.icon(dp(14), tsFg) else UiIcons.muteSpeaker(dp(14), tsFg)
+        actRow.addView(makeIconChip(tsIc, if (tsOn) "Touch Sound" else "Sound Off", tsOn) {
+            val next = !AppPrefs.isTouchSoundEnabled(ctx)
+            AppPrefs.setTouchSoundEnabled(ctx, next)
+            if (next) TouchSoundEngine.play(ctx, forcePreview = true)
+            Toast.makeText(ctx, if (next) "Touch Sound ON" else "Touch Sound OFF", Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+        })
         actRow.addView(makeIconChip(AppIcons.settings(dp(14), p.textPrimary), "App", false) {
             dialog.dismiss(); onOpenAppSettings()
         })

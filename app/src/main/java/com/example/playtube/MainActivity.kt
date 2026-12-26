@@ -265,6 +265,7 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
         isAutoPlayEnabled = MusicPrefs.isAutoPlayEnabled(this)
         SoundEffectsEngine.init(this)
+        TouchSoundEngine.init(this)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -3098,6 +3099,7 @@ class MainActivity : AppCompatActivity() {
         try { unregisterReceiver(pipActionReceiver) } catch (_: Exception) {}
         orientationListener?.disable()
         SoundEffectsEngine.release()
+        TouchSoundEngine.release()
         AudioOutputSheet.resetToDefault(this)
         PlayBridge.commandListener = null
         PlayBridge.pipUpdater = null

@@ -14,12 +14,24 @@ import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.media.AudioAttributes
+import android.media.SoundPool
 import android.os.SystemClock
 import android.view.View
 import android.view.animation.LinearInterpolator
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.random.Random
 
 object PremiumGlass {
     fun rect(
@@ -81,7 +93,106 @@ object PremiumGlass {
     }
 }
 
-// Gemini-style Liquid Crystal Sparkle & Micro-Star Overlay (compact, gapless, zero allocations in onDraw)
+// Synthesized low-latency crystal shimmer chime synced to the dot-matrix ripple (never grabs AudioFocus)
+object TouchSoundEngine {
+    private var soundPool: SoundPool? = null
+    private var soundId: Int = 0
+    @Volatile private var loaded: Boolean = false
+    private var lastPlayMs: Long = 0L
+
+    fun init(ctx: Context) {
+        if (soundPool != null) return
+        try {
+            val appCtx = ctx.applicationContext
+            val wavFile = File(appCtx.cacheDir, "pt_dot_ripple_v1.wav")
+            if (!wavFile.exists() || wavFile.length() < 100L) {
+                writeRippleChimeWav(wavFile)
+            }
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val sp = SoundPool.Builder()
+                .setMaxStreams(3)
+                .setAudioAttributes(attrs)
+                .build()
+            sp.setOnLoadCompleteListener { _, id, status ->
+                if (status == 0 && id == soundId) loaded = true
+            }
+            soundPool = sp
+            soundId = sp.load(wavFile.absolutePath, 1)
+        } catch (_: Throwable) {}
+    }
+
+    private fun writeRippleChimeWav(outFile: File) {
+        val sampleRate = 44100
+        val durationSec = 0.068
+        val numSamples = (sampleRate * durationSec).toInt()
+        val dataBytes = numSamples * 2
+        val buf = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+
+        // Standard 44-byte PCM WAV header
+        buf.put("RIFF".toByteArray(Charsets.US_ASCII))
+        buf.putInt(36 + dataBytes)
+        buf.put("WAVE".toByteArray(Charsets.US_ASCII))
+        buf.put("fmt ".toByteArray(Charsets.US_ASCII))
+        buf.putInt(16)
+        buf.putShort(1) // PCM
+        buf.putShort(1) // Mono
+        buf.putInt(sampleRate)
+        buf.putInt(sampleRate * 2)
+        buf.putShort(2)
+        buf.putShort(16)
+        buf.put("data".toByteArray(Charsets.US_ASCII))
+        buf.putInt(dataBytes)
+
+        var phase1 = 0.0
+        var phase2 = 0.0
+        var phase3 = 0.0
+        for (i in 0 until numSamples) {
+            val t = i.toDouble() / sampleRate.toDouble()
+            // Gentle upward shimmer glide + glassy harmonic blend
+            val glide = 1.0 + 0.045 * (1.0 - exp(-t * 95.0))
+            phase1 += 2.0 * PI * (1046.5 * glide) / sampleRate
+            phase2 += 2.0 * PI * (1568.0 * glide) / sampleRate
+            phase3 += 2.0 * PI * (2349.3 * glide) / sampleRate
+
+            val attack = min(1.0, t / 0.0045)
+            val env1 = attack * exp(-t * 52.0)
+            val env2 = (if (t > 0.004) min(1.0, (t - 0.004) / 0.005) else 0.0) * exp(-t * 62.0)
+            val env3 = attack * exp(-t * 95.0)
+
+            val sample = (sin(phase1) * 0.48 * env1) +
+                (sin(phase2) * 0.30 * env2) +
+                (sin(phase3) * 0.16 * env3)
+            val pcm = (sample * 11500.0).toInt().coerceIn(-32767, 32767).toShort()
+            buf.putShort(pcm)
+        }
+        FileOutputStream(outFile).use { it.write(buf.array()) }
+    }
+
+    fun play(ctx: Context, forcePreview: Boolean = false) {
+        if (!forcePreview && !AppPrefs.isTouchSoundEnabled(ctx)) return
+        val now = SystemClock.uptimeMillis()
+        if (!forcePreview && now - lastPlayMs < 46L) return
+        lastPlayMs = now
+        if (soundPool == null) init(ctx)
+        if (!loaded || soundId <= 0) return
+        try {
+            val pitch = 0.97f + Random.nextFloat() * 0.07f
+            soundPool?.play(soundId, 0.42f, 0.42f, 1, 0, pitch)
+        } catch (_: Throwable) {}
+    }
+
+    fun release() {
+        loaded = false
+        soundId = 0
+        try { soundPool?.release() } catch (_: Throwable) {}
+        soundPool = null
+    }
+}
+
+// Galaxy AI Halftone Dot-Matrix Wave Ripple with Soft Luminous Glow (matched to video_1.mp4)
 class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
     private class Burst {
         var active = false
@@ -89,41 +200,21 @@ class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
         var y = 0f
         var startMs = 0L
         var scale = 1f
-        var seed = 0f
     }
 
     var isDarkTheme: Boolean = true
-    private val pool = Array(6) { Burst() }
+    private val pool = Array(5) { Burst() }
     private var nextIdx = 0
     private var lastTrailMs = 0L
     private val screenLoc = IntArray(2)
-    private val durationMs = 420f
+    private val durationMs = 520f
     private val density = ctx.resources.displayMetrics.density
-    private val baseRadius = 36f * density
+    private val baseMaxRadius = 74f * density
+    private val dotSpacing = 6.8f * density
 
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val starPath = Path()
-
-    // Pre-computed particle angles & distances (no allocations during draw)
-    private val pCount = 10
-    private val pAngles = FloatArray(pCount) { i -> (i * (2f * PI.toFloat() / pCount)) + (i % 3) * 0.21f }
-    private val pDistFrac = floatArrayOf(0.45f, 0.88f, 0.62f, 0.96f, 0.52f, 0.84f, 0.68f, 0.94f, 0.48f, 0.78f)
-    private val pIsStar = booleanArrayOf(true, false, true, false, true, false, true, false, false, true)
-    private val pSizeDp = floatArrayOf(4.2f, 2.1f, 3.6f, 1.8f, 3.8f, 2.2f, 3.3f, 1.9f, 1.6f, 3.1f)
-    private val geminiColorsDark = intArrayOf(
-        Color.rgb(122, 218, 255),
-        Color.rgb(154, 146, 255),
-        Color.rgb(228, 152, 255),
-        Color.rgb(245, 250, 255)
-    )
-    private val geminiColorsLight = intArrayOf(
-        Color.rgb(42, 138, 255),
-        Color.rgb(108, 92, 246),
-        Color.rgb(186, 86, 238),
-        Color.rgb(80, 178, 255)
-    )
+    private val waveGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dotHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dotCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     init {
         isClickable = false
@@ -131,7 +222,7 @@ class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    fun spawn(rawX: Float, rawY: Float, scale: Float = 1f) {
+    fun spawn(rawX: Float, rawY: Float, scale: Float = 1f, playSound: Boolean = true) {
         getLocationOnScreen(screenLoc)
         val b = pool[nextIdx]
         nextIdx = (nextIdx + 1) % pool.size
@@ -139,36 +230,25 @@ class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
         b.y = rawY - screenLoc[1]
         b.startMs = SystemClock.uptimeMillis()
         b.scale = scale
-        b.seed = (nextIdx * 0.73f)
         b.active = true
+        if (playSound) TouchSoundEngine.play(context)
         postInvalidateOnAnimation()
     }
 
     fun spawnTrail(rawX: Float, rawY: Float) {
         val now = SystemClock.uptimeMillis()
-        if (now - lastTrailMs < 68L) return
+        if (now - lastTrailMs < 82L) return
         lastTrailMs = now
-        spawn(rawX, rawY, scale = 0.72f)
-    }
-
-    private fun drawFourPointStar(canvas: Canvas, cx: Float, cy: Float, r: Float, rotRad: Float) {
-        val inner = r * 0.28f
-        starPath.reset()
-        for (k in 0 until 8) {
-            val ang = rotRad + k * (PI.toFloat() / 4f)
-            val rad = if (k % 2 == 0) r else inner
-            val px = cx + cos(ang) * rad
-            val py = cy + sin(ang) * rad
-            if (k == 0) starPath.moveTo(px, py) else starPath.lineTo(px, py)
-        }
-        starPath.close()
-        canvas.drawPath(starPath, starPaint)
+        spawn(rawX, rawY, scale = 0.68f, playSound = false)
     }
 
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
         var anyActive = false
-        val palette = if (isDarkTheme) geminiColorsDark else geminiColorsLight
+
+        val glowRgb = if (isDarkTheme) Color.rgb(120, 214, 255) else Color.rgb(74, 134, 255)
+        val haloRgb = if (isDarkTheme) Color.rgb(156, 218, 255) else Color.rgb(92, 132, 255)
+        val coreRgb = if (isDarkTheme) Color.rgb(245, 251, 255) else Color.rgb(66, 108, 248)
 
         for (b in pool) {
             if (!b.active) continue
@@ -178,48 +258,73 @@ class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
                 continue
             }
             anyActive = true
+
             val inv = 1f - t
             val ease = 1f - inv * inv * inv
-            val maxR = baseRadius * b.scale
+            val maxR = baseMaxRadius * b.scale
+            val waveR = maxR * (0.14f + 0.92f * ease)
+            val bandHalf = 23f * density * b.scale
+            val env = min(1f, t / 0.14f) * (inv * (0.35f + 0.65f * inv))
 
-            // Gapless soft liquid Gemini aurora glow right under the touch point
-            val glowR = (10f * density + maxR * 0.92f * ease).coerceAtLeast(1f)
-            val cCore = palette[3]
-            val cMid = palette[1]
-            val cEdge = palette[0]
-            val aCore = (inv * inv * (if (isDarkTheme) 128f else 92f)).toInt().coerceIn(0, 255)
-            val aMid = (inv * inv * (if (isDarkTheme) 72f else 54f)).toInt().coerceIn(0, 255)
-            glowPaint.shader = RadialGradient(
-                b.x, b.y, glowR,
+            // 1. Soft luminous wave glow following the expanding dot crest
+            val glowOuter = (waveR + bandHalf * 1.15f).coerceAtLeast(4f)
+            val crestStop = (waveR / glowOuter).coerceIn(0.10f, 0.86f)
+            val innerStop = ((waveR - bandHalf * 0.9f) / glowOuter).coerceIn(0f, crestStop - 0.05f)
+            val glowAlpha = (env * (if (isDarkTheme) 84f else 56f)).toInt().coerceIn(0, 255)
+            waveGlowPaint.shader = RadialGradient(
+                b.x, b.y, glowOuter,
                 intArrayOf(
-                    Color.argb(aCore, Color.red(cCore), Color.green(cCore), Color.blue(cCore)),
-                    Color.argb(aMid, Color.red(cMid), Color.green(cMid), Color.blue(cMid)),
-                    Color.argb(0, Color.red(cEdge), Color.green(cEdge), Color.blue(cEdge))
+                    Color.argb(0, Color.red(glowRgb), Color.green(glowRgb), Color.blue(glowRgb)),
+                    Color.argb(glowAlpha, Color.red(glowRgb), Color.green(glowRgb), Color.blue(glowRgb)),
+                    Color.argb(0, Color.red(glowRgb), Color.green(glowRgb), Color.blue(glowRgb))
                 ),
-                floatArrayOf(0f, 0.52f, 1f),
+                floatArrayOf(innerStop, crestStop, 1f),
                 Shader.TileMode.CLAMP
             )
-            canvas.drawCircle(b.x, b.y, glowR, glowPaint)
+            canvas.drawCircle(b.x, b.y, glowOuter, waveGlowPaint)
 
-            // Cohesive crystal micro-stars & glowing dots expanding smoothly from the center
-            val fadeAlpha = (inv * (if (t < 0.15f) (t / 0.15f) else 1f) * (if (isDarkTheme) 235f else 205f)).toInt().coerceIn(0, 255)
-            for (i in 0 until pCount) {
-                val ang = pAngles[i] + b.seed + t * 0.35f
-                val dist = (4f * density + maxR * pDistFrac[i] * ease)
-                val px = b.x + cos(ang) * dist
-                val py = b.y + sin(ang) * dist
-                val col = palette[i % palette.size]
-                val sz = pSizeDp[i] * density * b.scale * (0.45f + 0.75f * sin(t * PI.toFloat()).coerceAtLeast(0f))
-                if (sz < 0.7f) continue
+            // 2. Crisp halftone dot-matrix wave locked to a uniform geometric grid
+            val outerBound = min(maxR, waveR + bandHalf)
+            val innerBound = (waveR - bandHalf).coerceAtLeast(0f)
+            val outerSq = outerBound * outerBound
+            val innerSq = innerBound * innerBound
 
-                if (pIsStar[i]) {
-                    starPaint.color = col
-                    starPaint.alpha = fadeAlpha
-                    drawFourPointStar(canvas, px, py, sz, ang * 0.7f + t * 1.4f)
-                } else {
-                    dotPaint.color = col
-                    dotPaint.alpha = fadeAlpha
-                    canvas.drawCircle(px, py, sz * 0.72f, dotPaint)
+            val startCol = floor(((b.x - outerBound) / dotSpacing).toDouble()).toInt()
+            val endCol = floor(((b.x + outerBound) / dotSpacing).toDouble()).toInt()
+            val startRow = floor(((b.y - outerBound) / dotSpacing).toDouble()).toInt()
+            val endRow = floor(((b.y + outerBound) / dotSpacing).toDouble()).toInt()
+
+            dotHaloPaint.color = haloRgb
+            dotCorePaint.color = coreRgb
+
+            for (row in startRow..endRow) {
+                val py = row * dotSpacing
+                val dy = py - b.y
+                val dySq = dy * dy
+                if (dySq > outerSq) continue
+                for (col in startCol..endCol) {
+                    val px = col * dotSpacing
+                    val dx = px - b.x
+                    val dSq = dx * dx + dySq
+                    if (dSq > outerSq || dSq < innerSq) continue
+
+                    val dist = sqrt(dSq)
+                    val norm = abs(dist - waveR) / bandHalf
+                    if (norm >= 1f) continue
+
+                    // Smooth bell-curve crest so dots grow & shrink organically without any gap
+                    val bell = cos(norm * (PI.toFloat() * 0.5f))
+                    val edgeFade = (1f - (dist / maxR) * (dist / maxR)).coerceIn(0f, 1f)
+                    val intensity = bell * bell * env * (0.25f + 0.75f * edgeFade)
+                    if (intensity < 0.04f) continue
+
+                    val dotR = (0.48f + 2.10f * intensity) * density
+                    if (intensity > 0.28f) {
+                        dotHaloPaint.alpha = (intensity * (if (isDarkTheme) 98f else 72f)).toInt().coerceIn(0, 255)
+                        canvas.drawCircle(px, py, dotR * 1.85f, dotHaloPaint)
+                    }
+                    dotCorePaint.alpha = (intensity * (if (isDarkTheme) 248f else 215f)).toInt().coerceIn(0, 255)
+                    canvas.drawCircle(px, py, dotR, dotCorePaint)
                 }
             }
         }

@@ -357,6 +357,67 @@ object PlayTubeSettingsSheet {
         styleSleep()
         root.addView(sleepRow)
 
+        // 5. Touch Ripple Sound ON/OFF
+        run {
+            val tp = AppTheme.of(ctx)
+            fun tdp(v: Int) = AppTheme.dp(ctx, v)
+            val sndHdr = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = tdp(12); bottomMargin = tdp(6) }
+            }
+            sndHdr.addView(android.widget.ImageView(ctx).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER
+                setImageDrawable(AudioOutputSheet.icon(tdp(15), tp.textSecondary))
+                layoutParams = android.widget.LinearLayout.LayoutParams(tdp(17), tdp(17)).apply { marginEnd = tdp(6) }
+            })
+            sndHdr.addView(android.widget.TextView(ctx).apply {
+                text = "Touch Ripple Sound"
+                textSize = 12f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(tp.textSecondary)
+            })
+            root.addView(sndHdr)
+
+            val sndRow = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+            }
+            val btnOn = IconPillButton(ctx, "Sound ON") {}
+            val btnOff = IconPillButton(ctx, "Sound OFF") {}
+            btnOn.layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = tdp(8) }
+            btnOff.layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            btnOn.gravity = android.view.Gravity.CENTER
+            btnOff.gravity = android.view.Gravity.CENTER
+
+            fun refreshSoundBtns() {
+                val on = AppPrefs.isTouchSoundEnabled(ctx)
+                val onBg = if (on) android.graphics.drawable.GradientDrawable().apply { cornerRadius = tdp(14).toFloat(); setColor(tp.chipSelBg) }
+                    else PremiumGlass.rect(tp.chipTop, tp.chipBot, tp.chipStroke, tdp(14).toFloat(), tdp(1), tp.isDark)
+                val offBg = if (!on) android.graphics.drawable.GradientDrawable().apply { cornerRadius = tdp(14).toFloat(); setColor(tp.chipSelBg) }
+                    else PremiumGlass.rect(tp.chipTop, tp.chipBot, tp.chipStroke, tdp(14).toFloat(), tdp(1), tp.isDark)
+                val onFg = if (on) tp.chipSelText else tp.textPrimary
+                val offFg = if (!on) tp.chipSelText else tp.textPrimary
+                btnOn.update(AudioOutputSheet.icon(tdp(14), onFg), "Sound ON", onFg, onBg)
+                btnOff.update(UiIcons.muteSpeaker(tdp(14), offFg), "Sound OFF", offFg, offBg)
+            }
+            btnOn.setOnClickListener {
+                AppPrefs.setTouchSoundEnabled(ctx, true)
+                refreshSoundBtns()
+                TouchSoundEngine.play(ctx, forcePreview = true)
+            }
+            btnOff.setOnClickListener {
+                AppPrefs.setTouchSoundEnabled(ctx, false)
+                refreshSoundBtns()
+            }
+            refreshSoundBtns()
+            sndRow.addView(btnOn)
+            sndRow.addView(btnOff)
+            root.addView(sndRow)
+        }
+
         val scroll = ScrollView(ctx).apply {
             addView(root)
             translationY = dp(40).toFloat()
