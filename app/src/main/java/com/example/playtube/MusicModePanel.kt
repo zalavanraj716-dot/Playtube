@@ -15,11 +15,9 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.audiofx.AudioEffect
@@ -67,7 +65,6 @@ object UiIcons {
         return (dm.heightPixels * frac).toInt()
     }
 
-    // Aligns popups cleanly to the RIGHT side in landscape for easy thumb reach!
     fun applyDialogPosition(ctx: Context, window: Window?) {
         window ?: return
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -288,6 +285,28 @@ object UiIcons {
             close()
         }
         c.drawPath(tri, fillPaint(color))
+    }
+
+    fun lyrics(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.088f)
+        val bubble = Path().apply {
+            moveTo(ox + s * 0.22f, oy + s * 0.18f)
+            lineTo(ox + s * 0.78f, oy + s * 0.18f)
+            quadTo(ox + s * 0.86f, oy + s * 0.18f, ox + s * 0.86f, oy + s * 0.28f)
+            lineTo(ox + s * 0.86f, oy + s * 0.62f)
+            quadTo(ox + s * 0.86f, oy + s * 0.72f, ox + s * 0.78f, oy + s * 0.72f)
+            lineTo(ox + s * 0.44f, oy + s * 0.72f)
+            lineTo(ox + s * 0.26f, oy + s * 0.85f)
+            lineTo(ox + s * 0.26f, oy + s * 0.72f)
+            lineTo(ox + s * 0.22f, oy + s * 0.72f)
+            quadTo(ox + s * 0.14f, oy + s * 0.72f, ox + s * 0.14f, oy + s * 0.62f)
+            lineTo(ox + s * 0.14f, oy + s * 0.28f)
+            quadTo(ox + s * 0.14f, oy + s * 0.18f, ox + s * 0.22f, oy + s * 0.18f)
+            close()
+        }
+        c.drawPath(bubble, sp)
+        c.drawLine(ox + s * 0.30f, oy + s * 0.38f, ox + s * 0.70f, oy + s * 0.38f, sp)
+        c.drawLine(ox + s * 0.30f, oy + s * 0.54f, ox + s * 0.56f, oy + s * 0.54f, sp)
     }
 
     fun chevronEdge(sizePx: Int, color: Int, pointRight: Boolean): Drawable = vector(sizePx) { c, ox, oy, s ->
@@ -589,12 +608,11 @@ object MusicPrefs {
     }
 }
 
-// Speaker-Protected Equalizer & Bass Boost Engine (strict hardware headroom limiter prevents distortion/speaker wear!)
+// Speaker-Protected Equalizer & Bass Boost Engine
 object SoundEffectsEngine {
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
 
-    // Hardware-safe moderate presets (max +3.2 dB)
     private val presets = listOf(
         "Normal" to intArrayOf(0, 0, 0, 0, 0),
         "Soft Bass" to intArrayOf(300, 200, 40, 60, 120),
@@ -626,7 +644,6 @@ object SoundEffectsEngine {
         } catch (_: Exception) { false }
     }
 
-    // Strict Speaker Protection Caps: Phone speaker max +4.5 dB EQ & max 45% Bass!
     private fun safeMinMb(eq: Equalizer): Int {
         val hwMin = try { eq.bandLevelRange?.getOrNull(0)?.toInt() ?: -1500 } catch (_: Throwable) { -1500 }
         return hwMin.coerceAtLeast(-600)
@@ -659,7 +676,6 @@ object SoundEffectsEngine {
         ensureReady(ctx)
         val preset = MusicPrefs.getEqPreset(ctx)
         if (preset > 0) applyPreset(ctx, preset)
-        // Re-clamp saved bass on startup so phone speaker is always protected
         setBass(ctx, MusicPrefs.getBassLevel(ctx))
     }
 
@@ -705,7 +721,6 @@ object SoundEffectsEngine {
         } catch (_: Throwable) {}
     }
 
-    // Prevents stacked low-band EQ + BassBoost from ever overdriving the phone speaker
     private fun enforceHeadroom(ctx: Context) {
         val eq = equalizer ?: return
         val maxBass = safeMaxBass(ctx)
@@ -772,7 +787,6 @@ object SoundEffectsEngine {
             textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        // Speaker-Safe Shield Badge
         val safeBadge = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(3), dp(8), dp(3))
@@ -879,7 +893,6 @@ object SoundEffectsEngine {
             }
         }
 
-        // Safe Bass Boost Row (capped to maxBass: 45% on phone speaker, 65% on headphones/BT)
         val bassRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
@@ -1148,7 +1161,7 @@ class SpectrumVisualizerView(ctx: Context) : View(ctx) {
     }
 }
 
-// iPhone / Apple Music Inspired Full-Screen Music Mode
+// Obsidian-Inspired Full-Screen Music Player (Animated Artwork Mesh, Squiggly SeekBar, Live Synced Lyrics & Morphing Controls!)
 class MusicModeView(
     ctx: Context,
     private val onSwitchToVideo: () -> Unit,
@@ -1172,7 +1185,7 @@ class MusicModeView(
 
     private fun dp(v: Int) = AppTheme.dp(context, v)
 
-    private val bgView: View
+    private val meshBg: ObsidianMeshBackgroundView
     private val grabHandle: View
     private val bodyContainer: LinearLayout
     private val leftStage: LinearLayout
@@ -1180,12 +1193,13 @@ class MusicModeView(
 
     private val btnMin: ImageView
     private val modePill: IconPillButton
+    private val qualityBadge: TextView
+    private val btnLyrics: ImageView
     private val btnAudio: ImageView
     private val btnEq: ImageView
     private val btnQueueTop: ImageView
 
     private val artWrap: FrameLayout
-    private val artGlow: View
     private val artFrame: FrameLayout
     private val artImg: ImageView
     private val visualizer: SpectrumVisualizerView
@@ -1194,7 +1208,7 @@ class MusicModeView(
     private val artistTv: TextView
     private val favBtn: ImageView
 
-    private val seekBar: SeekBar
+    private val squigglySeek: ObsidianSquigglySeekBar
     private val posTv: TextView
     private val durTv: TextView
 
@@ -1204,68 +1218,91 @@ class MusicModeView(
     private val btnNext: ImageView
     private val btnRepeat: ImageView
 
+    private val chipDownload: IconPillButton
     private val chipSpeed: IconPillButton
     private val chipSleep: IconPillButton
     private val chipAutoplay: IconPillButton
-    private val chipDownload: IconPillButton
     private val chipShare: IconPillButton
 
+    private val mainScroll: ScrollView
+    private val lyricsContainer: FrameLayout
+    private val lyricsView: ObsidianLyricsView
+
     private var durationMs = 0L
-    private var userSeeking = false
     private var lastArtVid = ""
     private var isLandLayout = false
     private var isLocalTrackMode = false
+    private var isLyricsOpen = false
+    private var currentTitle = ""
+    private var currentArtist = ""
+    private var currentTrackKey = ""
+    private var lastMorphPlaying: Boolean? = null
 
     init {
         isClickable = true
         isFocusable = true
 
-        bgView = View(ctx).apply {
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        meshBg = ObsidianMeshBackgroundView(ctx).apply {
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        addView(bgView)
+        addView(meshBg)
 
-        val scroll = ScrollView(ctx).apply {
-            isFillViewport = true
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
-        val rootCol = LinearLayout(ctx).apply {
+        val outerCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(8), dp(20), dp(22))
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setPadding(dp(18), dp(8), dp(18), dp(14))
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        // iOS Sheet Grab Handle
+        // Top Grab Handle
         grabHandle = View(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply { bottomMargin = dp(8) }
         }
-        rootCol.addView(grabHandle)
+        outerCol.addView(grabHandle)
 
-        // Sleek iOS-style Top Bar
+        // Obsidian Frosted Top Bar (Minimize | Video/Quality | Lyrics | Audio | EQ | Queue)
         val topBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(6) }
         }
         btnMin = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
-            AppTheme.attachBounce(this); setOnClickListener { onMinimize() }
+            AppTheme.attachBounce(this); setOnClickListener {
+                if (isLyricsOpen) setLyricsVisible(false) else onMinimize()
+            }
         }
-        modePill = IconPillButton(ctx, "Video") { onSwitchToVideo() }.apply {
+        modePill = IconPillButton(ctx, "Video") {
+            setLyricsVisible(false)
+            onSwitchToVideo()
+        }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(10)
+                marginStart = dp(8)
+            }
+        }
+        qualityBadge = TextView(ctx).apply {
+            text = "HQ AUDIO"
+            textSize = 9.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
             }
         }
         val spacer = View(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) }
+        btnLyrics = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
+            AppTheme.attachBounce(this); setOnClickListener { setLyricsVisible(!isLyricsOpen) }
+        }
         btnAudio = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
             AppTheme.attachBounce(this); setOnClickListener { onOpenAudioOutput() }
         }
         btnEq = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
             AppTheme.attachBounce(this); setOnClickListener { onOpenEqualizer() }
         }
         btnQueueTop = ImageView(ctx).apply {
@@ -1273,14 +1310,25 @@ class MusicModeView(
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             AppTheme.attachBounce(this); setOnClickListener { onOpenQueue() }
         }
-        topBar.addView(btnMin); topBar.addView(modePill); topBar.addView(spacer)
-        topBar.addView(btnAudio); topBar.addView(btnEq); topBar.addView(btnQueueTop)
-        rootCol.addView(topBar)
+        topBar.addView(btnMin); topBar.addView(modePill); topBar.addView(qualityBadge); topBar.addView(spacer)
+        topBar.addView(btnLyrics); topBar.addView(btnAudio); topBar.addView(btnEq); topBar.addView(btnQueueTop)
+        outerCol.addView(topBar)
+
+        // Stage Stack: Main Player ScrollView + Crossfading Synced Lyrics Overlay
+        val stageFrame = FrameLayout(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+
+        mainScroll = ScrollView(ctx).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
 
         bodyContainer = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         leftStage = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
@@ -1291,48 +1339,48 @@ class MusicModeView(
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
-        // Large Apple Music Style Full-Bleed Poster (cropped 1.35x to remove 4:3 black letterbox bars!)
+        // Obsidian Elevated Artwork Card (Deep drop shadow + smooth scale bounce on play/pause)
         artWrap = FrameLayout(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(316), dp(316)).apply { topMargin = dp(2); bottomMargin = dp(10) }
-        }
-        artGlow = View(ctx).apply {
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            layoutParams = LinearLayout.LayoutParams(dp(304), dp(304)).apply { topMargin = dp(4); bottomMargin = dp(10) }
         }
         artFrame = FrameLayout(ctx).apply {
-            elevation = dp(18).toFloat()
+            elevation = dp(22).toFloat()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                outlineAmbientShadowColor = Color.parseColor("#AA000000")
+                outlineSpotShadowColor = Color.parseColor("#CC000000")
+            }
             outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(26).toFloat()) }
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(28).toFloat()) }
             }
             clipToOutline = true
-            layoutParams = FrameLayout.LayoutParams(dp(286), dp(286), Gravity.CENTER)
+            layoutParams = LayoutParams(dp(286), dp(286), Gravity.CENTER)
         }
         artImg = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            scaleX = 1.35f
-            scaleY = 1.35f
-            setBackgroundColor(Color.parseColor("#1A1C28"))
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            scaleX = 1.35f; scaleY = 1.35f
+            setBackgroundColor(Color.parseColor("#181A28"))
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         artFrame.addView(artImg)
-        artWrap.addView(artGlow); artWrap.addView(artFrame)
+        artWrap.addView(artFrame)
         leftStage.addView(artWrap)
 
         visualizer = SpectrumVisualizerView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(250), dp(26)).apply { bottomMargin = dp(14) }
+            layoutParams = LinearLayout.LayoutParams(dp(240), dp(22)).apply { bottomMargin = dp(12) }
         }
         leftStage.addView(visualizer)
 
-        // Apple Music Style Song Info + Heart
+        // Track Title + Artist + Like Heart
         val infoRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
         val textCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) }
         }
         titleTv = TextView(ctx).apply {
-            text = "PlayTube Music"; textSize = 19f; setTypeface(null, Typeface.BOLD)
+            text = "PlayTube Music"; textSize = 19.5f; setTypeface(null, Typeface.BOLD)
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         }
         artistTv = TextView(ctx).apply {
@@ -1351,59 +1399,48 @@ class MusicModeView(
         posTv = TextView(ctx).apply { text = "0:00"; textSize = 11f; setTypeface(null, Typeface.BOLD); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
         durTv = TextView(ctx).apply { text = "0:00"; textSize = 11f; setTypeface(null, Typeface.BOLD); gravity = Gravity.END }
 
-        // Sleek iOS-style thin SeekBar
-        seekBar = SeekBar(ctx).apply {
-            max = 1000
-            splitTrack = false
-            setPadding(dp(6), dp(8), dp(6), dp(8))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (fromUser && durationMs > 0L) posTv.text = formatTime((durationMs * progress) / 1000L)
-                }
-                override fun onStartTrackingTouch(sb: SeekBar?) { userSeeking = true }
-                override fun onStopTrackingTouch(sb: SeekBar?) {
-                    userSeeking = false
-                    val pVal = sb?.progress ?: 0
-                    if (durationMs > 0L) onSeekMs((durationMs * pVal) / 1000L)
-                }
-            })
+        // Obsidian Squiggly Wave SeekBar!
+        squigglySeek = ObsidianSquigglySeekBar(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34))
+            onSeekPreview = { ms -> posTv.text = formatTime(ms) }
+            onSeekCommitted = { ms -> onSeekMs(ms) }
         }
-        rightStage.addView(seekBar)
+        rightStage.addView(squigglySeek)
 
         val timeRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(4), 0, dp(4), dp(14))
+            setPadding(dp(8), 0, dp(8), dp(12))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         timeRow.addView(posTv); timeRow.addView(durTv)
         rightStage.addView(timeRow)
 
-        // Refined Transport Row
+        // Obsidian Morphing Transport Row
         val ctrlRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(18) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) }
         }
         fun makeIconBtn(size: Int, onClick: () -> Unit) = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { setMargins(dp(7), 0, dp(7), 0) }
             AppTheme.attachBounce(this); setOnClickListener { onClick() }
         }
-        btnShuffle = makeIconBtn(40) { onToggleShuffle() }
-        btnPrev = makeIconBtn(48) { onPrev() }
+        btnShuffle = makeIconBtn(42) { onToggleShuffle() }
+        btnPrev = makeIconBtn(50) { onPrev() }
         btnPlayPause = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(AppIcons.pause(dp(26)))
-            elevation = dp(10).toFloat()
-            layoutParams = LinearLayout.LayoutParams(dp(66), dp(66)).apply { setMargins(dp(12), 0, dp(12), 0) }
+            elevation = dp(12).toFloat()
+            layoutParams = LinearLayout.LayoutParams(dp(68), dp(68)).apply { setMargins(dp(12), 0, dp(12), 0) }
             AppTheme.attachBounce(this); setOnClickListener { onPlayPause() }
         }
-        btnNext = makeIconBtn(48) { onNext() }
-        btnRepeat = makeIconBtn(40) { onCycleRepeat() }
+        btnNext = makeIconBtn(50) { onNext() }
+        btnRepeat = makeIconBtn(42) { onCycleRepeat() }
 
         ctrlRow.addView(btnShuffle); ctrlRow.addView(btnPrev); ctrlRow.addView(btnPlayPause); ctrlRow.addView(btnNext); ctrlRow.addView(btnRepeat)
         rightStage.addView(ctrlRow)
 
+        // Bottom Frosted Pill Strip
         val bottomScroll = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -1413,10 +1450,10 @@ class MusicModeView(
             btn.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(7) }
             bottomRow.addView(btn)
         }
+        chipDownload = IconPillButton(ctx, "Download") { onDownload() }
         chipSpeed = IconPillButton(ctx, "Quality / Speed") { onOpenVideoSettings() }
         chipSleep = IconPillButton(ctx, "Sleep") { onCycleSleep() }
         chipAutoplay = IconPillButton(ctx, "Autoplay") { onToggleAutoPlay() }
-        chipDownload = IconPillButton(ctx, "Download") { onDownload() }
         chipShare = IconPillButton(ctx, "Share") { onShare() }
         addPill(chipDownload); addPill(chipSpeed); addPill(chipSleep); addPill(chipAutoplay); addPill(chipShare)
         bottomScroll.addView(bottomRow)
@@ -1424,12 +1461,72 @@ class MusicModeView(
 
         bodyContainer.addView(leftStage)
         bodyContainer.addView(rightStage)
-        rootCol.addView(bodyContainer)
+        mainScroll.addView(bodyContainer)
 
-        scroll.addView(rootCol)
-        addView(scroll)
+        // Obsidian Live Synced Lyrics Overlay
+        lyricsContainer = FrameLayout(ctx).apply {
+            visibility = View.GONE
+            alpha = 0f
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        lyricsView = ObsidianLyricsView(ctx) { seekToMs -> onSeekMs(seekToMs) }.apply {
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        lyricsContainer.addView(lyricsView)
+
+        stageFrame.addView(mainScroll)
+        stageFrame.addView(lyricsContainer)
+        outerCol.addView(stageFrame)
+        addView(outerCol)
+
         applyTheme()
         setLandscapeMode(UiIcons.isLandscape(ctx))
+    }
+
+    private fun setLyricsVisible(open: Boolean) {
+        if (isLyricsOpen == open) return
+        isLyricsOpen = open
+        updateLyricsBtnStyle()
+        if (open) {
+            lyricsView.loadForTrack(currentTrackKey, currentTitle, currentArtist)
+            lyricsContainer.visibility = View.VISIBLE
+            lyricsContainer.animate().alpha(1f).setDuration(220L).start()
+            mainScroll.animate().alpha(0.06f).setDuration(200L).withEndAction {
+                if (isLyricsOpen) mainScroll.visibility = View.INVISIBLE
+            }.start()
+        } else {
+            mainScroll.visibility = View.VISIBLE
+            mainScroll.animate().alpha(1f).setDuration(220L).start()
+            lyricsContainer.animate().alpha(0f).setDuration(190L).withEndAction {
+                if (!isLyricsOpen) lyricsContainer.visibility = View.GONE
+            }.start()
+        }
+    }
+
+    private fun updateLyricsBtnStyle() {
+        val p = AppTheme.of(context)
+        if (isLyricsOpen) {
+            btnLyrics.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(p.chipSelBg) }
+            btnLyrics.setImageDrawable(UiIcons.lyrics(dp(17), p.chipSelText))
+        } else {
+            btnLyrics.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+            btnLyrics.setImageDrawable(UiIcons.lyrics(dp(17), p.textPrimary))
+        }
+    }
+
+    private fun updatePlayPauseMorph(playing: Boolean) {
+        if (lastMorphPlaying == playing) return
+        lastMorphPlaying = playing
+        val accent = meshBg.getAccentColor()
+        val cornerPx = if (playing) dp(21).toFloat() else dp(34).toFloat()
+        btnPlayPause.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.parseColor("#FF3B5C"), accent)
+        ).apply {
+            cornerRadius = cornerPx
+            setStroke(dp(1), Color.parseColor("#88FFFFFF"))
+        }
+        btnPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(26)) else AppIcons.play(dp(26)))
     }
 
     fun setLandscapeMode(land: Boolean) {
@@ -1439,44 +1536,16 @@ class MusicModeView(
             bodyContainer.orientation = LinearLayout.HORIZONTAL
             leftStage.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.44f).apply { marginEnd = dp(16) }
             rightStage.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.56f)
-            artWrap.layoutParams = LinearLayout.LayoutParams(dp(216), dp(216)).apply { bottomMargin = dp(6) }
-            artFrame.layoutParams = FrameLayout.LayoutParams(dp(196), dp(196), Gravity.CENTER)
-            visualizer.layoutParams = LinearLayout.LayoutParams(dp(186), dp(22))
+            artWrap.layoutParams = LinearLayout.LayoutParams(dp(214), dp(214)).apply { bottomMargin = dp(6) }
+            artFrame.layoutParams = LayoutParams(dp(196), dp(196), Gravity.CENTER)
+            visualizer.layoutParams = LinearLayout.LayoutParams(dp(186), dp(20))
         } else {
             bodyContainer.orientation = LinearLayout.VERTICAL
             leftStage.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             rightStage.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            artWrap.layoutParams = LinearLayout.LayoutParams(dp(316), dp(316)).apply { topMargin = dp(2); bottomMargin = dp(10) }
-            artFrame.layoutParams = FrameLayout.LayoutParams(dp(286), dp(286), Gravity.CENTER)
-            visualizer.layoutParams = LinearLayout.LayoutParams(dp(250), dp(26)).apply { bottomMargin = dp(14) }
-        }
-    }
-
-    private fun styleIosSeekBar(isDark: Boolean) {
-        val trackBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(4).toFloat()
-            setSize(-1, dp(5))
-            setColor(if (isDark) Color.parseColor("#33FFFFFF") else Color.parseColor("#26000000"))
-        }
-        val trackFill = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#FF4D6D"), Color.parseColor("#6366F1"))
-        ).apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(4).toFloat()
-            setSize(-1, dp(5))
-        }
-        val layers = LayerDrawable(arrayOf(trackBg, ClipDrawable(trackFill, Gravity.START, ClipDrawable.HORIZONTAL))).apply {
-            setId(0, android.R.id.background)
-            setId(1, android.R.id.progress)
-        }
-        seekBar.progressDrawable = layers
-        seekBar.thumb = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setSize(dp(14), dp(14))
-            setColor(if (isDark) Color.WHITE else Color.parseColor("#1A1C28"))
-            setStroke(dp(2), if (isDark) Color.parseColor("#66FFFFFF") else Color.WHITE)
+            artWrap.layoutParams = LinearLayout.LayoutParams(dp(304), dp(304)).apply { topMargin = dp(4); bottomMargin = dp(10) }
+            artFrame.layoutParams = LayoutParams(dp(286), dp(286), Gravity.CENTER)
+            visualizer.layoutParams = LinearLayout.LayoutParams(dp(240), dp(22)).apply { bottomMargin = dp(12) }
         }
     }
 
@@ -1489,12 +1558,29 @@ class MusicModeView(
         else String.format(Locale.US, "%d:%02d", mins, secs)
     }
 
+    private fun detectLocalQualityLabel(song: LocalSong): String {
+        val dn = song.displayName.lowercase(Locale.US)
+        return when {
+            dn.endsWith(".flac") -> "FLAC • LOSSLESS"
+            dn.endsWith(".wav") -> "WAV • LOSSLESS"
+            dn.endsWith(".m4a") || dn.endsWith(".aac") -> "M4A • HQ AAC"
+            dn.endsWith(".mp3") -> "MP3 • HQ"
+            dn.endsWith(".opus") || dn.endsWith(".webm") -> "OPUS • HQ"
+            else -> "LOCAL AUDIO"
+        }
+    }
+
     fun setLocalSongMode(isLocal: Boolean, song: LocalSong? = null) {
         isLocalTrackMode = isLocal
         val p = AppTheme.of(context)
         if (isLocal && song != null) {
             lastArtVid = "local_${song.id}"
+            currentTrackKey = lastArtVid
+            currentTitle = song.title
+            currentArtist = song.artist
             modePill.visibility = View.GONE
+            qualityBadge.visibility = View.VISIBLE
+            qualityBadge.text = detectLocalQualityLabel(song)
             chipDownload.visibility = View.GONE
             chipSpeed.visibility = View.GONE
             chipShare.visibility = View.VISIBLE
@@ -1507,9 +1593,13 @@ class MusicModeView(
                 } else if (bmp != null) {
                     artImg.scaleType = ImageView.ScaleType.CENTER_CROP
                 }
+                meshBg.updateFromBitmap(bmp)
+                squigglySeek.accentColor = meshBg.getAccentColor()
+                lastMorphPlaying = null
                 PlayBridge.localArtwork = bmp
                 PlayBridge.serviceUpdater?.invoke()
             }
+            if (isLyricsOpen) lyricsView.loadForTrack(currentTrackKey, currentTitle, currentArtist)
         } else {
             modePill.visibility = View.VISIBLE
             modePill.update(
@@ -1518,6 +1608,8 @@ class MusicModeView(
                 p.textPrimary,
                 PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
             )
+            qualityBadge.visibility = View.VISIBLE
+            qualityBadge.text = "YT • HQ"
             chipDownload.visibility = View.VISIBLE
             chipSpeed.visibility = View.VISIBLE
             chipShare.visibility = View.VISIBLE
@@ -1531,34 +1623,28 @@ class MusicModeView(
 
     fun applyTheme() {
         val p = AppTheme.of(context)
-        val gradColors = if (p.isDark) {
-            intArrayOf(Color.parseColor("#1D1E32"), Color.parseColor("#0F111C"), p.bg)
-        } else {
-            intArrayOf(Color.parseColor("#E9EEFC"), Color.parseColor("#F4F7FD"), p.bg)
-        }
-        bgView.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, gradColors)
+        meshBg.isDarkTheme = p.isDark
+        squigglySeek.isDarkTheme = p.isDark
+        squigglySeek.accentColor = meshBg.getAccentColor()
+        lyricsView.applyTheme()
+
         grabHandle.background = GradientDrawable().apply {
             cornerRadius = dp(2).toFloat()
             setColor(if (p.isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#33000000"))
         }
-        artGlow.background = GradientDrawable().apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = dp(155).toFloat()
-            colors = intArrayOf(
-                if (p.isDark) Color.parseColor("#586366F1") else Color.parseColor("#366366F1"),
-                Color.TRANSPARENT
-            )
-        }
-        styleIosSeekBar(p.isDark)
 
         btnMin.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnMin.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
         modePill.update(
-            if (isLocalTrackMode) UiIcons.musicNote(dp(15), p.textPrimary) else UiIcons.video(dp(15), p.textPrimary),
-            if (isLocalTrackMode) "Library" else "Video",
+            UiIcons.video(dp(15), p.textPrimary),
+            "Video",
             p.textPrimary,
             PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
         )
+        qualityBadge.setTextColor(p.textSecondary)
+        qualityBadge.background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(10).toFloat(), dp(1), p.isDark)
+
+        updateLyricsBtnStyle()
         btnAudio.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(17), p.textPrimary))
         btnEq.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
@@ -1576,13 +1662,8 @@ class MusicModeView(
         btnPrev.setImageDrawable(UiIcons.skipPrev(dp(20), p.textPrimary))
         btnNext.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnNext.setImageDrawable(UiIcons.skipNext(dp(20), p.textPrimary))
-        btnPlayPause.background = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.parseColor("#FF3B5C"), Color.parseColor("#6366F1"))
-        ).apply {
-            shape = GradientDrawable.OVAL
-            setStroke(dp(1), Color.parseColor("#88FFFFFF"))
-        }
+        lastMorphPlaying = null
+        updatePlayPauseMorph(true)
 
         val chipBg = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
         chipSpeed.update(AppIcons.settings(dp(14), p.textPrimary), "Quality / Speed", p.textPrimary, chipBg)
@@ -1604,26 +1685,43 @@ class MusicModeView(
         sleepMins: Int
     ) {
         val p = AppTheme.of(context)
-        if (title.isNotBlank()) titleTv.text = title
-        if (channel.isNotBlank()) artistTv.text = channel
+        if (title.isNotBlank()) {
+            titleTv.text = title
+            currentTitle = title
+        }
+        if (channel.isNotBlank()) {
+            artistTv.text = channel
+            currentArtist = channel
+        }
         if (!isLocalTrackMode && videoId.length == 11 && videoId != lastArtVid) {
             lastArtVid = videoId
-            ThumbLoader.load("https://i.ytimg.com/vi/$videoId/hqdefault.jpg", artImg)
+            currentTrackKey = videoId
+            val artUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+            ThumbLoader.load(artUrl, artImg)
+            ObsidianArtPalette.fetchUrlBitmap(artUrl) { bmp ->
+                meshBg.updateFromBitmap(bmp)
+                squigglySeek.accentColor = meshBg.getAccentColor()
+                lastMorphPlaying = null
+                updatePlayPauseMorph(playing)
+            }
+            if (isLyricsOpen) lyricsView.loadForTrack(currentTrackKey, currentTitle, currentArtist)
         }
 
-        visualizer.isPlaying = playing && visibility == VISIBLE
-        btnPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(26)) else AppIcons.play(dp(26)))
+        val activeVisible = playing && visibility == VISIBLE
+        meshBg.isPlaying = activeVisible
+        visualizer.isPlaying = activeVisible
+        updatePlayPauseMorph(playing)
+
         val targetScale = if (playing) 1f else 0.90f
         if (abs(artFrame.scaleX - targetScale) > 0.01f) {
-            artFrame.animate().scaleX(targetScale).scaleY(targetScale).setDuration(280L).setInterpolator(DecelerateInterpolator(1.8f)).start()
+            artFrame.animate().scaleX(targetScale).scaleY(targetScale).setDuration(300L).setInterpolator(DecelerateInterpolator(1.8f)).start()
         }
 
         durationMs = durMs.coerceAtLeast(0L)
         durTv.text = formatTime(durationMs)
-        if (!userSeeking) {
-            posTv.text = formatTime(posMs)
-            seekBar.progress = if (durationMs > 0L) ((posMs * 1000L) / durationMs).toInt().coerceIn(0, 1000) else 0
-        }
+        posTv.text = formatTime(posMs)
+        squigglySeek.updatePlayback(posMs, durationMs, activeVisible)
+        if (isLyricsOpen) lyricsView.updatePosition(posMs)
 
         favBtn.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         favBtn.setImageDrawable(UiIcons.heart(dp(20), if (isFav) Color.parseColor("#FF3B5C") else p.textSecondary, isFav))

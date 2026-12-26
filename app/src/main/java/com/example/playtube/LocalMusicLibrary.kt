@@ -34,10 +34,12 @@ import android.view.Window
 import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -106,7 +108,6 @@ object LocalArtLoader {
         } catch (_: Throwable) { null }
     }
 
-    // Auto-crops black letterbox top/bottom bars from 4:3 thumbnails (like YouTube hqdefault)
     fun cropLetterboxBars(src: Bitmap): Bitmap {
         return try {
             val w = src.width
@@ -180,13 +181,11 @@ object LocalArtLoader {
     fun decodeArt(ctx: Context, song: LocalSong): Bitmap? {
         cache.get(song.id)?.let { return it }
 
-        // 1. Saved PlayTube YouTube poster art
         findSavedArt(ctx, song)?.let { saved ->
             cache.put(song.id, saved)
             return saved
         }
 
-        // 2. Embedded cover art via MediaMetadataRetriever (exact per-file art, downsampled for zero lag!)
         val mmr = MediaMetadataRetriever()
         try {
             mmr.setDataSource(ctx, song.contentUri)
@@ -204,7 +203,6 @@ object LocalArtLoader {
             try { mmr.release() } catch (_: Throwable) {}
         }
 
-        // 3. Android Q+ exact per-file loadThumbnail (NEVER mixes up album art across different songs in same folder!)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
                 val thumb = ctx.contentResolver.loadThumbnail(song.contentUri, Size(512, 512), null)
@@ -367,7 +365,6 @@ object LocalMusicStore {
                 }
             } catch (_: Throwable) {}
 
-            // Build folder summary list
             val folderCounts = LinkedHashMap<String, Int>()
             rawSongs.forEach { s ->
                 folderCounts[s.folderPath] = (folderCounts[s.folderPath] ?: 0) + 1
@@ -376,7 +373,6 @@ object LocalMusicStore {
                 FolderInfo(path, cnt, isCallRecordingPath(path))
             }.sortedWith(compareBy<FolderInfo> { it.isCallRecording }.thenByDescending { it.path.contains("PlayTube", true) }.thenByDescending { it.count })
 
-            // Filter by user-selected folders, OR by default exclude ALL Call Recordings / Voice Recorder folders!
             val useCustom = hasCustomFolders(appCtx)
             val chosenSet = if (useCustom) getSelectedFolders(appCtx) else emptySet()
             val filtered = if (useCustom) {
@@ -385,7 +381,6 @@ object LocalMusicStore {
                 rawSongs.filter { !isCallRecordingPath(it.folderPath, it.displayName) }
             }
 
-            // Apply custom user up/down order (new downloads appear at top)
             val savedOrder = loadOrder(appCtx)
             val ordered = if (savedOrder.isEmpty()) {
                 filtered
@@ -563,7 +558,7 @@ object LocalQueueSheet {
                 layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(7) }
             })
             addView(TextView(ctx).apply {
-                text = "Music Playlist (${songs.size})"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                text = "Music Queue (${songs.size})"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
             })
         }
         root.addView(hdr)
@@ -865,6 +860,8 @@ class LocalMusicAdapter(
         notifyDataSetChanged()
     }
 
+    fun getItemAt(pos: Int): LocalSong? = items.getOrNull(pos)
+
     fun setPlayingId(id: Long) {
         if (playingSongId == id) return
         playingSongId = id
@@ -897,6 +894,8 @@ class LocalMusicAdapter(
         val card: LinearLayout,
         val artBox: FrameLayout,
         val artImg: ImageView,
+        val eqScrim: FrameLayout,
+        val eqBars: MiniEqBarsView,
         val titleTv: TextView,
         val subTv: TextView,
         val btnUp: ImageView,
@@ -910,7 +909,7 @@ class LocalMusicAdapter(
 
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(8), dp(6), dp(8))
+            setPadding(dp(9), dp(8), dp(6), dp(8))
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(dp(10), dp(4), dp(10), dp(4))
             }
@@ -918,16 +917,25 @@ class LocalMusicAdapter(
         }
         val artBox = FrameLayout(ctx).apply {
             outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(12).toFloat()) }
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(13).toFloat()) }
             }
             clipToOutline = true
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(dp(50), dp(50)).apply { marginEnd = dp(10) }
         }
         val artImg = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        artBox.addView(artImg)
+        val eqScrim = FrameLayout(ctx).apply {
+            setBackgroundColor(Color.parseColor("#880B0D18"))
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val eqBars = MiniEqBarsView(ctx).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(20), dp(18), Gravity.CENTER)
+        }
+        eqScrim.addView(eqBars)
+        artBox.addView(artImg); artBox.addView(eqScrim)
 
         val infoCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -945,12 +953,12 @@ class LocalMusicAdapter(
 
         val btnUp = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(26), dp(34))
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(34))
             AppTheme.attachBounce(this)
         }
         val btnDown = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(26), dp(34))
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(34))
             AppTheme.attachBounce(this)
         }
         val dragHandle = ImageView(ctx).apply {
@@ -959,7 +967,7 @@ class LocalMusicAdapter(
         }
 
         card.addView(artBox); card.addView(infoCol); card.addView(btnUp); card.addView(btnDown); card.addView(dragHandle)
-        return SongVH(card, artBox, artImg, titleTv, subTv, btnUp, btnDown, dragHandle)
+        return SongVH(card, artBox, artImg, eqScrim, eqBars, titleTv, subTv, btnUp, btnDown, dragHandle)
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -972,19 +980,24 @@ class LocalMusicAdapter(
 
         holder.card.background = if (isActive) {
             PremiumGlass.rect(
-                if (p.isDark) Color.parseColor("#386366F1") else Color.parseColor("#266366F1"),
-                p.cardBot, Color.parseColor("#AA6366F1"), dp(16).toFloat(), dp(1), p.isDark
+                if (p.isDark) Color.parseColor("#426366F1") else Color.parseColor("#2A6366F1"),
+                p.cardBot, Color.parseColor("#AA8B7BFF"), dp(17).toFloat(), dp(1), p.isDark
             )
         } else {
-            PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(16).toFloat(), dp(1), p.isDark)
+            PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(17).toFloat(), dp(1), p.isDark)
         }
 
         holder.artBox.setBackgroundColor(if (p.isDark) Color.parseColor("#1D2030") else Color.parseColor("#E3E9F5"))
         LocalArtLoader.load(ctx, song, holder.artImg)
 
+        holder.eqScrim.visibility = if (isActive) View.VISIBLE else View.GONE
+        holder.eqBars.active = isActive && LocalAudioPlayer.isPlaying()
+
         holder.titleTv.text = song.title
         holder.titleTv.setTextColor(if (isActive) Color.parseColor("#FF4D6D") else p.textPrimary)
-        holder.subTv.text = "${song.artist}  •  ${formatDur(song.durationMs)}"
+        val extTag = song.displayName.substringAfterLast('.', "").uppercase(Locale.US).take(4)
+        val badge = if (extTag.isNotBlank()) " • $extTag" else ""
+        holder.subTv.text = "${song.artist}  •  ${formatDur(song.durationMs)}$badge"
         holder.subTv.setTextColor(p.textSecondary)
 
         val showReorder = reorderEnabled && items.size > 1
@@ -992,11 +1005,14 @@ class LocalMusicAdapter(
         holder.btnDown.visibility = if (showReorder) View.VISIBLE else View.GONE
         holder.dragHandle.visibility = if (showReorder) View.VISIBLE else View.GONE
 
-        holder.btnUp.setImageDrawable(UiIcons.arrowUp(dp(14), if (position == 0) p.textMuted else p.textSecondary))
-        holder.btnDown.setImageDrawable(UiIcons.arrowDown(dp(14), if (position == items.lastIndex) p.textMuted else p.textSecondary))
-        holder.dragHandle.setImageDrawable(UiIcons.dragHandle(dp(16), p.textSecondary))
+        holder.btnUp.setImageDrawable(UiIcons.arrowUp(dp(13), if (position == 0) p.textMuted else p.textSecondary))
+        holder.btnDown.setImageDrawable(UiIcons.arrowDown(dp(13), if (position == items.lastIndex) p.textMuted else p.textSecondary))
+        holder.dragHandle.setImageDrawable(UiIcons.dragHandle(dp(15), p.textSecondary))
 
-        holder.card.setOnClickListener { val idx = holder.bindingAdapterPosition; items.getOrNull(idx)?.let { onSongClick(it) } }
+        holder.card.setOnClickListener {
+            val idx = holder.bindingAdapterPosition
+            items.getOrNull(idx)?.let { onSongClick(it) }
+        }
         holder.btnUp.setOnClickListener {
             val idx = holder.bindingAdapterPosition
             if (idx > 0) swapItems(idx, idx - 1)
@@ -1014,6 +1030,7 @@ class LocalMusicAdapter(
     }
 }
 
+// Obsidian-Inspired Music Library Panel (Hero Header, Play All / Shuffle, Filter Chips, Swipe-to-Play-Next & Drag Reorder)
 class LocalMusicPanelView(
     ctx: Context,
     private val onSongSelected: (song: LocalSong, orderedList: List<LocalSong>) -> Unit,
@@ -1024,13 +1041,16 @@ class LocalMusicPanelView(
 
     private fun dp(v: Int) = AppTheme.dp(context, v)
 
-    private val headerBar: LinearLayout
+    private val heroCard: LinearLayout
     private val titleTv: TextView
     private val countTv: TextView
     private val btnFolders: ImageView
-    private val btnShuffleAll: ImageView
     private val btnRefresh: ImageView
+    private val btnPlayAllPill: IconPillButton
+    private val btnShufflePill: IconPillButton
     private val filterInput: EditText
+    private val chipRow: LinearLayout
+    private val sortChipViews = mutableListOf<Pair<String, TextView>>()
     private val recycler: RecyclerView
     private val emptyBox: LinearLayout
     private val emptyMsgTv: TextView
@@ -1041,6 +1061,8 @@ class LocalMusicPanelView(
     private val masterSongs = mutableListOf<LocalSong>()
     private val availableFolders = mutableListOf<FolderInfo>()
     private var filterText = ""
+    private var activeSortMode = "Custom"
+    private var activePlayingId = -1L
 
     init {
         val col = LinearLayout(ctx).apply {
@@ -1048,27 +1070,32 @@ class LocalMusicPanelView(
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        headerBar = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        // Obsidian Frosted Hero Card
+        heroCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
             elevation = dp(8).toFloat()
-            setPadding(dp(14), dp(8), dp(10), dp(8))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply {
-                setMargins(dp(10), dp(6), dp(10), dp(6))
+            setPadding(dp(14), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(10), dp(6), dp(10), dp(8))
             }
+        }
+
+        val topRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
         val titleCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleTv = TextView(ctx).apply {
-            text = "Downloaded Music"; textSize = 16.5f; setTypeface(null, Typeface.BOLD)
+            text = "Music Library"; textSize = 18.5f; setTypeface(null, Typeface.BOLD)
         }
         countTv = TextView(ctx).apply {
-            text = "0 songs • Select folders above"; textSize = 10.5f
+            text = "0 tracks • Swipe right to Play Next"; textSize = 11f
         }
         titleCol.addView(titleTv); titleCol.addView(countTv)
 
-        // Folder Picker Icon Button (excludes Call Recordings by default + lets user choose folders!)
         btnFolders = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
@@ -1077,23 +1104,40 @@ class LocalMusicPanelView(
                 MusicFoldersSheet.show(context, availableFolders.toList(), onApply = { reloadSongs() })
             }
         }
-        btnShuffleAll = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
-            AppTheme.attachBounce(this)
-            setOnClickListener { if (masterSongs.isNotEmpty()) onShuffleAll(masterSongs.toList()) }
-        }
         btnRefresh = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             AppTheme.attachBounce(this)
             setOnClickListener { reloadSongs() }
         }
-        headerBar.addView(titleCol); headerBar.addView(btnFolders); headerBar.addView(btnShuffleAll); headerBar.addView(btnRefresh)
-        col.addView(headerBar)
+        topRow.addView(titleCol); topRow.addView(btnFolders); topRow.addView(btnRefresh)
+        heroCard.addView(topRow)
 
+        val actionRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        btnPlayAllPill = IconPillButton(ctx, "Play All") {
+            val list = currentDisplayList()
+            if (list.isNotEmpty()) onSongSelected(list[0], list)
+        }.apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        }
+        btnShufflePill = IconPillButton(ctx, "Shuffle") {
+            val list = currentDisplayList()
+            if (list.isNotEmpty()) onShuffleAll(list)
+        }.apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        actionRow.addView(btnPlayAllPill); actionRow.addView(btnShufflePill)
+        heroCard.addView(actionRow)
+        col.addView(heroCard)
+
+        // Search Input
         filterInput = EditText(ctx).apply {
-            hint = "Search downloaded songs..."
+            hint = "Search songs, artists..."
             textSize = 13.5f; isSingleLine = true
             setPadding(dp(14), dp(8), dp(14), dp(8))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply {
@@ -1110,15 +1154,42 @@ class LocalMusicPanelView(
         }
         col.addView(filterInput)
 
+        // Sort / Filter Chips (Custom Order | Recent | A-Z | PlayTube)
+        val chipScroll = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(12), 0, dp(12), dp(6))
+            }
+        }
+        chipRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Custom", "Recent", "A-Z", "PlayTube").forEach { mode ->
+            val tv = TextView(ctx).apply {
+                text = if (mode == "Custom") "All Songs" else mode
+                textSize = 11.5f; setTypeface(null, Typeface.BOLD)
+                setPadding(dp(12), dp(5), dp(12), dp(5))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+                AppTheme.attachBounce(this)
+                setOnClickListener {
+                    activeSortMode = mode
+                    refreshChipStyles()
+                    applyFilter()
+                }
+            }
+            sortChipViews.add(mode to tv)
+            chipRow.addView(tv)
+        }
+        chipScroll.addView(chipRow)
+        col.addView(chipScroll)
+
         val contentBox = FrameLayout(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
         lateinit var helperRef: ItemTouchHelper
         adapter = LocalMusicAdapter(
-            onSongClick = { song -> onSongSelected(song, masterSongs.toList()) },
+            onSongClick = { song -> onSongSelected(song, currentDisplayList()) },
             onMoveItem = { from, to ->
-                if (filterText.isBlank() && from in masterSongs.indices && to in masterSongs.indices) {
+                if (filterText.isBlank() && activeSortMode == "Custom" && from in masterSongs.indices && to in masterSongs.indices) {
                     Collections.swap(masterSongs, from, to)
                     LocalMusicStore.saveOrder(context, masterSongs)
                     onOrderChanged(masterSongs.toList())
@@ -1127,12 +1198,23 @@ class LocalMusicPanelView(
             onStartDrag = { vh -> helperRef.startDrag(vh) }
         )
 
-        helperRef = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
-            override fun isLongPressDragEnabled(): Boolean = filterText.isBlank()
+        helperRef = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN,
+            ItemTouchHelper.END
+        ) {
+            override fun isLongPressDragEnabled(): Boolean = filterText.isBlank() && activeSortMode == "Custom"
             override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean {
                 return adapter.swapItems(vh.bindingAdapterPosition, target.bindingAdapterPosition)
             }
-            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {}
+            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
+                val pos = vh.bindingAdapterPosition
+                val swiped = adapter.getItemAt(pos)
+                if (swiped != null) {
+                    queueSongNextInOrder(swiped)
+                    Toast.makeText(context, "Playing next: ${swiped.title}", Toast.LENGTH_SHORT).show()
+                }
+                applyFilter()
+            }
         })
         touchHelper = helperRef
 
@@ -1140,7 +1222,7 @@ class LocalMusicPanelView(
             layoutManager = LinearLayoutManager(ctx)
             adapter = this@LocalMusicPanelView.adapter
             clipToPadding = false
-            setPadding(0, dp(2), 0, dp(132))
+            setPadding(0, dp(2), 0, dp(138))
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         touchHelper.attachToRecyclerView(recycler)
@@ -1167,8 +1249,38 @@ class LocalMusicPanelView(
         applyTheme()
     }
 
+    private fun queueSongNextInOrder(song: LocalSong) {
+        val curIdx = masterSongs.indexOfFirst { it.id == song.id }
+        if (curIdx < 0) return
+        val playingIdx = masterSongs.indexOfFirst { it.id == activePlayingId }
+        val item = masterSongs.removeAt(curIdx)
+        val targetIdx = if (playingIdx >= 0) {
+            val adj = if (curIdx < playingIdx) playingIdx else (playingIdx + 1)
+            adj.coerceIn(0, masterSongs.size)
+        } else 0
+        masterSongs.add(targetIdx, item)
+        LocalMusicStore.saveOrder(context, masterSongs)
+        onOrderChanged(masterSongs.toList())
+    }
+
+    private fun currentDisplayList(): List<LocalSong> {
+        val q = filterText.lowercase(Locale.US)
+        val base = when (activeSortMode) {
+            "Recent" -> masterSongs.sortedByDescending { it.dateAdded }
+            "A-Z" -> masterSongs.sortedBy { it.title.lowercase(Locale.US) }
+            "PlayTube" -> masterSongs.filter { it.folderPath.contains("playtube", true) }
+            else -> masterSongs.toList()
+        }
+        return if (q.isBlank()) base
+        else base.filter { it.title.lowercase(Locale.US).contains(q) || it.artist.lowercase(Locale.US).contains(q) }
+    }
+
     fun getSongs(): List<LocalSong> = masterSongs.toList()
-    fun setPlayingSongId(id: Long) { adapter.setPlayingId(id) }
+
+    fun setPlayingSongId(id: Long) {
+        activePlayingId = id
+        adapter.setPlayingId(id)
+    }
 
     fun showPermissionNeeded() {
         recycler.visibility = View.GONE
@@ -1183,18 +1295,30 @@ class LocalMusicPanelView(
         LocalMusicStore.loadLibraryAsync(context) { visible, folders ->
             masterSongs.clear(); masterSongs.addAll(visible)
             availableFolders.clear(); availableFolders.addAll(folders)
-            countTv.text = "${visible.size} songs • Call recordings hidden"
+            val totalMins = (visible.sumOf { it.durationMs } / 60_000L).coerceAtLeast(0L)
+            countTv.text = "${visible.size} tracks • ${totalMins} min • Swipe right for Play Next"
             applyFilter()
             onOrderChanged(masterSongs.toList())
         }
     }
 
-    private fun applyFilter() {
-        val q = filterText.lowercase(Locale.US)
-        val filtered = if (q.isBlank()) masterSongs.toList()
-        else masterSongs.filter { it.title.lowercase(Locale.US).contains(q) || it.artist.lowercase(Locale.US).contains(q) }
+    private fun refreshChipStyles() {
+        val p = AppTheme.of(context)
+        sortChipViews.forEach { (mode, tv) ->
+            val sel = (mode == activeSortMode)
+            tv.setTextColor(if (sel) p.chipSelText else p.textPrimary)
+            tv.background = if (sel) {
+                GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+            } else {
+                PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
+            }
+        }
+    }
 
-        adapter.submit(filtered, allowReorder = q.isBlank())
+    private fun applyFilter() {
+        val filtered = currentDisplayList()
+        val allowReorder = filterText.isBlank() && activeSortMode == "Custom"
+        adapter.submit(filtered, allowReorder = allowReorder)
         if (filtered.isEmpty()) {
             recycler.visibility = View.GONE
             emptyBox.visibility = View.VISIBLE
@@ -1202,7 +1326,7 @@ class LocalMusicPanelView(
             emptyMsgTv.text = if (masterSongs.isEmpty()) {
                 "No songs in selected folders.\nTap the Folder icon above to choose folders, or download songs from any video."
             } else {
-                "No songs matching \"$filterText\""
+                "No songs matching your filter"
             }
         } else {
             emptyBox.visibility = View.GONE
@@ -1213,18 +1337,34 @@ class LocalMusicPanelView(
     fun applyTheme() {
         val p = AppTheme.of(context)
         setBackgroundColor(p.bg)
-        headerBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
+        heroCard.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
         titleTv.setTextColor(p.textPrimary)
         countTv.setTextColor(p.textSecondary)
         btnFolders.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnFolders.setImageDrawable(UiIcons.folder(dp(18), p.textPrimary))
-        btnShuffleAll.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
-        btnShuffleAll.setImageDrawable(UiIcons.shuffle(dp(18), p.textPrimary))
         btnRefresh.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnRefresh.setImageDrawable(ExtraIcons.refresh(dp(18), p.textPrimary))
+
+        btnPlayAllPill.update(
+            AppIcons.play(dp(14), Color.WHITE),
+            "Play All",
+            Color.WHITE,
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#FF3B5C"), Color.parseColor("#6366F1"))
+            ).apply { cornerRadius = dp(15).toFloat() }
+        )
+        btnShufflePill.update(
+            UiIcons.shuffle(dp(14), p.textPrimary),
+            "Shuffle",
+            p.textPrimary,
+            PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(15).toFloat(), dp(1), p.isDark)
+        )
+
         filterInput.setTextColor(p.textPrimary)
         filterInput.setHintTextColor(p.textMuted)
         filterInput.background = PremiumGlass.rect(p.inputBg, p.inputBg, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
+        refreshChipStyles()
         emptyMsgTv.setTextColor(p.textSecondary)
         btnGrantPerm.update(
             UiIcons.musicNote(dp(15), p.chipSelText),
