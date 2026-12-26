@@ -10,6 +10,8 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
@@ -620,10 +622,73 @@ object LocalAudioPlayer {
     private var looping: Boolean = false
     @Volatile private var isPreparing: Boolean = false
     @Volatile private var desiredPlaying: Boolean = false
+    @Volatile private var pausedByFocusLoss: Boolean = false
+    private var audioManager: AudioManager? = null
+    private var focusRequest: AudioFocusRequest? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     var onStateChanged: ((song: LocalSong, playing: Boolean, posMs: Long, durMs: Long) -> Unit)? = null
     var onCompleted: (() -> Unit)? = null
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                pausedByFocusLoss = false
+                pause(abandonFocus = false)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                if (isPlaying()) {
+                    pausedByFocusLoss = true
+                    pause(abandonFocus = false)
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                try { player?.setVolume(0.25f, 0.25f) } catch (_: Throwable) {}
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                try { player?.setVolume(1.0f, 1.0f) } catch (_: Throwable) {}
+                if (pausedByFocusLoss) {
+                    pausedByFocusLoss = false
+                    resume()
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun requestFocus(ctx: Context) {
+        try {
+            val am = audioManager ?: (ctx.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager).also {
+                audioManager = it
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setOnAudioFocusChangeListener(focusListener, mainHandler)
+                    .build().also { focusRequest = it }
+                am.requestAudioFocus(req)
+            } else {
+                am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    @Suppress("DEPRECATION")
+    private fun abandonFocus() {
+        try {
+            val am = audioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                am.abandonAudioFocus(focusListener)
+            }
+        } catch (_: Throwable) {}
+    }
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -668,6 +733,8 @@ object LocalAudioPlayer {
         activeSong = song
         isPreparing = true
         desiredPlaying = true
+        pausedByFocusLoss = false
+        requestFocus(ctx)
         emitNow()
 
         val appCtx = ctx.applicationContext
@@ -687,6 +754,7 @@ object LocalAudioPlayer {
                 if (player !== p) return@setOnPreparedListener
                 isPreparing = false
                 try {
+                    p.setVolume(1.0f, 1.0f)
                     if (desiredPlaying) p.start()
                     emitNow()
                     mainHandler.removeCallbacks(ticker)
@@ -716,19 +784,28 @@ object LocalAudioPlayer {
         }
     }
 
-    fun pause() {
+    fun pause(abandonFocus: Boolean = true) {
         desiredPlaying = false
+        if (abandonFocus) pausedByFocusLoss = false
         if (!isPreparing) {
             try { player?.let { if (it.isPlaying) it.pause() } } catch (_: Throwable) {}
         }
         mainHandler.removeCallbacks(ticker)
+        if (abandonFocus) abandonFocus()
         emitNow()
     }
 
-    fun resume() {
+    fun resume(ctx: Context? = null) {
         desiredPlaying = true
+        pausedByFocusLoss = false
+        if (ctx != null) requestFocus(ctx)
         if (!isPreparing) {
-            try { player?.let { if (!it.isPlaying) it.start() } } catch (_: Throwable) {}
+            try {
+                player?.let {
+                    it.setVolume(1.0f, 1.0f)
+                    if (!it.isPlaying) it.start()
+                }
+            } catch (_: Throwable) {}
             mainHandler.removeCallbacks(ticker)
             mainHandler.postDelayed(ticker, 300L)
         }
@@ -748,7 +825,9 @@ object LocalAudioPlayer {
     fun stop() {
         isPreparing = false
         desiredPlaying = false
+        pausedByFocusLoss = false
         releaseInternal()
+        abandonFocus()
         activeSong = null
     }
 

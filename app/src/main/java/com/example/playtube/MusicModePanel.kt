@@ -1502,7 +1502,7 @@ class MusicModeView(
             )
             chipDownload.visibility = View.GONE
             chipSpeed.visibility = View.GONE
-            chipShare.visibility = View.GONE
+            chipShare.visibility = View.VISIBLE
             favBtn.visibility = View.GONE
             artImg.setImageDrawable(null)
             artImg.scaleX = 1f; artImg.scaleY = 1f
@@ -1521,6 +1521,8 @@ class MusicModeView(
             chipSpeed.visibility = View.VISIBLE
             chipShare.visibility = View.VISIBLE
             favBtn.visibility = View.VISIBLE
+            lastArtVid = ""
+            artImg.setImageDrawable(null)
             artImg.scaleX = 1.35f; artImg.scaleY = 1.35f
         }
     }

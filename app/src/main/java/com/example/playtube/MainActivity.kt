@@ -120,6 +120,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var videoAdapter: VideoFeedAdapter
     private lateinit var statusLabel: TextView
     private lateinit var bottomPill: LinearLayout
+    private lateinit var navHomeTab: LinearLayout
+    private lateinit var navMusicTab: LinearLayout
+    private lateinit var navShortsTab: LinearLayout
     private lateinit var navHomeIcon: ImageView
     private lateinit var navHomeLabel: TextView
     private lateinit var navShortsIcon: ImageView
@@ -544,6 +547,7 @@ class MainActivity : AppCompatActivity() {
 
             if (!isLand && isNativeFullscreen && !isFsScreenLocked) isNativeFullscreen = false
             musicModeView.visibility = if (isMusicMode && !inShorts) View.VISIBLE else View.GONE
+            if (!inShorts && !isNativeFullscreen && !isMusicMode) setWatchHeaderVisible(true, animate = false)
             updateWatchPanelLayout(hidePanel = inShorts || isNativeFullscreen || isMusicMode)
             applyFullscreenCutout(isNativeFullscreen && !isMusicMode)
             setFsLockUiVisible(isNativeFullscreen && !isMusicMode)
@@ -710,7 +714,7 @@ class MainActivity : AppCompatActivity() {
             feedRecycler.setPadding(dp(6), dp(6), dp(6), dp(18))
             feedShimmer.setPadding(0, dp(6), 0, 0)
             swipeRefresh.setProgressViewOffset(false, dp(8), dp(60))
-            setBrowseBarsVisible(false, animate)
+            if (activeTab != "music") setBrowseBarsVisible(false, animate)
         } else {
             if (curLm == null || curLm is GridLayoutManager) {
                 feedRecycler.layoutManager = LinearLayoutManager(this)
@@ -724,7 +728,7 @@ class MainActivity : AppCompatActivity() {
             }
             applyPortPad()
             browseHeaderBox.post { if (!isLandscapeNow()) applyPortPad() }
-            setBrowseBarsVisible(true, animate)
+            if (activeTab != "music") setBrowseBarsVisible(true, animate)
         }
     }
 
@@ -1058,9 +1062,14 @@ class MainActivity : AppCompatActivity() {
         bottomPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            elevation = dp(14).toFloat()
-            layoutParams = FrameLayout.LayoutParams(dp(276), dp(52), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                bottomMargin = dp(6)
+            elevation = dp(16).toFloat()
+            setPadding(dp(5), dp(4), dp(5), dp(4))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                outlineAmbientShadowColor = Color.parseColor("#66000000")
+                outlineSpotShadowColor = Color.parseColor("#88000000")
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(286), dp(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = dp(8)
             }
         }
 
@@ -1097,7 +1106,7 @@ class MainActivity : AppCompatActivity() {
             if (currentSearchQuery.isNotBlank()) { currentSearchQuery = ""; loadChip("All") }
             else feedRecycler.smoothScrollToPosition(0)
         }
-        navHomeIcon = hIcon; navHomeLabel = hLbl
+        navHomeTab = homeTab; navHomeIcon = hIcon; navHomeLabel = hLbl
 
         val (musicTab, mIcon, mLbl) = makeNavTab("Music") {
             closeSearchOverlay()
@@ -1109,7 +1118,7 @@ class MainActivity : AppCompatActivity() {
             updateNavTabs("music")
             openLocalMusicTab()
         }
-        navMusicIcon = mIcon; navMusicLabel = mLbl
+        navMusicTab = musicTab; navMusicIcon = mIcon; navMusicLabel = mLbl
 
         val (shortsTab, sIcon, sLbl) = makeNavTab("Shorts") {
             closeSearchOverlay()
@@ -1119,7 +1128,7 @@ class MainActivity : AppCompatActivity() {
             updateNavTabs("shorts")
             openVideoInPlayer("https://m.youtube.com/shorts/")
         }
-        navShortsIcon = sIcon; navShortsLabel = sLbl
+        navShortsTab = shortsTab; navShortsIcon = sIcon; navShortsLabel = sLbl
 
         bottomPill.addView(homeTab); bottomPill.addView(musicTab); bottomPill.addView(shortsTab)
         nativeShell.addView(bottomPill)
@@ -1154,7 +1163,11 @@ class MainActivity : AppCompatActivity() {
         chipScroll.setBackgroundColor(Color.TRANSPARENT)
         swipeRefresh.setProgressBackgroundColorSchemeColor(if (p.isDark) Color.parseColor("#20202C") else Color.WHITE)
         statusLabel.setTextColor(p.textSecondary)
-        bottomPill.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(26).toFloat(), dp(1), p.isDark)
+        bottomPill.background = if (p.isDark) {
+            PremiumGlass.rect(Color.parseColor("#EC161A2B"), Color.parseColor("#E60B0E1A"), Color.parseColor("#34FFFFFF"), dp(28).toFloat(), dp(1), true)
+        } else {
+            PremiumGlass.rect(Color.parseColor("#F5FFFFFF"), Color.parseColor("#ECF0F4FF"), Color.parseColor("#2A1E2B4A"), dp(28).toFloat(), dp(1), false)
+        }
 
         feedShimmer.isDarkTheme = p.isDark
         searchPreviewShimmer.isDarkTheme = p.isDark
@@ -1233,16 +1246,33 @@ class MainActivity : AppCompatActivity() {
         val musicActive = (tab == "music")
         val shortsActive = (tab == "shorts")
 
-        navHomeIcon.setImageDrawable(AppIcons.home(dp(22), homeActive, if (homeActive) p.textPrimary else p.textMuted))
-        navHomeLabel.setTextColor(if (homeActive) p.textPrimary else p.textMuted)
+        fun activeCapsule(): Drawable = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            if (p.isDark) intArrayOf(Color.parseColor("#30FFFFFF"), Color.parseColor("#188AB8FF"))
+            else intArrayOf(Color.parseColor("#226366F1"), Color.parseColor("#1438BDF8"))
+        ).apply {
+            cornerRadius = dp(24).toFloat()
+            setStroke(dp(1), if (p.isDark) Color.parseColor("#38FFFFFF") else Color.parseColor("#286366F1"))
+        }
+        val activeCol = if (p.isDark) Color.WHITE else Color.parseColor("#12182B")
+        val mutedCol = if (p.isDark) Color.parseColor("#8E96B0") else Color.parseColor("#6B748C")
+
+        if (::navHomeTab.isInitialized) {
+            navHomeTab.background = if (homeActive) activeCapsule() else null
+            navMusicTab.background = if (musicActive) activeCapsule() else null
+            navShortsTab.background = if (shortsActive) activeCapsule() else null
+        }
+
+        navHomeIcon.setImageDrawable(AppIcons.home(dp(21), homeActive, if (homeActive) activeCol else mutedCol))
+        navHomeLabel.setTextColor(if (homeActive) activeCol else mutedCol)
         navHomeLabel.setTypeface(null, if (homeActive) Typeface.BOLD else Typeface.NORMAL)
 
-        navMusicIcon.setImageDrawable(UiIcons.musicNote(dp(21), if (musicActive) p.textPrimary else p.textMuted))
-        navMusicLabel.setTextColor(if (musicActive) p.textPrimary else p.textMuted)
+        navMusicIcon.setImageDrawable(UiIcons.musicNote(dp(20), if (musicActive) activeCol else mutedCol))
+        navMusicLabel.setTextColor(if (musicActive) activeCol else mutedCol)
         navMusicLabel.setTypeface(null, if (musicActive) Typeface.BOLD else Typeface.NORMAL)
 
-        navShortsIcon.setImageDrawable(AppIcons.shorts(dp(22), shortsActive, if (shortsActive) p.textPrimary else p.textMuted))
-        navShortsLabel.setTextColor(if (shortsActive) p.textPrimary else p.textMuted)
+        navShortsIcon.setImageDrawable(AppIcons.shorts(dp(21), shortsActive, if (shortsActive) activeCol else mutedCol))
+        navShortsLabel.setTextColor(if (shortsActive) activeCol else mutedCol)
         navShortsLabel.setTypeface(null, if (shortsActive) Typeface.BOLD else Typeface.NORMAL)
 
         if (animate) {
@@ -2808,6 +2838,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun shareCurrentVideo() {
+        if (isPlayingLocalAudio) {
+            val song = LocalAudioPlayer.currentSong() ?: return
+            try {
+                val si = Intent(Intent.ACTION_SEND).apply {
+                    type = "audio/*"
+                    putExtra(Intent.EXTRA_STREAM, song.contentUri)
+                    putExtra(Intent.EXTRA_SUBJECT, song.title)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(si, "Share ${song.title}"))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Cannot share this audio file", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         val vid = currentWatchVid.ifBlank { PlayBridge.videoId }
         if (vid.length == 11) {
             InstagramShareSheet.show(
@@ -3159,6 +3204,7 @@ class MainActivity : AppCompatActivity() {
         isPopupMode = true
         isPopupDocked = false
         popupDockTab.visibility = View.GONE
+        showHomeTabUi()
         updateNavTabs("home")
         updateWatchPanelLayout(hidePanel = true)
 
@@ -3295,6 +3341,7 @@ class MainActivity : AppCompatActivity() {
         musicModeView.visibility = View.GONE
         setFsLockUiVisible(false)
         hidePulseLoader()
+        showHomeTabUi()
         updateNavTabs("home")
         playerWebView.visibility = View.VISIBLE
         playerWebView.pivotX = 0f; playerWebView.pivotY = 0f
@@ -3649,6 +3696,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showHomeTabUi() {
+        localMusicPanel.visibility = View.GONE
+        swipeRefresh.visibility = View.VISIBLE
+        if (!isLandscapeNow() || browseBarsVisible) {
+            browseHeaderBox.visibility = View.VISIBLE
+        }
+        bottomPill.animate().cancel()
+        bottomPill.visibility = View.VISIBLE
+        bottomPill.translationY = 0f
+        bottomPill.alpha = 1f
+        bottomPill.animate().cancel()
+        bottomPill.visibility = View.VISIBLE
+        bottomPill.translationY = 0f
+        bottomPill.alpha = 1f
+        bottomPill.bringToFront()
+        waterRippleOverlay.bringToFront()
+    }
+
     private fun openLocalMusicTab() {
         swipeRefresh.visibility = View.GONE
         browseHeaderBox.visibility = View.GONE
@@ -3814,7 +3879,7 @@ class MainActivity : AppCompatActivity() {
                 PlayBridge.update("", "PlayTube", "YouTube", false, 0L, 0L)
                 try { stopService(Intent(this, BackgroundPlayService::class.java)) } catch (_: Exception) {}
             }
-            "PLAY" -> LocalAudioPlayer.resume()
+            "PLAY" -> LocalAudioPlayer.resume(this)
             "PAUSE" -> LocalAudioPlayer.pause()
             "NEXT" -> {
                 if (localPlaylist.isEmpty()) localPlaylist.addAll(localMusicPanel.getSongs())
