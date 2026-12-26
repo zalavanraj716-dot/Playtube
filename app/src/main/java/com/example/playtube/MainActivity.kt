@@ -1226,6 +1226,8 @@ class MainActivity : AppCompatActivity() {
         playerContainer.animate().cancel()
         playerContainer.translationX = 0f; playerContainer.translationY = 0f
         playerContainer.x = 0f; playerContainer.y = 0f
+        playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
+        playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         playerContainer.invalidateOutline()
         updateWatchPanelLayout(inShorts)
@@ -1253,7 +1255,7 @@ class MainActivity : AppCompatActivity() {
         playerContainer.bringToFront()
         playerContainer.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(210L).setInterpolator(DecelerateInterpolator(1.7f)).start()
 
-        playerWebView.evaluateJavascript("(function(){window.__ptTransitionLockUntil=0;window.__ptUserMuted=false;window.__ptUnmutedVid='';window.__ptUnmutedBtnVid='';document.documentElement.classList.remove('pt-popup-mode','pt-native-fs');})();", null)
+        playerWebView.evaluateJavascript("(function(){window.__ptTransitionLockUntil=0;window.__ptUserMuted=false;window.__ptUnmutedVid='';window.__ptUnmutedBtnVid='';document.documentElement.classList.remove('pt-popup-mode','pt-pip-mode','pt-native-fs');})();", null)
         playerWebView.onResume()
         playerWebView.loadUrl(fullUrl)
     }
@@ -1267,54 +1269,57 @@ class MainActivity : AppCompatActivity() {
         isPopupMode = true; updateNavTabs("home")
         updateWatchPanelLayout(true)
 
-        val popW = dp(176); val popH = dp(100)
+        val fullW = if (rootContainer.width > 0) rootContainer.width else resources.displayMetrics.widthPixels
+        val fullH = if (rootContainer.height > 0) rootContainer.height else resources.displayMetrics.heightPixels
+        val vidH = portraitVideoHeight()
+        val popW = dp(176); val popH = (popW * 9) / 16
         val b = popupBounds(popW, popH)
         val savedX = AppPrefs.getPopupX(this)
         val savedY = AppPrefs.getPopupY(this)
         val targetX = if (savedX >= 0f) savedX.coerceIn(b[0], b[1]) else b[1]
         val targetY = if (savedY >= 0f) savedY.coerceIn(b[2], b[3]) else b[3]
 
+        // Keep WebView pixel size UNCHANGED and scale via GPU only -> zero surface reallocation, zero audio glitch!
+        playerWebView.layoutParams = FrameLayout.LayoutParams(fullW, fullH)
+        playerWebView.pivotX = 0f; playerWebView.pivotY = 0f
+        playerWebView.scaleX = popW.toFloat() / fullW.toFloat()
+        playerWebView.scaleY = popH.toFloat() / vidH.toFloat()
+
         playerContainer.animate().cancel()
         playerContainer.layoutParams = FrameLayout.LayoutParams(popW, popH)
         playerContainer.translationX = 0f; playerContainer.translationY = 0f
         playerContainer.x = targetX
-        playerContainer.y = (targetY - dp(26)).coerceIn(b[2], b[3])
-        playerContainer.scaleX = 1.12f; playerContainer.scaleY = 1.12f; playerContainer.alpha = 0.76f
+        playerContainer.y = (targetY - dp(24)).coerceIn(b[2], b[3])
+        playerContainer.scaleX = 1.10f; playerContainer.scaleY = 1.10f; playerContainer.alpha = 0.80f
         playerContainer.invalidateOutline()
-        playerContainer.animate().scaleX(1f).scaleY(1f).y(targetY).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).start()
+        playerContainer.animate().scaleX(1f).scaleY(1f).y(targetY).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.8f)).start()
 
         btnPopupPlayPause.setImageDrawable(if (wasPlaying) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
         popupOverlay.alpha = 0f; popupOverlay.visibility = View.VISIBLE; popupOverlay.bringToFront()
-        popupOverlay.animate().alpha(1f).setDuration(180L).start()
+        popupOverlay.animate().alpha(1f).setDuration(160L).start()
         updatePopupProgress(PlayBridge.positionMs, PlayBridge.durationMs)
 
-        val lockJs = if (wasPlaying) "window.__ptTransitionLockUntil=Date.now()+1400;" else ""
-        playerWebView.evaluateJavascript("(function(){${lockJs}document.documentElement.classList.add('pt-popup-mode');window.scrollTo(0,0);})();", null)
-        if (wasPlaying) {
-            playerWebView.postDelayed({ playerWebView.evaluateJavascript("window.__ptSafePlay&&window.__ptSafePlay();", null) }, 240L)
-        }
+        playerWebView.evaluateJavascript("document.documentElement.classList.add('pt-popup-mode');", null)
     }
 
     private fun expandFromPopup() {
-        val wasPlaying = PlayBridge.isPlaying
         isPopupMode = false; popupOverlay.visibility = View.GONE
         val inShorts = playerWebView.url.orEmpty().contains("/shorts/")
         updateWatchPanelLayout(inShorts)
+
+        // Restore GPU scale to 1f without triggering WebView resize -> seamless audio!
+        playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
+        playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
         playerContainer.animate().cancel()
         playerContainer.translationX = 0f; playerContainer.translationY = 0f
         playerContainer.x = 0f; playerContainer.y = 0f
         playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         playerContainer.invalidateOutline()
-        playerContainer.scaleX = 0.90f; playerContainer.scaleY = 0.90f; playerContainer.translationY = dp(32).toFloat(); playerContainer.alpha = 0.80f
-        playerContainer.animate().scaleX(1f).scaleY(1f).translationY(0f).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).start()
+        playerContainer.scaleX = 0.92f; playerContainer.scaleY = 0.92f; playerContainer.translationY = dp(28).toFloat(); playerContainer.alpha = 0.84f
+        playerContainer.animate().scaleX(1f).scaleY(1f).translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.8f)).start()
 
-        val lockJs = if (wasPlaying) "window.__ptTransitionLockUntil=Date.now()+1400;" else ""
-        val playFix = if (wasPlaying) "if(window.__ptSafePlay)window.__ptSafePlay();" else ""
-        val resetJs = "(function(){${lockJs}document.documentElement.classList.remove('pt-popup-mode');window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));$playFix})();"
-        playerWebView.evaluateJavascript(resetJs, null)
-        playerContainer.requestLayout(); playerWebView.requestLayout()
-        playerWebView.postDelayed({ playerWebView.evaluateJavascript("(function(){window.dispatchEvent(new Event('resize'));$playFix})();", null) }, 220L)
+        playerWebView.evaluateJavascript("document.documentElement.classList.remove('pt-popup-mode');", null)
     }
 
     private fun closePlayer() {
@@ -1322,6 +1327,8 @@ class MainActivity : AppCompatActivity() {
         if (customFullscreenView != null) exitLegacyCustomFullscreen()
 
         isPlayerVisible = false; isPopupMode = false; currentWatchVid = ""; updateNavTabs("home")
+        playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
+        playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         popupOverlay.visibility = View.GONE
         playerContainer.animate().cancel()
         playerContainer.animate().alpha(0f).scaleX(0.90f).scaleY(0.90f).translationY(dp(34).toFloat()).setDuration(170L).setInterpolator(DecelerateInterpolator(1.5f)).withEndAction {
@@ -1371,22 +1378,25 @@ class MainActivity : AppCompatActivity() {
         val wasPlaying = PlayBridge.isPlaying
         if (isInPictureInPictureMode) {
             popupOverlay.visibility = View.GONE
+            playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
+            playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             playerContainer.x = 0f; playerContainer.y = 0f
             playerContainer.translationX = 0f; playerContainer.translationY = 0f
             playerContainer.scaleX = 1f; playerContainer.scaleY = 1f
             playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             updateWatchPanelLayout(true)
             val lockJs = if (wasPlaying) "window.__ptTransitionLockUntil=Date.now()+1400;" else ""
-            playerWebView.evaluateJavascript("(function(){${lockJs}document.documentElement.classList.add('pt-popup-mode');})();", null)
+            playerWebView.evaluateJavascript("(function(){${lockJs}document.documentElement.classList.add('pt-pip-mode');})();", null)
         } else if (isPlayerVisible) {
             val inShorts = playerWebView.url.orEmpty().contains("/shorts/")
+            playerWebView.evaluateJavascript("document.documentElement.classList.remove('pt-pip-mode');", null)
             if (isPopupMode) {
                 enterInAppPopup()
             } else {
                 updateWatchPanelLayout(inShorts || isNativeFullscreen)
                 val lockJs = if (wasPlaying) "window.__ptTransitionLockUntil=Date.now()+1400;" else ""
                 val playFix = if (wasPlaying) "if(window.__ptSafePlay)window.__ptSafePlay();" else ""
-                playerWebView.evaluateJavascript("(function(){${lockJs}document.documentElement.classList.remove('pt-popup-mode');window.dispatchEvent(new Event('resize'));$playFix})();", null)
+                playerWebView.evaluateJavascript("(function(){${lockJs}window.dispatchEvent(new Event('resize'));$playFix})();", null)
             }
         }
     }
