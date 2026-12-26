@@ -1118,6 +1118,9 @@ class MusicModeView(
         infoRow.addView(textCol); infoRow.addView(favBtn)
         rightStage.addView(infoRow)
 
+        posTv = TextView(ctx).apply { text = "0:00"; textSize = 11f; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+        durTv = TextView(ctx).apply { text = "0:00"; textSize = 11f; gravity = Gravity.END }
+
         seekBar = SeekBar(ctx).apply {
             max = 1000
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -1140,8 +1143,6 @@ class MusicModeView(
             setPadding(dp(4), 0, dp(4), dp(12))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        posTv = TextView(ctx).apply { text = "0:00"; textSize = 11f; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
-        durTv = TextView(ctx).apply { text = "0:00"; textSize = 11f; gravity = Gravity.END }
         timeRow.addView(posTv); timeRow.addView(durTv)
         rightStage.addView(timeRow)
 
