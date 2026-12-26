@@ -11,6 +11,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -66,6 +67,26 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import kotlin.math.abs
 
+class PlayerHostLayout(ctx: Context) : FrameLayout(ctx) {
+    override fun measureChildWithMargins(
+        child: View,
+        parentWidthMeasureSpec: Int,
+        widthUsed: Int,
+        parentHeightMeasureSpec: Int,
+        heightUsed: Int
+    ) {
+        val lp = child.layoutParams
+        if (lp.width > 0 && lp.height > 0) {
+            child.measure(
+                MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)
+            )
+        } else {
+            super.measureChildWithMargins(child, parentWidthMeasureSpec, widthUsed, parentHeightMeasureSpec, heightUsed)
+        }
+    }
+}
+
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootContainer: FrameLayout
@@ -96,7 +117,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var searchRecycler: RecyclerView
     private lateinit var searchAdapter: SearchSuggestionAdapter
 
-    private lateinit var playerContainer: FrameLayout
+    private lateinit var playerContainer: PlayerHostLayout
     private lateinit var playerWebView: WebView
     private lateinit var watchDetailsPanel: LinearLayout
     private lateinit var watchMetaCard: LinearLayout
@@ -129,6 +150,8 @@ class MainActivity : AppCompatActivity() {
     private var browseBarsVisible = true
 
     private var currentWatchVid = ""
+    private var expectedWatchVid = ""
+    private var videoSwitchUntilMs = 0L
     private var currentWatchTitle = ""
     private var relatedReqId = 0
     private val playQueue = mutableListOf<VideoItem>()
@@ -203,10 +226,12 @@ class MainActivity : AppCompatActivity() {
                 } else if (isPopupMode && !isPopupDocked) {
                     clampPopupWithinBounds()
                 }
+                updatePipParams()
             }
         }
 
         PlayBridge.commandListener = { cmd, argMs -> runOnUiThread { executeMediaCommand(cmd, argMs) } }
+        PlayBridge.pipUpdater = { runOnUiThread { updatePipParams() } }
         fsGestures = FullscreenGestureController(
             this,
             onPinchStart = { playerWebView.evaluateJavascript("window.__ptCancelHold&&window.__ptCancelHold();", null) },
@@ -223,6 +248,35 @@ class MainActivity : AppCompatActivity() {
             }, 300L)
         }
         handleIncomingIntent(intent)
+    }
+
+    private fun updatePipParams() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val inShorts = ::playerWebView.isInitialized && playerWebView.url.orEmpty().contains("/shorts/")
+        val canAutoPip = isPlayerVisible && PlayBridge.isPlaying && !inShorts
+        try {
+            val builder = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .setAutoEnterEnabled(canAutoPip)
+                .setSeamlessResizeEnabled(true)
+            val rootW = rootContainer.width
+            val rootH = rootContainer.height
+            if (canAutoPip && rootW > 0 && rootH > 0) {
+                val rect = when {
+                    isPopupMode && !isPopupDocked -> {
+                        val l = playerContainer.x.toInt().coerceIn(0, rootW)
+                        val t = playerContainer.y.toInt().coerceIn(0, rootH)
+                        val r = (l + playerContainer.width).coerceAtMost(rootW)
+                        val b = (t + playerContainer.height).coerceAtMost(rootH)
+                        if (r > l && b > t) Rect(l, t, r, b) else null
+                    }
+                    inAnyFullscreen() || isLandscapeNow() -> Rect(0, 0, rootW, rootH)
+                    else -> Rect(0, 0, rootW, portraitVideoHeight())
+                }
+                if (rect != null) builder.setSourceRectHint(rect)
+            }
+            setPictureInPictureParams(builder.build())
+        } catch (_: Exception) {}
     }
 
     private fun setupOrientationSensor() {
@@ -256,7 +310,6 @@ class MainActivity : AppCompatActivity() {
         reconcileUiState()
     }
 
-    // Guarantees zero stale PiP/Zoom/Landscape glitches even after returning hours later or from Notification!
     private fun reconcileUiState() {
         if (isInPipMode) return
         nativeShell.visibility = View.VISIBLE
@@ -267,6 +320,7 @@ class MainActivity : AppCompatActivity() {
         if (!isPlayerVisible) {
             popupDockTab.visibility = View.GONE
             applyFullscreenCutout(false)
+            updatePipParams()
             return
         }
 
@@ -321,6 +375,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        updatePipParams()
         if (wasPlayingBeforeStop) {
             wasPlayingBeforeStop = false
             playerWebView.postDelayed({
@@ -912,7 +967,6 @@ class MainActivity : AppCompatActivity() {
     private fun syncPopupGeometry(animate: Boolean) {
         val fullW = if (rootContainer.width > 0) rootContainer.width else resources.displayMetrics.widthPixels
         val fullH = if (rootContainer.height > 0) rootContainer.height else resources.displayMetrics.heightPixels
-        val vidH = ((fullW * 9) / 16).coerceIn(1, (fullH * 0.62f).toInt().coerceAtLeast(1))
         val popW = dp(176); val popH = (popW * 9) / 16
         val b = popupBounds(popW, popH)
         val savedX = AppPrefs.getPopupX(this)
@@ -920,10 +974,16 @@ class MainActivity : AppCompatActivity() {
         val targetX = if (savedX >= 0f) savedX.coerceIn(b[0], b[1]) else b[1]
         val targetY = if (savedY >= 0f) savedY.coerceIn(b[2], b[3]) else b[3]
 
+        // Uniform GPU scale (exact 16:9 in BOTH portrait and landscape, zero WebView resize!)
+        val uniScale = if (isLandscapeNow()) {
+            (popH.toFloat() / fullH.toFloat()).coerceAtLeast(popW.toFloat() / fullW.toFloat())
+        } else {
+            popW.toFloat() / fullW.toFloat()
+        }
         playerWebView.layoutParams = FrameLayout.LayoutParams(fullW, fullH)
         playerWebView.pivotX = 0f; playerWebView.pivotY = 0f
-        playerWebView.scaleX = popW.toFloat() / fullW.toFloat()
-        playerWebView.scaleY = popH.toFloat() / vidH.toFloat()
+        playerWebView.scaleX = uniScale
+        playerWebView.scaleY = uniScale
 
         playerContainer.layoutParams = FrameLayout.LayoutParams(popW, popH)
         playerContainer.translationX = 0f; playerContainer.translationY = 0f
@@ -938,10 +998,10 @@ class MainActivity : AppCompatActivity() {
         playerContainer.visibility = View.VISIBLE
         if (animate) {
             playerContainer.animate().cancel()
-            playerContainer.x = (targetX * 0.55f).coerceIn(b[0], b[1])
-            playerContainer.y = (targetY - dp(76)).coerceAtLeast(b[2])
-            playerContainer.scaleX = 1.24f; playerContainer.scaleY = 1.24f; playerContainer.alpha = 0.72f
-            playerContainer.animate().x(targetX).y(targetY).scaleX(1f).scaleY(1f).alpha(1f).setDuration(290L).setInterpolator(DecelerateInterpolator(2.1f)).start()
+            playerContainer.x = (targetX * 0.60f).coerceIn(b[0], b[1])
+            playerContainer.y = (targetY - dp(68)).coerceAtLeast(b[2])
+            playerContainer.scaleX = 1f; playerContainer.scaleY = 1f; playerContainer.alpha = 0.65f
+            playerContainer.animate().x(targetX).y(targetY).alpha(1f).setDuration(260L).setInterpolator(DecelerateInterpolator(2.0f)).start()
         } else {
             playerContainer.x = targetX
             playerContainer.y = targetY
@@ -950,6 +1010,7 @@ class MainActivity : AppCompatActivity() {
         popupOverlay.visibility = View.VISIBLE
         popupOverlay.alpha = 1f
         popupOverlay.bringToFront()
+        updatePipParams()
     }
 
     private fun styleDockTab(leftSide: Boolean) {
@@ -978,8 +1039,8 @@ class MainActivity : AppCompatActivity() {
 
         playerContainer.animate().cancel()
         if (animate) {
-            playerContainer.animate().x(offX).y(clampedY).scaleX(0.92f).scaleY(0.92f).alpha(0.3f)
-                .setDuration(230L).setInterpolator(DecelerateInterpolator(1.8f)).start()
+            playerContainer.animate().x(offX).y(clampedY).alpha(0.3f)
+                .setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).start()
         } else {
             playerContainer.x = offX; playerContainer.y = clampedY; playerContainer.alpha = 0.3f
         }
@@ -997,8 +1058,9 @@ class MainActivity : AppCompatActivity() {
         popupDockTab.visibility = View.VISIBLE
         popupDockTab.bringToFront()
         if (animate) {
-            popupDockTab.animate().x(tabX).alpha(1f).setStartDelay(70L).setDuration(210L).setInterpolator(DecelerateInterpolator(1.8f)).start()
+            popupDockTab.animate().x(tabX).alpha(1f).setStartDelay(65L).setDuration(200L).setInterpolator(DecelerateInterpolator(1.8f)).start()
         }
+        updatePipParams()
     }
 
     private fun undockPopupFromSide() {
@@ -1018,9 +1080,10 @@ class MainActivity : AppCompatActivity() {
         playerContainer.animate().cancel()
         playerContainer.visibility = View.VISIBLE
         playerContainer.bringToFront()
-        playerContainer.animate().x(targetX).y(targetY).scaleX(1f).scaleY(1f).alpha(1f)
-            .setDuration(250L).setInterpolator(DecelerateInterpolator(2.0f)).start()
+        playerContainer.animate().x(targetX).y(targetY).alpha(1f)
+            .setDuration(240L).setInterpolator(DecelerateInterpolator(2.0f)).start()
         AppPrefs.savePopupPos(this, targetX, targetY)
+        updatePipParams()
     }
 
     private fun updateWatchPanelLayout(full: Boolean) {
@@ -1037,7 +1100,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun buildPlayerUi() {
-        playerContainer = FrameLayout(this).apply {
+        playerContainer = PlayerHostLayout(this).apply {
             visibility = View.GONE; isClickable = true; isFocusable = true
             setBackgroundColor(Color.BLACK); elevation = dp(14).toFloat()
             outlineProvider = object : ViewOutlineProvider() {
@@ -1055,6 +1118,13 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(object {
                 @JavascriptInterface
                 fun onVideoState(videoId: String, title: String, channel: String, playing: Boolean, posMs: Long, durMs: Long, avatarUrl: String, desc: String) {
+                    // Ignore stale state updates from the previous video while switching to a newly tapped video!
+                    val switching = expectedWatchVid.length == 11 && SystemClock.uptimeMillis() < videoSwitchUntilMs
+                    if (switching && videoId != expectedWatchVid) return
+                    if (videoId == expectedWatchVid && expectedWatchVid.isNotEmpty()) {
+                        videoSwitchUntilMs = 0L
+                    }
+
                     PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
                     runOnUiThread {
                         btnPopupPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
@@ -1077,6 +1147,7 @@ class MainActivity : AppCompatActivity() {
                             }
                             if (videoId != currentWatchVid) {
                                 currentWatchVid = videoId
+                                expectedWatchVid = videoId
                                 watchDescView.visibility = View.GONE
                                 watchTitleView.maxLines = 2
                                 if (!avatarUrl.startsWith("http")) watchAvatarImg.setImageDrawable(null)
@@ -1241,8 +1312,6 @@ class MainActivity : AppCompatActivity() {
                                     val clampedDy = (dy - dp(20)).coerceAtLeast(0f)
                                     val prog = (clampedDy / dp(200)).coerceIn(0f, 1f)
                                     playerContainer.translationY = clampedDy * 0.62f
-                                    val sc = 1f - (prog * 0.20f)
-                                    playerContainer.scaleX = sc; playerContainer.scaleY = sc
                                     watchDetailsPanel.alpha = (1f - prog * 1.6f).coerceIn(0f, 1f)
                                     return@setOnTouchListener true
                                 }
@@ -1257,8 +1326,8 @@ class MainActivity : AppCompatActivity() {
                                     watchDetailsPanel.alpha = 1f
                                     enterInAppPopup()
                                 } else {
-                                    playerContainer.animate().translationY(0f).scaleX(1f).scaleY(1f).setDuration(240L).setInterpolator(OvershootInterpolator(1.2f)).start()
-                                    watchDetailsPanel.animate().alpha(1f).setDuration(200L).start()
+                                    playerContainer.animate().translationY(0f).setDuration(220L).setInterpolator(OvershootInterpolator(1.1f)).start()
+                                    watchDetailsPanel.animate().alpha(1f).setDuration(190L).start()
                                 }
                                 return@setOnTouchListener true
                             }
@@ -1361,7 +1430,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        // Clean watch action row: Settings, Minimize, Share (no close X next to Share; speaker moved into video overlay)
         metaRow.addView(watchAvatarBox); metaRow.addView(watchChannelView)
         metaRow.addView(btnWatchSettings); metaRow.addView(btnWatchMinimize); metaRow.addView(btnWatchShare)
         watchMetaCard.addView(metaRow)
@@ -1440,18 +1508,15 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_DOWN -> {
                     dX = playerContainer.x - ev.rawX; dY = playerContainer.y - ev.rawY
                     sx = ev.rawX; sy = ev.rawY; moved = false
-                    playerContainer.animate().scaleX(1.05f).scaleY(1.05f).setDuration(110L).start()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (abs(ev.rawX - sx) > dp(6) || abs(ev.rawY - sy) > dp(6)) moved = true
                     val b = popupBounds(popW, popH)
-                    // Allow dragging past left/right edges so user can smoothly tuck popup into side arrow tab
                     val rawX = (ev.rawX + dX).coerceIn(-popW * 0.55f, rootW - popW * 0.45f)
                     playerContainer.x = rawX
                     playerContainer.y = (ev.rawY + dY).coerceIn(b[2], b[3])
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    playerContainer.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
                     if (!moved && ev.actionMasked == MotionEvent.ACTION_UP) {
                         expandFromPopup()
                     } else if (moved) {
@@ -1477,7 +1542,6 @@ class MainActivity : AppCompatActivity() {
         playerContainer.addView(popupOverlay)
         rootContainer.addView(playerContainer)
 
-        // Compact Frosted-Glass Edge Arrow Tab when Popup is tucked to the side
         popupDockTab = TextView(this).apply {
             text = "◀"
             textSize = 15f
@@ -1544,9 +1608,6 @@ class MainActivity : AppCompatActivity() {
             if (!fromAutoRotate) {
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             }
-            playerContainer.animate().cancel()
-            playerContainer.scaleX = 0.94f; playerContainer.scaleY = 0.94f
-            playerContainer.animate().scaleX(1f).scaleY(1f).setDuration(240L).setInterpolator(DecelerateInterpolator(2.0f)).start()
         } else {
             fsGestures?.reset()
             applyFullscreenZoom(false)
@@ -1563,10 +1624,11 @@ class MainActivity : AppCompatActivity() {
             updateWatchPanelLayout(inShorts)
             if (!inShorts) {
                 watchDetailsPanel.animate().cancel()
-                watchDetailsPanel.alpha = 0f; watchDetailsPanel.translationY = dp(52).toFloat()
-                watchDetailsPanel.animate().alpha(1f).translationY(0f).setDuration(280L).setInterpolator(DecelerateInterpolator(2.0f)).start()
+                watchDetailsPanel.alpha = 0f; watchDetailsPanel.translationY = dp(42).toFloat()
+                watchDetailsPanel.animate().alpha(1f).translationY(0f).setDuration(240L).setInterpolator(DecelerateInterpolator(2.0f)).start()
             }
         }
+        updatePipParams()
         playerWebView.postDelayed({
             val playFix = if (wasPlaying) "if(window.__ptSafePlay)window.__ptSafePlay();" else ""
             playerWebView.evaluateJavascript("(function(){window.dispatchEvent(new Event('resize'));$playFix})();", null)
@@ -1663,11 +1725,12 @@ class MainActivity : AppCompatActivity() {
         closeSearchOverlay()
         val fullUrl = if (url.startsWith("http")) url else "https://m.youtube.com$url"
         val inShorts = fullUrl.contains("/shorts/")
-        val targetVid = item?.id ?: try { Uri.parse(fullUrl).getQueryParameter("v").orEmpty() } catch (_: Exception) { "" }
+        val targetVid = item?.id?.takeIf { it.length == 11 }
+            ?: try { Uri.parse(fullUrl).getQueryParameter("v").orEmpty() } catch (_: Exception) { "" }
 
-        // If the EXACT same video is already playing, expand it smoothly WITHOUT restarting from 0:00!
+        // Resume same video without restarting ONLY if it's genuinely the same active videoId
         if (isPlayerVisible && !inShorts && targetVid.length == 11 && targetVid == currentWatchVid &&
-            !playerWebView.url.orEmpty().contains("/shorts/")
+            playerWebView.url.orEmpty().contains(targetVid)
         ) {
             if (isPopupMode) expandFromPopup()
             if (isLandscapeNow() && !isNativeFullscreen) toggleNativeFullscreen(true, fromAutoRotate = true)
@@ -1688,6 +1751,7 @@ class MainActivity : AppCompatActivity() {
         playerContainer.animate().cancel()
         playerContainer.translationX = 0f; playerContainer.translationY = 0f
         playerContainer.x = 0f; playerContainer.y = 0f
+        playerContainer.scaleX = 1f; playerContainer.scaleY = 1f
         playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
         playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -1697,6 +1761,8 @@ class MainActivity : AppCompatActivity() {
 
         if (!inShorts) {
             currentWatchVid = targetVid
+            expectedWatchVid = targetVid
+            videoSwitchUntilMs = SystemClock.uptimeMillis() + 5000L
             currentWatchTitle = item?.title.orEmpty()
             watchTitleView.text = item?.title?.ifBlank { "Loading..." } ?: "Loading..."
             watchTitleView.maxLines = 2
@@ -1708,24 +1774,34 @@ class MainActivity : AppCompatActivity() {
             if (targetVid.length == 11) loadWatchRelated(targetVid, currentWatchTitle)
         } else {
             currentWatchVid = ""
+            expectedWatchVid = ""
+            videoSwitchUntilMs = 0L
         }
 
-        playerContainer.alpha = 0f; playerContainer.translationY = dp(150).toFloat(); playerContainer.scaleX = 0.88f; playerContainer.scaleY = 0.88f
+        // Glitch-free slide-up open animation (no scale distortion on hardware WebView!)
+        playerContainer.alpha = 0.2f; playerContainer.translationY = dp(110).toFloat()
         playerContainer.visibility = View.VISIBLE
         playerContainer.elevation = dp(14).toFloat()
         playerContainer.bringToFront()
-        playerContainer.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(320L).setInterpolator(DecelerateInterpolator(2.2f)).start()
+        playerContainer.animate().alpha(1f).translationY(0f).setDuration(260L).setInterpolator(DecelerateInterpolator(2.1f)).start()
 
         if (!inShorts && !startLandFs) {
             watchDetailsPanel.animate().cancel()
-            watchDetailsPanel.alpha = 0f; watchDetailsPanel.translationY = dp(52).toFloat()
-            watchDetailsPanel.animate().alpha(1f).translationY(0f).setStartDelay(55L).setDuration(310L).setInterpolator(DecelerateInterpolator(2.0f)).start()
+            watchDetailsPanel.alpha = 0f; watchDetailsPanel.translationY = dp(48).toFloat()
+            watchDetailsPanel.animate().alpha(1f).translationY(0f).setStartDelay(45L).setDuration(260L).setInterpolator(DecelerateInterpolator(2.0f)).start()
         }
 
+        // Stop & clear old video IMMEDIATELY so newly tapped video NEVER gets stuck on previous video!
         val fsClassJs = if (startLandFs) "document.documentElement.classList.add('pt-native-fs');" else "document.documentElement.classList.remove('pt-native-fs');"
-        playerWebView.evaluateJavascript("(function(){window.__ptTransitionLockUntil=0;window.__ptInPip=false;window.__ptExplicitPause=false;window.__ptUserMuted=false;window.__ptUnmutedVid='';window.__ptFs=${if (startLandFs) "true" else "false"};document.documentElement.classList.remove('pt-popup-mode','pt-pip-mode','pt-zoom-fill');$fsClassJs})();", null)
+        playerWebView.stopLoading()
+        playerWebView.evaluateJavascript(
+            "(function(){try{window.__ptTransitionLockUntil=0;window.__ptInPip=false;window.__ptExplicitPause=false;window.__ptLastNonPauseTap=0;window.__ptUserMuted=false;window.__ptUnmutedVid='';window.__ptFs=${if (startLandFs) "true" else "false"};document.documentElement.classList.remove('pt-popup-mode','pt-pip-mode','pt-zoom-fill');$fsClassJs var v=document.querySelector('video');if(v){v.style.opacity='0';v.pause();v.removeAttribute('src');v.load();}}catch(e){}})();",
+            null
+        )
         playerWebView.onResume()
+        playerWebView.resumeTimers()
         playerWebView.loadUrl(fullUrl)
+        updatePipParams()
     }
 
     private fun enterInAppPopup() {
@@ -1746,13 +1822,13 @@ class MainActivity : AppCompatActivity() {
 
         popupOverlay.animate().cancel()
         popupOverlay.alpha = 0f; popupOverlay.visibility = View.VISIBLE; popupOverlay.bringToFront()
-        popupOverlay.animate().alpha(1f).setStartDelay(70L).setDuration(220L).start()
+        popupOverlay.animate().alpha(1f).setStartDelay(65L).setDuration(200L).start()
 
         playerWebView.evaluateJavascript("document.documentElement.classList.add('pt-popup-mode');", null)
+        updatePipParams()
     }
 
     private fun expandFromPopup() {
-        val fromX = if (isPopupDocked) (if (popupDockedLeft) 0f else rootContainer.width.toFloat()) else playerContainer.x
         val fromY = if (isPopupDocked) popupDockTab.y else playerContainer.y
         isPopupMode = false
         isPopupDocked = false
@@ -1771,21 +1847,23 @@ class MainActivity : AppCompatActivity() {
         playerContainer.animate().cancel()
         playerContainer.visibility = View.VISIBLE
         playerContainer.x = 0f; playerContainer.y = 0f
+        playerContainer.scaleX = 1f; playerContainer.scaleY = 1f
         playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         playerContainer.invalidateOutline()
-        playerContainer.translationX = (fromX * 0.16f)
-        playerContainer.translationY = (fromY * 0.25f).coerceAtLeast(dp(56).toFloat())
-        playerContainer.scaleX = 0.78f; playerContainer.scaleY = 0.78f; playerContainer.alpha = 0.72f
-        playerContainer.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).alpha(1f).setDuration(300L).setInterpolator(DecelerateInterpolator(2.2f)).start()
+        playerContainer.translationX = 0f
+        playerContainer.translationY = (fromY * 0.22f).coerceIn(dp(44).toFloat(), dp(120).toFloat())
+        playerContainer.alpha = 0.72f
+        playerContainer.animate().translationY(0f).alpha(1f).setDuration(250L).setInterpolator(DecelerateInterpolator(2.1f)).start()
 
         if (!inShorts && !landFs) {
             watchDetailsPanel.animate().cancel()
-            watchDetailsPanel.alpha = 0f; watchDetailsPanel.translationY = dp(64).toFloat()
-            watchDetailsPanel.animate().alpha(1f).translationY(0f).setStartDelay(50L).setDuration(300L).setInterpolator(DecelerateInterpolator(2.0f)).start()
+            watchDetailsPanel.alpha = 0f; watchDetailsPanel.translationY = dp(52).toFloat()
+            watchDetailsPanel.animate().alpha(1f).translationY(0f).setStartDelay(40L).setDuration(250L).setInterpolator(DecelerateInterpolator(2.0f)).start()
         }
 
         val fsJs = if (landFs) "document.documentElement.classList.add('pt-native-fs');window.__ptFs=true;" else "document.documentElement.classList.remove('pt-native-fs','pt-zoom-fill');window.__ptFs=false;"
         playerWebView.evaluateJavascript("(function(){document.documentElement.classList.remove('pt-popup-mode','pt-pip-mode');$fsJs window.dispatchEvent(new Event('resize'));})();", null)
+        updatePipParams()
     }
 
     private fun closePlayer() {
@@ -1797,24 +1875,28 @@ class MainActivity : AppCompatActivity() {
         isPopupDocked = false
         wasPlayingBeforeStop = false
         currentWatchVid = ""
+        expectedWatchVid = ""
+        videoSwitchUntilMs = 0L
         popupDockTab.visibility = View.GONE
         updateNavTabs("home")
         playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
         playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         popupOverlay.visibility = View.GONE
         playerContainer.animate().cancel()
-        playerContainer.animate().alpha(0f).scaleX(0.84f).scaleY(0.84f).translationY(dp(170).toFloat()).setDuration(270L).setInterpolator(DecelerateInterpolator(1.7f)).withEndAction {
+        playerContainer.animate().alpha(0f).translationY(dp(150).toFloat()).setDuration(240L).setInterpolator(DecelerateInterpolator(1.7f)).withEndAction {
             if (!isPlayerVisible) {
                 playerContainer.visibility = View.GONE
                 playerContainer.alpha = 1f; playerContainer.scaleX = 1f; playerContainer.scaleY = 1f; playerContainer.translationY = 0f; playerContainer.translationX = 0f
             }
         }.start()
         watchRelatedAdapter.submit(emptyList())
+        playerWebView.stopLoading()
         playerWebView.evaluateJavascript("(function(){window.__ptTransitionLockUntil=0;window.__ptInPip=false;window.__ptExplicitPause=true;var v=document.querySelector('video');if(v)v.pause();})();", null)
         playerWebView.loadUrl("about:blank")
         playerWebView.onPause()
         PlayBridge.serviceRunning = false
         PlayBridge.update("", "PlayTube", "YouTube", false, 0L, 0L)
+        updatePipParams()
         try { stopService(Intent(this, BackgroundPlayService::class.java)) } catch (_: Exception) {}
     }
 
@@ -1838,6 +1920,7 @@ class MainActivity : AppCompatActivity() {
     private fun prepareFullBleedPipSurface(wasPlaying: Boolean) {
         nativeShell.visibility = View.GONE
         popupDockTab.visibility = View.GONE
+        isPopupDocked = false
         popupOverlay.visibility = View.GONE
         watchDetailsPanel.visibility = View.GONE
         rootContainer.setBackgroundColor(Color.BLACK)
@@ -1859,15 +1942,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        val inShorts = playerWebView.url.orEmpty().contains("/shorts/")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isPlayerVisible && PlayBridge.isPlaying && !inShorts) {
-            try {
-                prepareFullBleedPipSurface(wasPlaying = true)
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .build()
-                enterPictureInPictureMode(params)
-            } catch (_: Exception) {}
+        // Android 12+ uses auto-enter PiP via updatePipParams(); this handles Android 8-11
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            val inShorts = playerWebView.url.orEmpty().contains("/shorts/")
+            if (isPlayerVisible && PlayBridge.isPlaying && !inShorts) {
+                try {
+                    prepareFullBleedPipSurface(wasPlaying = true)
+                    val params = PictureInPictureParams.Builder()
+                        .setAspectRatio(Rational(16, 9))
+                        .build()
+                    enterPictureInPictureMode(params)
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -1899,7 +1985,6 @@ class MainActivity : AppCompatActivity() {
             playerWebView.evaluateJavascript("(function(){window.__ptInPip=false;${lockJs}document.documentElement.classList.remove('pt-pip-mode');$playFix})();", null)
 
             if (isDismissedToBg) {
-                // User closed System PiP via X: keep audio alive in background so Notification reopens seamlessly!
                 playerWebView.onResume()
                 playerWebView.resumeTimers()
                 if (wasPlaying) {
@@ -1911,7 +1996,6 @@ class MainActivity : AppCompatActivity() {
                     }, 260L)
                 }
             } else {
-                // User expanded System PiP back into full app
                 reconcileUiState()
             }
         }
@@ -2037,6 +2121,7 @@ class MainActivity : AppCompatActivity() {
         orientationListener?.disable()
         AudioOutputSheet.resetToDefault(this)
         PlayBridge.commandListener = null
+        PlayBridge.pipUpdater = null
         CookieManager.getInstance().flush()
         super.onDestroy()
     }
