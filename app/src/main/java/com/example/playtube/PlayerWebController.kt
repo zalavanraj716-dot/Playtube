@@ -18,6 +18,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.io.ByteArrayInputStream
 import java.util.Locale
+import kotlin.math.abs
 
 object PlayTubeAdBlocker {
     private val blockedHosts = listOf(
@@ -57,54 +58,10 @@ object PlayerJsBuilder {
             window.__ptCoreHooked = true;
             window.__ptFs = false;
             window.__ptFsDebounce = 0;
-            window.__ptLastTouch = Date.now();
-            window.__ptRotLockUntil = 0;
-            window.__ptPopupLockUntil = 0;
-            window.__ptUserPaused = 0;
+            window.__ptUserMuted = false;
+            window.__ptUnmutedVid = '';
             window.__ptLastAppliedVid = '';
             window.__ptSleepStart = Date.now();
-
-            window.__ptUserMuted = false;
-            window.__ptPauseBtnTouch = 0;
-            window.__ptLastUnmuteClick = 0;
-
-            function isRealPauseTarget(el) {
-                if (!el || !el.closest) return false;
-                if (el.tagName === 'VIDEO' || el.id === 'player-control-overlay' || (el.classList && el.classList.contains('player-controls-background'))) return false;
-                var btn = el.closest('button');
-                if (!btn) return false;
-                var lbl = (btn.getAttribute('aria-label') || btn.getAttribute('title') || '').toLowerCase();
-                if (lbl.indexOf('pause') !== -1 || lbl.indexOf('થોભાવો') !== -1 || lbl.indexOf('रोकें') !== -1) return true;
-                if (lbl.indexOf('play') !== -1 || lbl.indexOf('ચલાવો') !== -1 || lbl.indexOf('चलाएं') !== -1) return false;
-                var v = document.querySelector('video');
-                if (v && !v.paused && (btn.closest('.ytp-play-button') || btn.classList.contains('player-control-play-pause-icon') || btn.querySelector('.player-control-play-pause-icon'))) {
-                    return true;
-                }
-                return false;
-            }
-
-            function trackTouch(e) {
-                window.__ptLastTouch = Date.now();
-                var t = e.target;
-                if (isRealPauseTarget(t)) {
-                    window.__ptPauseBtnTouch = Date.now();
-                } else if (t && t.closest) {
-                    var b = t.closest('button');
-                    if (b) {
-                        var l = (b.getAttribute('aria-label') || b.getAttribute('title') || '').toLowerCase();
-                        if (l.indexOf('play') !== -1 || l.indexOf('ચલાવો') !== -1 || l.indexOf('चलाएं') !== -1) {
-                            window.__ptUserPaused = 0;
-                            window.__ptPauseBtnTouch = 0;
-                        } else if (l.indexOf('unmute') !== -1) {
-                            window.__ptUserMuted = false;
-                        } else if (l.indexOf('mute') !== -1) {
-                            window.__ptUserMuted = true;
-                        }
-                    }
-                }
-            }
-            document.addEventListener('touchstart', trackTouch, { passive: true, capture: true });
-            document.addEventListener('touchend', function() { window.__ptLastTouch = Date.now(); }, { passive: true, capture: true });
 
             try {
                 if (window.__ptPrefQuality && window.__ptPrefQuality !== 'auto') {
@@ -112,7 +69,7 @@ object PlayerJsBuilder {
                 }
             } catch(e) {}
 
-            // Keep background playback alive
+            // Keep background playback alive on app switch / screen lock (without blocking Audio Focus or mic!)
             try {
                 Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
                 Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
@@ -120,29 +77,27 @@ object PlayerJsBuilder {
                 document.addEventListener('webkitvisibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
                 window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
                 window.addEventListener('blur', function(e) { e.stopImmediatePropagation(); }, true);
+                window.addEventListener('resize', function(e) {
+                    if (document.documentElement.classList.contains('pt-popup-mode')) e.stopImmediatePropagation();
+                }, true);
             } catch(e) {}
 
-            // Zero-Pause Native-Layout Fullscreen Hooks (WebView stays attached, surface never tears down)
+            // Native-Layout Fullscreen Hooks (keeps WebView attached so surface never breaks)
             try {
                 function toggleNativeFs() {
                     var now = Date.now();
-                    if (now - window.__ptFsDebounce < 380) return Promise.resolve();
+                    if (now - window.__ptFsDebounce < 360) return Promise.resolve();
                     window.__ptFsDebounce = now;
-                    window.__ptRotLockUntil = now + 1800;
-                    var next = !window.__ptFs;
-                    window.__ptFs = next;
+                    window.__ptFs = !window.__ptFs;
                     if (window.PlayTubeBridge && PlayTubeBridge.toggleFullscreen) {
-                        PlayTubeBridge.toggleFullscreen(next);
+                        PlayTubeBridge.toggleFullscreen(window.__ptFs);
                     }
                     return Promise.resolve();
                 }
                 function exitNativeFs() {
                     var now = Date.now();
-                    if (!window.__ptFs) return Promise.resolve();
-                    if (now - window.__ptFsDebounce < 450) return Promise.resolve();
-                    if (now - window.__ptLastTouch > 850) return Promise.resolve();
+                    if (!window.__ptFs || now - window.__ptFsDebounce < 360) return Promise.resolve();
                     window.__ptFsDebounce = now;
-                    window.__ptRotLockUntil = now + 1800;
                     window.__ptFs = false;
                     if (window.PlayTubeBridge && PlayTubeBridge.toggleFullscreen) {
                         PlayTubeBridge.toggleFullscreen(false);
@@ -162,136 +117,50 @@ object PlayerJsBuilder {
                 Document.prototype.webkitCancelFullScreen = exitNativeFs;
             } catch(e) {}
 
-            // Strict Auto-Pause Blocker: empty-area taps NEVER pause; only real Pause button or app Pause command pauses
-            window.__ptAutoUnmute = function() {
-                if (window.__ptUserMuted) return;
+            // Clean one-shot unmute per video (never fights user mute or clicks overlay buttons)
+            window.__ptUnmuteOnce = function(force) {
+                if (window.__ptUserMuted && !force) return;
                 var p = document.querySelector('#movie_player, .html5-video-player');
                 if (p && p.classList.contains('ad-showing')) return;
+                var vid = '';
+                try { vid = new URL(location.href).searchParams.get('v') || location.pathname; } catch(e) {}
+                if (!force && vid && window.__ptUnmutedVid === vid) return;
                 var v = document.querySelector('video');
                 if (v) {
                     if (v.muted) v.muted = false;
                     if (v.volume < 1) { try { v.volume = 1; } catch(e) {} }
+                    if (vid) window.__ptUnmutedVid = vid;
                 }
                 if (p) {
                     try { if (typeof p.isMuted === 'function' && p.isMuted() && typeof p.unMute === 'function') p.unMute(); } catch(e) {}
                     try { if (typeof p.setVolume === 'function') p.setVolume(100); } catch(e) {}
                 }
-                var now = Date.now();
-                if (now - (window.__ptLastUnmuteClick || 0) > 1200) {
-                    var ub = document.querySelector('button.ytp-unmute, button.ytm-mute-button, button[aria-label*="Unmute" i], .ytp-unmute');
-                    if (ub && ub.offsetParent !== null) {
-                        window.__ptLastUnmuteClick = now;
-                        try { ub.click(); } catch(e) {}
-                    }
-                }
             };
 
-            window.__ptHideControls = function() {
-                try {
-                    var ov = document.querySelector('#player-control-overlay');
-                    if (ov) ov.classList.remove('fadein');
-                    var p = document.querySelector('#movie_player, .html5-video-player');
-                    if (p) {
-                        p.classList.remove('ytp-fullscreen');
-                        p.classList.add('ytp-autohide');
-                    }
-                    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-                } catch(e) {}
-            };
-
-            try {
-                window.__ptAutoRecoverCount = 0;
-                window.__ptLastRecoverAt = 0;
-                var origPause = HTMLMediaElement.prototype.pause;
-                HTMLMediaElement.prototype.pause = function() {
-                    var now = Date.now();
-                    if (window.__ptUserPaused || this.ended) {
-                        return origPause.apply(this, arguments);
-                    }
-                    var inLock = (now < window.__ptPopupLockUntil || now < window.__ptRotLockUntil);
-                    var realPauseTap = (now - (window.__ptPauseBtnTouch || 0) <= 650);
-                    if (inLock || !realPauseTap) {
-                        return;
-                    }
-                    window.__ptUserPaused = 1;
-                    return origPause.apply(this, arguments);
-                };
-                document.addEventListener('play', function() {
-                    window.__ptUserPaused = 0;
-                    window.__ptPauseBtnTouch = 0;
-                    window.__ptAutoRecoverCount = 0;
-                    window.__ptAutoUnmute();
-                }, true);
-                document.addEventListener('playing', function() { window.__ptAutoUnmute(); }, true);
-                document.addEventListener('loadedmetadata', function() { window.__ptAutoUnmute(); }, true);
-                document.addEventListener('pause', function(e) {
-                    var v = e.target;
-                    if (!v || v.tagName !== 'VIDEO' || v.ended || window.__ptUserPaused) return;
-                    var now = Date.now();
-                    var inLock = (now < window.__ptPopupLockUntil || now < window.__ptRotLockUntil);
-                    var realPauseTap = (now - (window.__ptPauseBtnTouch || 0) <= 650);
-                    if (!inLock && realPauseTap) {
-                        window.__ptUserPaused = 1;
-                        return;
-                    }
-                    if (now - window.__ptLastRecoverAt > 5000) window.__ptAutoRecoverCount = 0;
-                    if (window.__ptAutoRecoverCount >= 6) return;
-                    window.__ptAutoRecoverCount++;
-                    window.__ptLastRecoverAt = now;
-                    setTimeout(function() {
-                        if (v.paused && !v.ended && !window.__ptUserPaused) {
-                            if (!window.__ptUserMuted) { v.muted = false; v.volume = 1; }
-                            v.play().catch(function(){});
-                        }
-                    }, 100);
-                }, true);
-                window.addEventListener('resize', function(e) {
-                    if (document.documentElement.classList.contains('pt-popup-mode')) e.stopImmediatePropagation();
-                }, true);
-            } catch(e) {}
-
-            // Safe play helper
+            // Synced play helper (uses YouTube player API first so Play/Pause icon stays accurate)
             window.__ptSafePlay = function() {
-                window.__ptUserPaused = 0;
                 var v = document.querySelector('video');
                 var p = document.querySelector('#movie_player, .html5-video-player');
-                if (v && v.paused && !v.ended) {
+                if (!v || v.ended) return;
+                if (!window.__ptUserMuted) {
                     v.muted = false;
-                    if (p && typeof p.playVideo === 'function') { try { p.playVideo(); } catch(e) {} }
+                    try { v.volume = 1; } catch(e) {}
+                }
+                if (v.paused) {
+                    if (p && typeof p.playVideo === 'function') {
+                        try { p.playVideo(); } catch(e) {}
+                    }
                     v.play().catch(function(){});
                 }
             };
 
-            // Native Video Settings Bridge (replaces clipped portrait web sheet)
-            window.__ptRunControl = function(kind) {
-                var v = document.querySelector('video');
-                var p = document.querySelector('#movie_player, .html5-video-player');
-                if (kind === 'fullscreen') {
-                    window.__ptFs = !window.__ptFs;
-                    window.__ptRotLockUntil = Date.now() + 1800;
-                    if (window.PlayTubeBridge && PlayTubeBridge.toggleFullscreen) PlayTubeBridge.toggleFullscreen(window.__ptFs);
-                    return;
-                }
-                if (kind === 'mute') {
-                    if (v) { window.__ptUserMuted = !v.muted; v.muted = window.__ptUserMuted; }
-                    return;
-                }
-                if (kind === 'next') {
-                    var nb = document.querySelector('.ytp-next-button, button[aria-label*="Next" i]');
-                    if (nb) { try { nb.click(); return; } catch(e) {} }
-                    if (window.PlayTubeBridge && PlayTubeBridge.onVideoEnded) PlayTubeBridge.onVideoEnded();
-                    return;
-                }
-                if (kind === 'prev') {
-                    var pb = document.querySelector('.ytp-prev-button, button[aria-label*="Previous" i]');
-                    if (pb) { try { pb.click(); return; } catch(e) {} }
-                    if (v) v.currentTime = 0;
-                    return;
-                }
-                if (kind === 'captions') {
-                    window.__ptToggleCaptions();
-                }
+            window.__ptResetOverlayAfterExpand = function() {
+                try {
+                    var ov = document.querySelector('#player-control-overlay');
+                    if (ov) ov.classList.remove('fadein');
+                } catch(e) {}
             };
+
             window.__ptOpenNativeSettings = function() {
                 var p = document.querySelector('#movie_player, .html5-video-player');
                 var v = document.querySelector('video');
@@ -340,23 +209,58 @@ object PlayerJsBuilder {
             };
 
             window.__ptToggleCaptions = function() {
-                var btn = document.querySelector('.ytp-subtitles-button, button[aria-label*="Captions"], button[aria-label*="Subtitles"], .player-controls-top button[aria-label*="caption" i]');
+                var btn = document.querySelector('.ytp-subtitles-button, button[aria-label*="Captions" i], button[aria-label*="Subtitles" i], .player-controls-top button[aria-label*="caption" i]');
                 if (btn) { try { btn.click(); } catch(e) {} }
             };
 
-            // Intercept in-video Settings gear button reliably in Portrait & Landscape
+            window.__ptRunControl = function(kind) {
+                var v = document.querySelector('video');
+                if (kind === 'fullscreen') {
+                    window.__ptFs = !window.__ptFs;
+                    if (window.PlayTubeBridge && PlayTubeBridge.toggleFullscreen) PlayTubeBridge.toggleFullscreen(window.__ptFs);
+                    return;
+                }
+                if (kind === 'mute') {
+                    if (v) {
+                        window.__ptUserMuted = !v.muted;
+                        v.muted = window.__ptUserMuted;
+                    }
+                    return;
+                }
+                if (kind === 'next') {
+                    if (window.PlayTubeBridge && PlayTubeBridge.onVideoEnded) PlayTubeBridge.onVideoEnded();
+                    return;
+                }
+                if (kind === 'prev') {
+                    var pb = document.querySelector('.ytp-prev-button, button[aria-label*="Previous" i]');
+                    if (pb) { try { pb.click(); return; } catch(e) {} }
+                    if (v) v.currentTime = 0;
+                    return;
+                }
+                if (kind === 'captions') {
+                    window.__ptToggleCaptions();
+                }
+            };
+
+            // Intercept ONLY Fullscreen & Settings gear clicks; let all other buttons work natively!
             document.addEventListener('click', function(e) {
                 var el = e.target;
                 if (!el || !el.closest) return;
                 if (!document.documentElement.classList.contains('pt-player-only')) return;
-                var fsBtn = el.closest('button.fullscreen-icon, .ytp-fullscreen-button, button[aria-label*="Full screen" i], button[aria-label*="Exit full screen" i]');
-                if (fsBtn) {
+                var btn = el.closest('button');
+                if (!btn) return;
+                var lbl = (btn.getAttribute('aria-label') || btn.getAttribute('title') || '').toLowerCase();
+                if (lbl.indexOf('unmute') !== -1) { window.__ptUserMuted = false; return; }
+                if (lbl.indexOf('mute') !== -1) { window.__ptUserMuted = true; return; }
+
+                var isFs = btn.classList.contains('fullscreen-icon') || btn.classList.contains('ytp-fullscreen-button') ||
+                    lbl.indexOf('full screen') !== -1 || lbl.indexOf('fullscreen') !== -1;
+                if (isFs) {
                     e.preventDefault();
                     e.stopImmediatePropagation();
                     var now = Date.now();
                     if (now - window.__ptFsDebounce >= 350) {
                         window.__ptFsDebounce = now;
-                        window.__ptRotLockUntil = now + 1800;
                         window.__ptFs = !window.__ptFs;
                         if (window.PlayTubeBridge && PlayTubeBridge.toggleFullscreen) {
                             PlayTubeBridge.toggleFullscreen(window.__ptFs);
@@ -364,8 +268,10 @@ object PlayerJsBuilder {
                     }
                     return;
                 }
-                var gear = el.closest('button.player-settings-icon, .ytp-settings-button, button[aria-label*="Settings" i], button[aria-label*="Playback settings" i], .player-controls-top button[aria-label*="More" i]');
-                if (gear) {
+
+                var isGear = btn.classList.contains('player-settings-icon') || btn.classList.contains('ytp-settings-button') ||
+                    lbl === 'settings' || lbl.indexOf('playback settings') !== -1 || lbl.indexOf('video settings') !== -1;
+                if (isGear) {
                     e.preventDefault();
                     e.stopImmediatePropagation();
                     window.__ptOpenNativeSettings();
@@ -470,7 +376,7 @@ object PlayerJsBuilder {
             injectCss();
             document.addEventListener('DOMContentLoaded', injectCss);
 
-            // 2x Speed on Hold
+            // 2x Speed on Long-Hold (safe: ignores buttons, seekbar, and top/bottom control bars)
             var holdTimer = null, holdActive = false, prevRate = 1.0, hx = 0, hy = 0;
             function show2xBadge(show) {
                 var b = document.getElementById('pt-2x-badge');
@@ -499,7 +405,9 @@ object PlayerJsBuilder {
             window.__ptCancelHold = cancelHold;
             document.addEventListener('touchstart', function(e) {
                 if (!e.touches || e.touches.length !== 1) { cancelHold(); return; }
-                if (e.target && e.target.closest && e.target.closest('button, input, .ytp-progress-bar-container, .player-controls-bottom, .progress-bar-line, .ytm-progress-bar')) { cancelHold(); return; }
+                if (e.target && e.target.closest && e.target.closest('button, a, input, .player-controls-top, .player-controls-bottom, .ytp-chrome-top, .ytp-chrome-bottom, .ytp-progress-bar-container, .progress-bar-line, .ytm-progress-bar')) {
+                    cancelHold(); return;
+                }
                 var t = e.touches[0];
                 hx = t.clientX; hy = t.clientY;
                 if (holdTimer) clearTimeout(holdTimer);
@@ -511,12 +419,12 @@ object PlayerJsBuilder {
                         holdActive = true;
                         show2xBadge(true);
                     }
-                }, 650);
+                }, 750);
             }, { passive: true, capture: true });
             document.addEventListener('touchmove', function(e) {
                 if (!e.touches || e.touches.length !== 1) { cancelHold(); return; }
                 var t = e.touches[0];
-                if (Math.abs(t.clientX - hx) > 18 || Math.abs(t.clientY - hy) > 18) cancelHold();
+                if (Math.abs(t.clientX - hx) > 14 || Math.abs(t.clientY - hy) > 14) cancelHold();
             }, { passive: true, capture: true });
             document.addEventListener('touchend', cancelHold, { passive: true, capture: true });
             document.addEventListener('touchcancel', cancelHold, { passive: true, capture: true });
@@ -534,6 +442,8 @@ object PlayerJsBuilder {
             function hookVideo(v) {
                 if (hookedVideo === v) return;
                 hookedVideo = v;
+                v.addEventListener('playing', function() { window.__ptUnmuteOnce(false); });
+                v.addEventListener('loadedmetadata', function() { window.__ptUnmuteOnce(false); });
                 v.addEventListener('ended', function() {
                     if (!v.loop && window.PlayTubeBridge && PlayTubeBridge.onVideoEnded) {
                         PlayTubeBridge.onVideoEnded();
@@ -562,18 +472,23 @@ object PlayerJsBuilder {
                 // Sleep timer
                 if (window.__ptSleepMs > 0 && v && !v.paused && (Date.now() - window.__ptSleepStart >= window.__ptSleepMs)) {
                     window.__ptSleepMs = 0;
-                    window.__ptUserPaused = 1;
                     v.pause();
                 }
 
-                if (v) { hookVideo(v); if (!(p && p.classList.contains('ad-showing'))) window.__ptAutoUnmute(); }
+                if (v) hookVideo(v);
                 if (v && window.PlayTubeBridge) {
                     var vid = '';
                     try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
+                    if (vid && window.__ptLastVid !== vid) {
+                        window.__ptUserMuted = false;
+                        window.__ptUnmutedVid = '';
+                    }
+                    if (!(p && p.classList.contains('ad-showing'))) {
+                        window.__ptUnmuteOnce(false);
+                    }
                     if (p && vid && !inShorts) applyQualityOnce(p, vid);
                     var now = Date.now(), playing = !v.paused && !v.ended;
-                    if (window.__ptLastVid !== vid || window.__ptLastPlaying !== playing || (now - lastSync > 900)) {
-                        if (vid && window.__ptLastVid !== vid) { window.__ptUserMuted = false; window.__ptUserPaused = 0; window.__ptPauseBtnTouch = 0; }
+                    if (window.__ptLastVid !== vid || window.__ptLastPlaying !== playing || (now - lastSync > 850)) {
                         window.__ptLastVid = vid; window.__ptLastPlaying = playing; lastSync = now;
                         var tEl = document.querySelector('h2.slim-video-information-title, .slim-video-information-title, h1');
                         var cEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .yt-core-attributed-string, ytm-slim-owner-renderer a, ytm-video-owner-renderer .yt-core-attributed-string');
@@ -607,8 +522,6 @@ object PlayerJsBuilder {
 }
 
 object VideoSettingsSheet {
-    fun qualityLabel(code: String): String = qualityNames[code] ?: code.uppercase(Locale.US)
-
     private val qualityNames = mapOf(
         "auto" to "Auto",
         "hd2160" to "4K",
@@ -621,6 +534,8 @@ object VideoSettingsSheet {
         "tiny" to "144p"
     )
 
+    fun qualityLabel(code: String): String = qualityNames[code] ?: code.uppercase(Locale.US)
+
     fun show(
         ctx: Context,
         availableLevels: List<String>,
@@ -631,6 +546,7 @@ object VideoSettingsSheet {
         onSelectSpeed: (Float) -> Unit,
         onToggleLoop: (Boolean) -> Unit,
         onToggleCaptions: () -> Unit,
+        onRunControl: (String) -> Unit,
         onOpenAppSettings: () -> Unit,
         onDismiss: () -> Unit = {}
     ) {
@@ -647,18 +563,14 @@ object VideoSettingsSheet {
                 setStroke(dp(1), p.barStroke)
             }
         }
-        root.addView(View(ctx).apply {
-            background = GradientDrawable().apply { cornerRadius = dp(4).toFloat(); setColor(p.textMuted) }
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12) }
-        })
         root.addView(TextView(ctx).apply {
             text = "Video Settings"; textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
         })
 
         fun sectionTitle(label: String) = TextView(ctx).apply {
             text = label; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6); bottomMargin = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(6) }
         }
 
         fun makeChip(label: String, selected: Boolean, onClick: () -> Unit) = TextView(ctx).apply {
@@ -686,8 +598,7 @@ object VideoSettingsSheet {
         val qRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val activeQ = currentQuality.ifBlank { "auto" }
         levels.forEach { code ->
-            val label = qualityNames[code] ?: code.uppercase(Locale.US)
-            qRow.addView(makeChip(label, code == activeQ) {
+            qRow.addView(makeChip(qualityLabel(code), code == activeQ) {
                 onSelectQuality(code)
                 dialog.dismiss()
             })
@@ -702,7 +613,7 @@ object VideoSettingsSheet {
         val sRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         speeds.forEach { sp ->
             val lbl = if (sp == 1.0f) "Normal" else "${sp}x"
-            sRow.addView(makeChip(lbl, kotlin.math.abs(sp - currentSpeed) < 0.05f) {
+            sRow.addView(makeChip(lbl, abs(sp - currentSpeed) < 0.05f) {
                 onSelectSpeed(sp)
                 dialog.dismiss()
             })
@@ -710,46 +621,35 @@ object VideoSettingsSheet {
         sScroll.addView(sRow)
         root.addView(sScroll)
 
-        // Quick Actions Row (Loop, Captions, App Settings)
+        // Quick Controls Row
         root.addView(sectionTitle("Controls"))
-        val actRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) }
-        }
+        val actScroll = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false }
+        val actRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         actRow.addView(makeChip(if (loopEnabled) "Loop: ON" else "Loop: OFF", loopEnabled) {
-            onToggleLoop(!loopEnabled)
-            dialog.dismiss()
+            onToggleLoop(!loopEnabled); dialog.dismiss()
         })
         actRow.addView(makeChip("Captions (CC)", false) {
-            onToggleCaptions()
-            dialog.dismiss()
+            onToggleCaptions(); dialog.dismiss()
         })
         actRow.addView(makeChip("App Settings", false) {
-            dialog.dismiss()
-            onOpenAppSettings()
+            dialog.dismiss(); onOpenAppSettings()
         })
-        root.addView(actRow)
+        actScroll.addView(actRow)
+        root.addView(actScroll)
 
+        // Player Buttons Row
         root.addView(sectionTitle("Player Buttons"))
         val extraScroll = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false }
         val extraRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        val extraCmds = listOf(
+        listOf(
             "Fullscreen" to "fullscreen",
             "Mute / Unmute" to "mute",
             "Prev" to "prev",
             "Next" to "next"
-        )
-        extraCmds.forEach { (lbl, cmd) ->
+        ).forEach { (lbl, cmd) ->
             extraRow.addView(makeChip(lbl, false) {
                 dialog.dismiss()
-                (ctx as? MainActivity)?.let { act ->
-                    act.runOnUiThread {
-                        val wvField = MainActivity::class.java.getDeclaredField("playerWebView")
-                        wvField.isAccessible = true
-                        val wv = wvField.get(act) as? android.webkit.WebView
-                        wv?.evaluateJavascript("window.__ptRunControl&&window.__ptRunControl('$cmd');", null)
-                    }
-                }
+                onRunControl(cmd)
             })
         }
         extraScroll.addView(extraRow)
@@ -757,8 +657,7 @@ object VideoSettingsSheet {
 
         val scroll = ScrollView(ctx).apply {
             addView(root)
-            translationY = dp(40).toFloat()
-            alpha = 0f
+            scaleX = 0.94f; scaleY = 0.94f; alpha = 0f
         }
         dialog.setContentView(scroll)
         dialog.window?.apply {
@@ -769,6 +668,6 @@ object VideoSettingsSheet {
         }
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
-        scroll.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.6f)).withLayer().start()
+        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.6f)).withLayer().start()
     }
 }
