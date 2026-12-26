@@ -134,6 +134,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var localMiniPlayPause: ImageView
     private lateinit var localMiniNext: ImageView
     private lateinit var localMiniClose: ImageView
+    private lateinit var localMiniShadow: View
+    private lateinit var localMiniProgress: View
 
     private lateinit var searchOverlay: LinearLayout
     private lateinit var searchTopBar: LinearLayout
@@ -930,13 +932,31 @@ class MainActivity : AppCompatActivity() {
         }
         nativeShell.addView(localMusicPanel)
 
-        // Floating Frosted-Glass Mini-Player above bottom pill when a downloaded song is playing
+        // Soft shadow scrim behind bottom mini-player so it visually pops over the light/dark song list!
+        localMiniShadow = View(this).apply {
+            visibility = View.GONE
+            elevation = dp(12).toFloat()
+            isClickable = false; isFocusable = false
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(138), Gravity.BOTTOM)
+        }
+        nativeShell.addView(localMiniShadow)
+
+        // Elevated Shadowed Mini-Player Card with Live Progress Strip
+
         localMiniBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            elevation = dp(13).toFloat()
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56), Gravity.BOTTOM).apply {
+            elevation = dp(18).toFloat()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                outlineAmbientShadowColor = Color.parseColor("#88000000")
+                outlineSpotShadowColor = Color.parseColor("#AA000000")
+            }
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(20).toFloat()) }
+            }
+            clipToOutline = true
+            setPadding(dp(9), dp(7), dp(8), dp(9))
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60), Gravity.BOTTOM).apply {
                 setMargins(dp(12), 0, dp(12), dp(64))
             }
             AppTheme.attachBounce(this)
@@ -944,16 +964,17 @@ class MainActivity : AppCompatActivity() {
         }
         val miniArtWrap = FrameLayout(this).apply {
             outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(10).toFloat()) }
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(11).toFloat()) }
             }
             clipToOutline = true
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(10) }
         }
         localMiniArt = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         miniArtWrap.addView(localMiniArt)
+
         val miniInfo = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
@@ -963,14 +984,28 @@ class MainActivity : AppCompatActivity() {
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         }
         localMiniArtist = TextView(this).apply {
-            text = "Local"; textSize = 10.5f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            text = "Playing"; textSize = 10.5f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         }
-        miniInfo.addView(localMiniTitle); miniInfo.addView(localMiniArtist)
+        val miniProgTrack = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#288888AA"))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)).apply { topMargin = dp(4) }
+        }
+        localMiniProgress = View(this).apply {
+            setBackgroundColor(Color.parseColor("#FF3B5C"))
+            pivotX = 0f; scaleX = 0f
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        miniProgTrack.addView(localMiniProgress)
+        miniInfo.addView(localMiniTitle); miniInfo.addView(localMiniArtist); miniInfo.addView(miniProgTrack)
+
         localMiniPlayPause = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(4) }
             AppTheme.attachBounce(this)
-            setOnClickListener { executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L) }
+            setOnClickListener {
+                val playingNow = if (isPlayingLocalAudio) LocalAudioPlayer.isPlaying() else PlayBridge.isPlaying
+                executeMediaCommand(if (playingNow) "PAUSE" else "PLAY", 0L)
+            }
         }
         localMiniNext = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
@@ -983,11 +1018,8 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
             AppTheme.attachBounce(this)
             setOnClickListener {
-                // Keep audio playing in background (clear notification to stop!)
-                isLocalMiniHidden = true
-                localMiniBar.visibility = View.GONE
-                btnNowPlayingBg.visibility = View.VISIBLE
-                Toast.makeText(this@MainActivity, "Playing in background (clear notification to stop)", Toast.LENGTH_SHORT).show()
+                // Pressing X on bottom music mini-bar STOPS local music cleanly!
+                handleLocalMediaCommand("STOP", 0L)
             }
         }
         localMiniBar.addView(miniArtWrap); localMiniBar.addView(miniInfo)
@@ -1133,7 +1165,19 @@ class MainActivity : AppCompatActivity() {
         btnWatchShare.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnWatchShare.setImageDrawable(AppIcons.share(dp(17), p.textPrimary))
         localMusicPanel.applyTheme()
-        localMiniBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
+        localMiniShadow.background = GradientDrawable(
+            GradientDrawable.Orientation.BOTTOM_TOP,
+            intArrayOf(
+                if (p.isDark) Color.parseColor("#CC000000") else Color.parseColor("#52141E38"),
+                if (p.isDark) Color.parseColor("#55000000") else Color.parseColor("#20141E38"),
+                Color.TRANSPARENT
+            )
+        )
+        localMiniBar.background = if (p.isDark) {
+            PremiumGlass.rect(Color.parseColor("#F522263C"), Color.parseColor("#F5151828"), Color.parseColor("#708B9EFF"), dp(20).toFloat(), dp(1), true)
+        } else {
+            PremiumGlass.rect(Color.parseColor("#FAFFFFFF"), Color.parseColor("#F5EEF3FF"), Color.parseColor("#886366F1"), dp(20).toFloat(), dp(1), false)
+        }
         localMiniTitle.setTextColor(p.textPrimary)
         localMiniArtist.setTextColor(p.textSecondary)
         localMiniPlayPause.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
@@ -1771,7 +1815,7 @@ class MainActivity : AppCompatActivity() {
         isMusicMode = enable
         if (enable) {
             if (isPlayingLocalAudio) {
-                localMiniBar.visibility = View.GONE
+                localMiniShadow.visibility = View.GONE; localMiniBar.visibility = View.GONE
                 playerContainer.x = 0f; playerContainer.y = 0f
                 playerContainer.translationX = 0f; playerContainer.translationY = 0f
                 playerContainer.alpha = 1f
@@ -1798,7 +1842,7 @@ class MainActivity : AppCompatActivity() {
                     musicModeView.alpha = 1f; musicModeView.translationY = 0f
                     if (isPlayingLocalAudio) {
                         playerContainer.visibility = View.GONE
-                        if (!isLocalMiniHidden) localMiniBar.visibility = View.VISIBLE
+                        if (!isLocalMiniHidden) localMiniShadow.visibility = View.VISIBLE; localMiniShadow.bringToFront(); localMiniBar.visibility = View.VISIBLE; localMiniBar.bringToFront()
                     }
                 }
             }.start()
@@ -2478,9 +2522,17 @@ class MainActivity : AppCompatActivity() {
             ctx = this,
             onSwitchToVideo = {
                 if (isPlayingLocalAudio) {
-                    setMusicMode(false)
+                    isMusicMode = false
+                    musicModeView.visibility = View.GONE
+                    playerContainer.visibility = View.GONE
                     updateNavTabs("music")
                     openLocalMusicTab()
+                    if (!isLocalMiniHidden) {
+                        localMiniShadow.visibility = View.VISIBLE; localMiniShadow.bringToFront()
+                        localMiniBar.visibility = View.VISIBLE; localMiniBar.bringToFront()
+                    }
+                    bottomPill.bringToFront()
+                    waterRippleOverlay.bringToFront()
                 } else {
                     setMusicMode(false)
                 }
@@ -2494,7 +2546,7 @@ class MainActivity : AppCompatActivity() {
                     enterInAppPopup()
                 }
             },
-            onPlayPause = { executeMediaCommand(if (PlayBridge.isPlaying) "PAUSE" else "PLAY", 0L) },
+            onPlayPause = { val playingNow = if (isPlayingLocalAudio) LocalAudioPlayer.isPlaying() else PlayBridge.isPlaying; executeMediaCommand(if (playingNow) "PAUSE" else "PLAY", 0L) },
             onNext = { executeMediaCommand("NEXT", 0L) },
             onPrev = { executeMediaCommand("PREV", 0L) },
             onSeekMs = { ms -> executeMediaCommand("SEEK", ms) },
@@ -2971,6 +3023,8 @@ class MainActivity : AppCompatActivity() {
         playerContainer.translationX = 0f; playerContainer.translationY = 0f
         playerContainer.x = 0f; playerContainer.y = 0f
         playerContainer.scaleX = 1f; playerContainer.scaleY = 1f
+        playerWebView.visibility = View.VISIBLE
+        playerWebView.pivotX = 0f; playerWebView.pivotY = 0f
         playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
         playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -3054,6 +3108,8 @@ class MainActivity : AppCompatActivity() {
         isNativeFullscreen = false
         applyFullscreenCutout(false)
 
+        playerWebView.visibility = View.VISIBLE
+        playerWebView.pivotX = 0f; playerWebView.pivotY = 0f
         playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
         playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
@@ -3161,6 +3217,8 @@ class MainActivity : AppCompatActivity() {
         setFsLockUiVisible(false)
         hidePulseLoader()
         updateNavTabs("home")
+        playerWebView.visibility = View.VISIBLE
+        playerWebView.pivotX = 0f; playerWebView.pivotY = 0f
         playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
         playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         popupOverlay.visibility = View.GONE
@@ -3279,6 +3337,8 @@ class MainActivity : AppCompatActivity() {
 
         playerContainer.animate().cancel()
         playerContainer.clipToOutline = false
+        playerWebView.visibility = View.VISIBLE
+        playerWebView.pivotX = 0f; playerWebView.pivotY = 0f
         playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
         playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         playerContainer.x = 0f; playerContainer.y = 0f
@@ -3533,7 +3593,8 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     val p = AppTheme.of(this)
                     localMiniTitle.text = song.title
-                    localMiniArtist.text = song.artist
+                    localMiniArtist.text = if (playing) "Playing • ${song.artist}" else "Paused • ${song.artist}"
+                    localMiniProgress.scaleX = if (durMs > 0L) (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f) else 0f
                     localMiniPlayPause.setImageDrawable(
                         if (playing) AppIcons.pause(dp(16), p.textPrimary) else AppIcons.play(dp(16), p.textPrimary)
                     )
@@ -3564,6 +3625,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun playLocalSong(song: LocalSong, orderedList: List<LocalSong>, openFullPanel: Boolean) {
         // Stop any YouTube WebView playback cleanly so two tracks never play together
+        playerWebView.visibility = View.GONE
+        playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
         if (isPlayerVisible) {
             isPlayerVisible = false
             isPopupMode = false
@@ -3601,7 +3664,7 @@ class MainActivity : AppCompatActivity() {
         if (openFullPanel) {
             setMusicMode(true)
         } else if (!isMusicMode) {
-            localMiniBar.visibility = View.VISIBLE
+            localMiniShadow.visibility = View.VISIBLE; localMiniShadow.bringToFront(); localMiniBar.visibility = View.VISIBLE; localMiniBar.bringToFront()
             localMiniBar.bringToFront()
             bottomPill.bringToFront()
         }
@@ -3609,6 +3672,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openLocalMusicFullPanel() {
         val song = LocalAudioPlayer.currentSong() ?: return
+        playerWebView.visibility = View.GONE
         isLocalMiniHidden = false
         btnNowPlayingBg.visibility = View.GONE
         musicModeView.setLocalSongMode(true, song)
@@ -3622,7 +3686,7 @@ class MainActivity : AppCompatActivity() {
         LocalAudioPlayer.stop()
         PlayBridge.localArtwork = null
         localMusicPanel.setPlayingSongId(-1L)
-        localMiniBar.visibility = View.GONE
+        localMiniShadow.visibility = View.GONE; localMiniBar.visibility = View.GONE
         btnNowPlayingBg.visibility = View.GONE
         if (isMusicMode) {
             isMusicMode = false
@@ -3670,6 +3734,7 @@ class MainActivity : AppCompatActivity() {
             "PLAY" -> LocalAudioPlayer.resume()
             "PAUSE" -> LocalAudioPlayer.pause()
             "NEXT" -> {
+                if (localPlaylist.isEmpty()) localPlaylist.addAll(localMusicPanel.getSongs())
                 if (localPlaylist.isNotEmpty()) {
                     val nextIdx = if (isShuffleEnabled && localPlaylist.size > 1) {
                         var r = Random.nextInt(localPlaylist.size)
@@ -3682,6 +3747,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             "PREV" -> {
+                if (localPlaylist.isEmpty()) localPlaylist.addAll(localMusicPanel.getSongs())
                 if (LocalAudioPlayer.positionMs() > 3500L || localPlaylist.size <= 1) {
                     LocalAudioPlayer.seekTo(0L)
                 } else {

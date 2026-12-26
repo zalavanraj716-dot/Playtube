@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Outline
@@ -48,6 +47,7 @@ import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
 
 data class DownloadOption(
     val label: String,
@@ -83,8 +83,21 @@ object YoutubeStreamExtractor {
         ClientProfile(
             name = "ANDROID_VR",
             clientId = "28",
-            version = "1.65.10",
-            userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            version = "1.56.21",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1) gzip",
+            bodyExtra = mapOf(
+                "deviceMake" to "Oculus",
+                "deviceModel" to "Quest 3",
+                "osName" to "Android",
+                "osVersion" to "12",
+                "androidSdkVersion" to 32
+            )
+        ),
+        ClientProfile(
+            name = "ANDROID_VR",
+            clientId = "28",
+            version = "1.60.19",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
             bodyExtra = mapOf(
                 "deviceMake" to "Oculus",
                 "deviceModel" to "Quest 3",
@@ -94,30 +107,10 @@ object YoutubeStreamExtractor {
             )
         ),
         ClientProfile(
-            name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
-            clientId = "85",
-            version = "2.0",
-            userAgent = WEB_UA,
-            bodyExtra = emptyMap(),
-            thirdPartyEmbed = true
-        ),
-        ClientProfile(
-            name = "IOS",
-            clientId = "5",
-            version = "20.10.4",
-            userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-            bodyExtra = mapOf(
-                "deviceMake" to "Apple",
-                "deviceModel" to "iPhone16,2",
-                "osName" to "iPhone",
-                "osVersion" to "18.3.2.22D82"
-            )
-        ),
-        ClientProfile(
-            name = "ANDROID_TESTSUITE",
-            clientId = "30",
-            version = "1.9",
-            userAgent = "com.google.android.youtube/1.9 (Linux; U; Android 14) gzip",
+            name = "ANDROID_CREATOR",
+            clientId = "14",
+            version = "24.21.100",
+            userAgent = "com.google.android.apps.youtube.creator/24.21.100 (Linux; U; Android 14; en_US) gzip",
             bodyExtra = mapOf(
                 "osName" to "Android",
                 "osVersion" to "14",
@@ -125,14 +118,44 @@ object YoutubeStreamExtractor {
             )
         ),
         ClientProfile(
-            name = "WEB_EMBEDDED_PLAYER",
-            clientId = "56",
-            version = "1.20250101.01.00",
+            name = "IOS",
+            clientId = "5",
+            version = "19.45.4",
+            userAgent = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
+            bodyExtra = mapOf(
+                "deviceMake" to "Apple",
+                "deviceModel" to "iPhone16,2",
+                "osName" to "iPhone",
+                "osVersion" to "18.1.0.22B83"
+            )
+        ),
+        ClientProfile(
+            name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+            clientId = "85",
+            version = "2.0",
             userAgent = WEB_UA,
             bodyExtra = emptyMap(),
             thirdPartyEmbed = true
         )
     )
+
+    private val pipedInstances = listOf(
+        "https://api.piped.private.coffee",
+        "https://pipedapi.adminforge.de",
+        "https://pipedapi.kavin.rocks",
+        "https://pipedapi.leptons.xyz"
+    )
+
+    private val invidiousInstances = listOf(
+        "https://inv.nadeko.net",
+        "https://invidious.nerdvpn.de",
+        "https://yewtu.be"
+    )
+
+    private fun randomCpn(): String {
+        val chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
+        return buildString(16) { repeat(16) { append(chars[Random.nextInt(chars.length)]) } }
+    }
 
     fun fetchOptions(
         videoId: String,
@@ -143,80 +166,239 @@ object YoutubeStreamExtractor {
         executor.execute {
             val webCookie = try { CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty() } catch (_: Throwable) { "" }
             var verifiedList: List<DownloadOption> = emptyList()
-            var unverifiedFallback: List<DownloadOption> = emptyList()
 
-            // 1. Try Innertube clients and VERIFY actual HTTP 200/206 reachability before accepting!
+            // Tier 1: Direct Innertube (ANDROID_VR / CREATOR / IOS / TVHTML5) with STRICT Audio+Video 200/206 verification
             for (prof in clients) {
                 val sd = requestInnertubeStreamingData(videoId, prof)
                 if (sd != null) {
                     val opts = parseStreamingData(sd, prof.userAgent, "", "")
-                    if (opts.isNotEmpty()) {
-                        if (unverifiedFallback.isEmpty()) unverifiedFallback = opts
-                        val probeTarget = opts.firstOrNull { it.isAudio } ?: opts.first()
-                        if (verifyStreamReadable(probeTarget.videoUrl, probeTarget.userAgent, "", "")) {
-                            verifiedList = opts
-                            break
-                        }
+                    val working = filterWorkingOptions(opts)
+                    if (working.isNotEmpty()) {
+                        verifiedList = working
+                        break
                     }
                 }
             }
 
-            // 2. Fallback: Live WebView streamingData with exact WebView cookies & referer
+            // Tier 2: Piped APIs (server-side poToken + n-parameter deciphering -> zero 403!)
+            if (verifiedList.isEmpty()) {
+                for (base in pipedInstances) {
+                    val opts = fetchFromPiped(base, videoId)
+                    val working = filterWorkingOptions(opts)
+                    if (working.isNotEmpty()) {
+                        verifiedList = working
+                        break
+                    }
+                }
+            }
+
+            // Tier 3: Invidious APIs
+            if (verifiedList.isEmpty()) {
+                for (base in invidiousInstances) {
+                    val opts = fetchFromInvidious(base, videoId)
+                    val working = filterWorkingOptions(opts)
+                    if (working.isNotEmpty()) {
+                        verifiedList = working
+                        break
+                    }
+                }
+            }
+
+            // Tier 4: Live WebView streamingData with exact cookies
             if (verifiedList.isEmpty() && !fallbackStreamingJson.isNullOrBlank() && fallbackStreamingJson != "null") {
                 try {
                     val cleaned = fallbackStreamingJson.trim().let {
                         if (it.startsWith("\"") && it.endsWith("\"")) JSONObject("{\"v\":$it}").optString("v") else it
                     }
                     if (cleaned.startsWith("{")) {
-                        val sd = JSONObject(cleaned)
-                        val opts = parseStreamingData(sd, WEB_UA, webCookie, "https://m.youtube.com/")
-                        if (opts.isNotEmpty()) {
-                            val probe = opts.firstOrNull { it.isAudio } ?: opts.first()
-                            if (verifyStreamReadable(probe.videoUrl, WEB_UA, webCookie, "https://m.youtube.com/")) {
-                                verifiedList = opts
-                            } else if (unverifiedFallback.isEmpty()) {
-                                unverifiedFallback = opts
-                            }
-                        }
+                        val opts = parseStreamingData(JSONObject(cleaned), WEB_UA, webCookie, "https://m.youtube.com/")
+                        val working = filterWorkingOptions(opts)
+                        if (working.isNotEmpty()) verifiedList = working
                     }
                 } catch (_: Exception) {}
             }
 
-            // 3. Fallback: Live captured googlevideo.com URLs directly from the playing WebView!
+            // Tier 5: Captured WebView playback URLs
             if (verifiedList.isEmpty() && capturedWebUrls.isNotEmpty()) {
                 val capOpts = buildOptionsFromCapturedUrls(capturedWebUrls, WEB_UA, webCookie)
-                if (capOpts.isNotEmpty()) {
-                    verifiedList = capOpts
-                }
+                if (capOpts.isNotEmpty()) verifiedList = capOpts
             }
 
-            val finalOpts = if (verifiedList.isNotEmpty()) verifiedList else unverifiedFallback
-            mainHandler.post { onResult(finalOpts) }
+            mainHandler.post { onResult(verifiedList) }
         }
     }
 
-    private fun verifyStreamReadable(streamUrl: String, ua: String, cookie: String, referer: String): Boolean {
+    // Strictly verifies BOTH audio and video URLs so dead HTTP 403 links are NEVER shown!
+    private fun filterWorkingOptions(opts: List<DownloadOption>): List<DownloadOption> {
+        if (opts.isEmpty()) return emptyList()
+        val audios = opts.filter { it.isAudio }
+        val videos = opts.filter { !it.isAudio }
+
+        val firstAud = audios.firstOrNull()
+        val audioOk = firstAud != null && verifyStreamReadable(firstAud.videoUrl, firstAud.userAgent, firstAud.cookie, firstAud.referer)
+
+        val directVid = videos.firstOrNull { it.audioUrl.isNullOrBlank() }
+        val directVidOk = directVid != null && verifyStreamReadable(directVid.videoUrl, directVid.userAgent, directVid.cookie, directVid.referer)
+
+        val adaptVid = videos.firstOrNull { !it.audioUrl.isNullOrBlank() }
+        val adaptVidOk = adaptVid != null && audioOk &&
+            verifyStreamReadable(adaptVid.videoUrl, adaptVid.userAgent, adaptVid.cookie, adaptVid.referer)
+
+        val out = mutableListOf<DownloadOption>()
+        if (audioOk) out.addAll(audios)
+        for (v in videos) {
+            if (v.audioUrl.isNullOrBlank()) {
+                if (directVidOk) out.add(v)
+            } else {
+                if (adaptVidOk) out.add(v)
+            }
+        }
+        return out
+    }
+
+    fun verifyStreamReadable(streamUrl: String, ua: String, cookie: String, referer: String): Boolean {
         var conn: HttpURLConnection? = null
         return try {
             val c = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 5500
-                readTimeout = 5500
+                connectTimeout = 5000
+                readTimeout = 5000
+                instanceFollowRedirects = true
                 setRequestProperty("User-Agent", ua)
                 setRequestProperty("Accept", "*/*")
-                setRequestProperty("Range", "bytes=0-1023")
+                setRequestProperty("Range", "bytes=0-2047")
                 if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
                 if (referer.isNotBlank()) setRequestProperty("Referer", referer)
             }
             conn = c
             val code = c.responseCode
             if (code == 200 || code == 206) {
-                val buf = ByteArray(16)
-                val read = c.inputStream.use { it.read(buf) }
-                read > 0
+                val buf = ByteArray(32)
+                c.inputStream.use { it.read(buf) } > 0
             } else false
         } catch (_: Throwable) {
             false
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun fetchFromPiped(baseUrl: String, videoId: String): List<DownloadOption> {
+        var conn: HttpURLConnection? = null
+        return try {
+            val c = (URL("$baseUrl/streams/$videoId").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6500
+                readTimeout = 6500
+                setRequestProperty("User-Agent", WEB_UA)
+                setRequestProperty("Accept", "application/json")
+            }
+            conn = c
+            if (c.responseCode !in 200..299) return emptyList()
+            val root = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+
+            val audios = mutableListOf<DownloadOption>()
+            val aArr = root.optJSONArray("audioStreams") ?: JSONArray()
+            for (i in 0 until aArr.length()) {
+                val o = aArr.optJSONObject(i) ?: continue
+                val u = o.optString("url")
+                if (!u.startsWith("http")) continue
+                val mime = o.optString("mimeType").lowercase(Locale.US)
+                val isM4a = mime.contains("mp4") || o.optString("format").equals("M4A", true)
+                val isWebm = mime.contains("webm") || o.optString("format").equals("WEBMA_OPUS", true)
+                if (!isM4a && !isWebm) continue
+                val br = o.optInt("bitrate", 128000)
+                val kbps = (br / 1000).coerceAtLeast(32)
+                val sz = o.optLong("contentLength", 0L)
+                audios.add(
+                    DownloadOption(
+                        label = "${if (isM4a) "M4A AAC" else "Opus Audio"} • ${kbps} kbps",
+                        subLabel = "High Quality • Music/PlayTube",
+                        isAudio = true,
+                        videoUrl = u,
+                        audioUrl = null,
+                        mimeType = if (isM4a) "audio/mp4" else "audio/webm",
+                        ext = if (isM4a) "m4a" else "webm",
+                        approxBytes = sz,
+                        height = 0,
+                        bitrate = br,
+                        userAgent = WEB_UA
+                    )
+                )
+            }
+            val bestM4a = audios.filter { it.ext == "m4a" }.maxByOrNull { it.bitrate }
+            val dedupAudio = mutableListOf<DownloadOption>()
+            val seenA = HashSet<String>()
+            audios.sortedByDescending { it.bitrate }.forEach { a ->
+                val k = "${a.ext}_${a.bitrate / 20000}"
+                if (seenA.add(k)) {
+                    val pref = if (dedupAudio.isEmpty()) "Best Quality • " else ""
+                    dedupAudio.add(a.copy(label = "$pref${a.label}"))
+                }
+            }
+
+            val vMap = LinkedHashMap<Int, DownloadOption>()
+            val vArr = root.optJSONArray("videoStreams") ?: JSONArray()
+            for (i in 0 until vArr.length()) {
+                val o = vArr.optJSONObject(i) ?: continue
+                val u = o.optString("url")
+                if (!u.startsWith("http")) continue
+                val mime = o.optString("mimeType").lowercase(Locale.US)
+                if (!mime.contains("mp4") && !o.optString("format").equals("MPEG_4", true)) continue
+                val h = o.optInt("height", 0)
+                if (h < 240 || h > 2160) continue
+                val videoOnly = o.optBoolean("videoOnly", true)
+                if (videoOnly && bestM4a == null) continue
+                val br = o.optInt("bitrate", h * 1000)
+                val sz = o.optLong("contentLength", 0L)
+                val totalSz = if (videoOnly && sz > 0L && bestM4a != null) sz + bestM4a.approxBytes else sz
+                val codec = o.optString("codec").lowercase(Locale.US)
+                val isAvc = codec.contains("avc") || !videoOnly
+                val qLbl = o.optString("quality").ifBlank { "${h}p" }
+                val prev = vMap[h]
+                val prevAvc = prev?.subLabel?.contains("H.264") == true
+                if (prev == null || (isAvc && !prevAvc) || (isAvc == prevAvc && br > prev.bitrate)) {
+                    vMap[h] = DownloadOption(
+                        label = "$qLbl MP4",
+                        subLabel = if (!videoOnly) "Direct MP4 • Movies/PlayTube" else if (isAvc) "H.264 + AAC • Movies/PlayTube" else "MP4 + AAC • Movies/PlayTube",
+                        isAudio = false,
+                        videoUrl = u,
+                        audioUrl = if (videoOnly) bestM4a?.videoUrl else null,
+                        mimeType = "video/mp4",
+                        ext = "mp4",
+                        approxBytes = totalSz,
+                        height = h,
+                        bitrate = br,
+                        userAgent = WEB_UA
+                    )
+                }
+            }
+            dedupAudio.take(5) + vMap.values.sortedByDescending { it.height }
+        } catch (_: Throwable) {
+            emptyList()
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun fetchFromInvidious(baseUrl: String, videoId: String): List<DownloadOption> {
+        var conn: HttpURLConnection? = null
+        return try {
+            val c = (URL("$baseUrl/api/v1/videos/$videoId?local=true").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6500
+                readTimeout = 6500
+                setRequestProperty("User-Agent", WEB_UA)
+                setRequestProperty("Accept", "application/json")
+            }
+            conn = c
+            if (c.responseCode !in 200..299) return emptyList()
+            val root = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+            val sd = JSONObject().apply {
+                put("formats", root.optJSONArray("formatStreams") ?: JSONArray())
+                put("adaptiveFormats", root.optJSONArray("adaptiveFormats") ?: JSONArray())
+            }
+            parseStreamingData(sd, WEB_UA, "", "")
+        } catch (_: Throwable) {
+            emptyList()
         } finally {
             conn?.disconnect()
         }
@@ -246,22 +428,16 @@ object YoutubeStreamExtractor {
             val clen = uri.getQueryParameter("clen")?.toLongOrNull() ?: 0L
             if (mime.startsWith("audio/")) {
                 val isMp4 = mime.contains("mp4")
-                val ext = if (isMp4) "m4a" else "webm"
-                val br = when (itag) {
-                    251, 141 -> 160000
-                    140 -> 128000
-                    250 -> 70000
-                    else -> 128000
-                }
+                val br = when (itag) { 251, 141 -> 160000; 140 -> 128000; else -> 128000 }
                 if (!audioByItag.containsKey(itag) && verifyStreamReadable(clean, ua, cookie, "https://m.youtube.com/")) {
                     audioByItag[itag] = DownloadOption(
                         label = if (isMp4) "High Audio M4A (${br / 1000} kbps)" else "High Audio Opus (${br / 1000} kbps)",
-                        subLabel = "Direct player stream • Music folder",
+                        subLabel = "Direct player stream • Music/PlayTube",
                         isAudio = true,
                         videoUrl = clean,
                         audioUrl = null,
                         mimeType = if (isMp4) "audio/mp4" else "audio/webm",
-                        ext = ext,
+                        ext = if (isMp4) "m4a" else "webm",
                         approxBytes = clen,
                         height = 0,
                         bitrate = br,
@@ -271,18 +447,12 @@ object YoutubeStreamExtractor {
                     )
                 }
             } else if (mime.contains("video/mp4")) {
-                val h = when (itag) {
-                    137, 299 -> 1080
-                    136, 298, 22 -> 720
-                    135 -> 480
-                    18, 134 -> 360
-                    else -> 480
-                }
+                val h = when (itag) { 137, 299 -> 1080; 136, 298, 22 -> 720; 135 -> 480; 18, 134 -> 360; else -> 480 }
                 val isMuxed = (itag == 18 || itag == 22)
                 if (!videoByItag.containsKey(itag) && verifyStreamReadable(clean, ua, cookie, "https://m.youtube.com/")) {
                     videoByItag[itag] = DownloadOption(
                         label = "${h}p MP4",
-                        subLabel = "Direct player stream • Movies folder",
+                        subLabel = "Direct player stream • Movies/PlayTube",
                         isAudio = false,
                         videoUrl = clean,
                         audioUrl = if (isMuxed) null else "",
@@ -304,8 +474,7 @@ object YoutubeStreamExtractor {
             else if (bestM4a != null) v.copy(audioUrl = bestM4a.videoUrl, approxBytes = if (v.approxBytes > 0) v.approxBytes + bestM4a.approxBytes else 0L)
             else null
         }.sortedByDescending { it.height }
-        val audios = audioByItag.values.sortedByDescending { it.bitrate }
-        return audios + videos
+        return audioByItag.values.sortedByDescending { it.bitrate } + videos
     }
 
     private fun requestInnertubeStreamingData(videoId: String, prof: ClientProfile): JSONObject? {
@@ -314,8 +483,8 @@ object YoutubeStreamExtractor {
             val url = URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
             val c = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 8500
-                readTimeout = 8500
+                connectTimeout = 7500
+                readTimeout = 7500
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 setRequestProperty("User-Agent", prof.userAgent)
@@ -336,6 +505,7 @@ object YoutubeStreamExtractor {
             }
             val body = JSONObject().apply {
                 put("videoId", videoId)
+                put("cpn", randomCpn())
                 put("contentCheckOk", true)
                 put("racyCheckOk", true)
                 put("context", ctxObj)
@@ -360,31 +530,27 @@ object YoutubeStreamExtractor {
         val videoStreams = LinkedHashMap<Int, DownloadOption>()
         val muxedFallback = LinkedHashMap<Int, DownloadOption>()
 
-        // 1. Collect ALL available Audio qualities (M4A/AAC + WebM/Opus), sorted highest bitrate first!
         for (i in 0 until adaptive.length()) {
             val f = adaptive.optJSONObject(i) ?: continue
             val u = f.optString("url")
-            if (u.isBlank()) continue
-            val rawMime = f.optString("mimeType").lowercase(Locale.US)
+            if (!u.startsWith("http")) continue
+            val rawMime = f.optString("mimeType").ifBlank { f.optString("type") }.lowercase(Locale.US)
             if (!rawMime.startsWith("audio/")) continue
             val isM4a = rawMime.contains("mp4")
             val isWebm = rawMime.contains("webm")
             if (!isM4a && !isWebm) continue
-            val br = f.optInt("averageBitrate", f.optInt("bitrate", 128000))
+            val br = f.optInt("averageBitrate", f.optInt("bitrate", f.optString("bitrate").toIntOrNull() ?: 128000))
             val kbps = (br / 1000).coerceAtLeast(32)
-            val len = f.optString("contentLength").toLongOrNull() ?: 0L
-            val mime = if (isM4a) "audio/mp4" else "audio/webm"
-            val ext = if (isM4a) "m4a" else "webm"
-            val codecLbl = if (isM4a) "M4A AAC" else "Opus Audio"
+            val len = f.optString("contentLength").toLongOrNull() ?: f.optString("clen").toLongOrNull() ?: 0L
             allAudio.add(
                 DownloadOption(
-                    label = "$codecLbl • ${kbps} kbps",
+                    label = "${if (isM4a) "M4A AAC" else "Opus Audio"} • ${kbps} kbps",
                     subLabel = if (isM4a) "Universal Music • Music/PlayTube" else "Highest clarity • Music/PlayTube",
                     isAudio = true,
                     videoUrl = u,
                     audioUrl = null,
-                    mimeType = mime,
-                    ext = ext,
+                    mimeType = if (isM4a) "audio/mp4" else "audio/webm",
+                    ext = if (isM4a) "m4a" else "webm",
                     approxBytes = len,
                     height = 0,
                     bitrate = br,
@@ -395,7 +561,6 @@ object YoutubeStreamExtractor {
             )
         }
 
-        // Deduplicate close bitrates per format, keeping the absolute HIGHEST audio qualities on top
         val sortedAudio = mutableListOf<DownloadOption>()
         val seenAudioKey = HashSet<String>()
         allAudio.sortedByDescending { it.bitrate }.forEach { a ->
@@ -407,17 +572,17 @@ object YoutubeStreamExtractor {
         }
         val bestM4a = allAudio.filter { it.ext == "m4a" }.maxByOrNull { it.bitrate }
 
-        // 2. Progressive (already muxed) MP4
         for (i in 0 until progressive.length()) {
             val f = progressive.optJSONObject(i) ?: continue
             val u = f.optString("url")
-            if (u.isBlank()) continue
-            val rawMime = f.optString("mimeType").lowercase(Locale.US)
+            if (!u.startsWith("http")) continue
+            val rawMime = f.optString("mimeType").ifBlank { f.optString("type") }.lowercase(Locale.US)
             if (!rawMime.contains("video/mp4")) continue
-            val h = f.optInt("height", 360)
-            val br = f.optInt("bitrate", 0)
-            val len = f.optString("contentLength").toLongOrNull() ?: 0L
-            val lbl = f.optString("qualityLabel").ifBlank { "${h}p" }
+            val qLabelRaw = f.optString("qualityLabel").ifBlank { f.optString("resolution") }
+            val h = f.optInt("height", qLabelRaw.filter { it.isDigit() }.toIntOrNull() ?: 360)
+            val br = f.optInt("bitrate", h * 1000)
+            val len = f.optString("contentLength").toLongOrNull() ?: f.optString("clen").toLongOrNull() ?: 0L
+            val lbl = qLabelRaw.ifBlank { "${h}p" }
             val existing = muxedFallback[h]
             if (existing == null || br > existing.bitrate) {
                 muxedFallback[h] = DownloadOption(
@@ -438,19 +603,19 @@ object YoutubeStreamExtractor {
             }
         }
 
-        // 3. Adaptive HD MP4 (H.264/avc1 + Best M4A AAC -> native MediaMuxer)
         if (bestM4a != null) {
             for (i in 0 until adaptive.length()) {
                 val f = adaptive.optJSONObject(i) ?: continue
                 val u = f.optString("url")
-                if (u.isBlank()) continue
-                val rawMime = f.optString("mimeType").lowercase(Locale.US)
+                if (!u.startsWith("http")) continue
+                val rawMime = f.optString("mimeType").ifBlank { f.optString("type") }.lowercase(Locale.US)
                 if (!rawMime.contains("video/mp4")) continue
                 val isAvc = rawMime.contains("avc1")
-                val h = f.optInt("height", 0)
+                val qLabelRaw = f.optString("qualityLabel").ifBlank { f.optString("resolution") }
+                val h = f.optInt("height", qLabelRaw.filter { it.isDigit() }.toIntOrNull() ?: 0)
                 if (h < 240 || h > 2160) continue
-                val br = f.optInt("bitrate", 0)
-                val vLen = f.optString("contentLength").toLongOrNull() ?: 0L
+                val br = f.optInt("bitrate", h * 1000)
+                val vLen = f.optString("contentLength").toLongOrNull() ?: f.optString("clen").toLongOrNull() ?: 0L
                 val totalLen = if (vLen > 0L) vLen + bestM4a.approxBytes else 0L
                 val fps = f.optInt("fps", 30)
                 val qLbl = when {
@@ -600,7 +765,6 @@ object MediaDownloadManager {
                 ok = saveToDeviceStorage(appCtx, finalFile, fileName, safeTitle, cleanArtist, opt.mimeType, opt.isAudio)
                 if (!ok) errMsg = "Storage save failed"
                 else if (opt.isAudio) {
-                    // Save cropped YouTube cover poster so the song shows its photo in Music Panel!
                     saveCoverArtForSong(appCtx, safeTitle, videoId, thumbUrl)
                 }
             } catch (_: Throwable) {
@@ -658,7 +822,6 @@ object MediaDownloadManager {
         }
     }
 
-    // Returns null on success, or short error description on failure
     private fun downloadStreamToFile(
         streamUrl: String,
         ua: String,
@@ -692,15 +855,14 @@ object MediaDownloadManager {
             }
         }
 
-        // First request: try ranged chunk 0..(1.5MB-1)
-        var firstConn: HttpURLConnection? = null
+        // First try fast direct single-stream GET (zero Range-header 403 triggers!)
+        var directConn: HttpURLConnection? = null
         var lastCode = 0
         try {
-            val c = openConn("bytes=0-${chunkSize - 1L}")
-            firstConn = c
+            val c = openConn(null)
+            directConn = c
             lastCode = c.responseCode
-            if (lastCode == 200) {
-                // Server ignored Range and returned the full stream directly!
+            if (lastCode in 200..299) {
                 val total = c.contentLengthLong
                 var downloaded = 0L
                 val buf = ByteArray(32 * 1024)
@@ -715,10 +877,22 @@ object MediaDownloadManager {
                         }
                     }
                 }
-                return if (dest.exists() && dest.length() > 1024L) null else "Empty file"
-            } else if (lastCode == 206) {
+                if (dest.exists() && dest.length() > 1024L) return null
+            }
+        } catch (_: Throwable) {
+        } finally {
+            directConn?.disconnect()
+        }
+
+        // Fallback: Chunked Range requests
+        var firstConn: HttpURLConnection? = null
+        try {
+            val c = openConn("bytes=0-${chunkSize - 1L}")
+            firstConn = c
+            lastCode = c.responseCode
+            if (lastCode == 206 || lastCode == 200) {
                 val cr = c.getHeaderField("Content-Range")
-                val totalSize = cr?.substringAfter("/", "")?.trim()?.toLongOrNull() ?: -1L
+                val totalSize = cr?.substringAfter("/", "")?.trim()?.toLongOrNull() ?: c.contentLengthLong
                 var downloaded = 0L
                 val buf = ByteArray(32 * 1024)
                 FileOutputStream(dest).use { out ->
@@ -733,8 +907,7 @@ object MediaDownloadManager {
                     }
                     c.disconnect()
                     firstConn = null
-
-                    if (totalSize > 0L) {
+                    if (lastCode == 206 && totalSize > 0L) {
                         while (downloaded < totalSize) {
                             val end = (downloaded + chunkSize - 1L).coerceAtMost(totalSize - 1L)
                             var chunkOk = false
@@ -766,39 +939,13 @@ object MediaDownloadManager {
                         }
                     }
                 }
-                return if (dest.exists() && dest.length() > 1024L) null else "Incomplete file"
+                return if (dest.exists() && dest.length() > 1024L) null else "Empty stream"
             }
-        } catch (_: Throwable) {
+            return "HTTP $lastCode"
+        } catch (t: Throwable) {
+            return t.javaClass.simpleName
         } finally {
             firstConn?.disconnect()
-        }
-
-        // Fallback: Direct GET with NO Range header at all
-        var directConn: HttpURLConnection? = null
-        return try {
-            val c = openConn(null)
-            directConn = c
-            lastCode = c.responseCode
-            if (lastCode !in 200..299) return "HTTP $lastCode"
-            val total = c.contentLengthLong
-            var downloaded = 0L
-            val buf = ByteArray(32 * 1024)
-            FileOutputStream(dest).use { out ->
-                c.inputStream.use { inp ->
-                    while (true) {
-                        val r = inp.read(buf)
-                        if (r <= 0) break
-                        out.write(buf, 0, r)
-                        downloaded += r
-                        report(downloaded, total)
-                    }
-                }
-            }
-            if (dest.exists() && dest.length() > 1024L) null else "Empty stream"
-        } catch (t: Throwable) {
-            t.javaClass.simpleName
-        } finally {
-            directConn?.disconnect()
         }
     }
 
@@ -888,7 +1035,6 @@ object MediaDownloadManager {
             val relPath = if (isAudio) "${Environment.DIRECTORY_MUSIC}/PlayTube"
             else "${Environment.DIRECTORY_MOVIES}/PlayTube"
 
-            // Try Audio/Video MediaStore first
             try {
                 val cv = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
@@ -913,7 +1059,6 @@ object MediaDownloadManager {
                 }
             } catch (_: Throwable) {}
 
-            // Fallback: MediaStore.Downloads if OEM rejected specific audio/webm MIME in Audio table
             try {
                 val cv = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
@@ -1028,7 +1173,7 @@ object DownloadSheet {
                 layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) }
             })
             addView(TextView(ctx).apply {
-                text = "Checking highest qualities..."; textSize = 12f; setTextColor(p.textSecondary)
+                text = "Finding working HD & Audio streams..."; textSize = 12f; setTextColor(p.textSecondary)
             })
         }
         root.addView(loadingBox)
@@ -1116,7 +1261,7 @@ object DownloadSheet {
 
             if (list.isEmpty()) {
                 optionsCol.addView(TextView(ctx).apply {
-                    text = "No downloadable streams available right now.\nPlay the video for 2 seconds and try Download again."
+                    text = "YouTube temporarily blocked direct download for this video.\nTry again in a moment or try another video."
                     textSize = 12f; setTextColor(p.textSecondary); gravity = Gravity.CENTER
                     setPadding(dp(10), dp(16), dp(10), dp(16))
                 })

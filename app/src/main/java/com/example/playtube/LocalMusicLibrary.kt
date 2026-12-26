@@ -21,6 +21,7 @@ import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.LruCache
+import android.util.Size
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -160,6 +161,19 @@ object LocalArtLoader {
         }
     }
 
+    private fun decodeDownsampled(bytes: ByteArray, maxDim: Int = 512): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while ((bounds.outWidth / sample) > maxDim * 2 || (bounds.outHeight / sample) > maxDim * 2) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        } catch (_: Throwable) { null }
+    }
+
     fun decodeArt(ctx: Context, song: LocalSong): Bitmap? {
         cache.get(song.id)?.let { return it }
 
@@ -169,13 +183,13 @@ object LocalArtLoader {
             return saved
         }
 
-        // 2. Embedded cover art via MediaMetadataRetriever
+        // 2. Embedded cover art via MediaMetadataRetriever (exact per-file art, downsampled for zero lag!)
         val mmr = MediaMetadataRetriever()
         try {
             mmr.setDataSource(ctx, song.contentUri)
             val pic = mmr.embeddedPicture
             if (pic != null && pic.isNotEmpty()) {
-                val raw = BitmapFactory.decodeByteArray(pic, 0, pic.size)
+                val raw = decodeDownsampled(pic, 512)
                 if (raw != null) {
                     val clean = cropLetterboxBars(raw)
                     cache.put(song.id, clean)
@@ -187,18 +201,27 @@ object LocalArtLoader {
             try { mmr.release() } catch (_: Throwable) {}
         }
 
-        // 3. MediaStore album art fallback
-        song.albumArtUri?.let { artUri ->
+        // 3. Android Q+ exact per-file loadThumbnail (NEVER mixes up album art across different songs in same folder!)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                ctx.contentResolver.openInputStream(artUri)?.use { inp ->
-                    val raw = BitmapFactory.decodeStream(inp)
-                    if (raw != null) {
-                        val clean = cropLetterboxBars(raw)
-                        cache.put(song.id, clean)
-                        return clean
-                    }
-                }
+                val thumb = ctx.contentResolver.loadThumbnail(song.contentUri, Size(512, 512), null)
+                val clean = cropLetterboxBars(thumb)
+                cache.put(song.id, clean)
+                return clean
             } catch (_: Throwable) {}
+        } else {
+            song.albumArtUri?.let { artUri ->
+                try {
+                    ctx.contentResolver.openInputStream(artUri)?.use { inp ->
+                        val raw = BitmapFactory.decodeStream(inp)
+                        if (raw != null) {
+                            val clean = cropLetterboxBars(raw)
+                            cache.put(song.id, clean)
+                            return clean
+                        }
+                    }
+                } catch (_: Throwable) {}
+            }
         }
         return null
     }
@@ -648,8 +671,9 @@ object LocalAudioPlayer {
                     mainHandler.postDelayed(ticker, 300L)
                 } catch (_: Throwable) {}
             }
-            mp.setOnCompletionListener {
-                if (!looping) {
+            mp.setOnErrorListener { _, _, _ -> true }
+            mp.setOnCompletionListener { finished ->
+                if (player === finished && !looping) {
                     emitNow()
                     onCompleted?.invoke()
                 }
@@ -850,7 +874,7 @@ class LocalMusicAdapter(
         holder.btnDown.setImageDrawable(UiIcons.arrowDown(dp(14), if (position == items.lastIndex) p.textMuted else p.textSecondary))
         holder.dragHandle.setImageDrawable(UiIcons.dragHandle(dp(16), p.textSecondary))
 
-        holder.card.setOnClickListener { onSongClick(song) }
+        holder.card.setOnClickListener { val idx = holder.bindingAdapterPosition; items.getOrNull(idx)?.let { onSongClick(it) } }
         holder.btnUp.setOnClickListener {
             val idx = holder.bindingAdapterPosition
             if (idx > 0) swapItems(idx, idx - 1)

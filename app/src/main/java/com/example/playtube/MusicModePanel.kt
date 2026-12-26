@@ -1504,6 +1504,7 @@ class MusicModeView(
             chipSpeed.visibility = View.GONE
             chipShare.visibility = View.GONE
             favBtn.visibility = View.GONE
+            artImg.setImageDrawable(null)
             artImg.scaleX = 1f; artImg.scaleY = 1f
             LocalArtLoader.load(context, song, artImg) { bmp ->
                 PlayBridge.localArtwork = bmp

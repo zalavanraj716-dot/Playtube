@@ -420,7 +420,13 @@ object PlayerJsBuilder {
                     return;
                 }
 
-                var isPrev = btn.classList.contains('ytp-prev-button') || lbl.indexOf('previous') !== -1 || lbl.indexOf('પાછ') !== -1 || lbl.indexOf('पिछला') !== -1;
+                var mid = btn.closest('.player-controls-middle');
+                var midBtns = mid ? mid.querySelectorAll('button') : null;
+                var midIdx = -1;
+                if (midBtns && midBtns.length >= 3) {
+                    for (var mi = 0; mi < midBtns.length; mi++) { if (midBtns[mi] === btn) { midIdx = mi; break; } }
+                }
+                var isPrev = (midIdx === 0) || btn.classList.contains('ytp-prev-button') || lbl.indexOf('previous') !== -1 || lbl.indexOf('પાછ') !== -1 || lbl.indexOf('पिछला') !== -1;
                 if (isPrev) {
                     e.preventDefault();
                     e.stopImmediatePropagation();
@@ -430,7 +436,7 @@ object PlayerJsBuilder {
                     return;
                 }
 
-                var isNext = btn.classList.contains('ytp-next-button') || lbl === 'next video' || lbl === 'next' || lbl.indexOf('next video') !== -1 || lbl.indexOf('આગળ') !== -1 || lbl.indexOf('अगला') !== -1;
+                var isNext = (midBtns && midBtns.length >= 3 && midIdx === midBtns.length - 1) || btn.classList.contains('ytp-next-button') || lbl === 'next video' || lbl === 'next' || lbl.indexOf('next video') !== -1 || lbl.indexOf('આગળ') !== -1 || lbl.indexOf('अगला') !== -1;
                 if (isNext) {
                     e.preventDefault();
                     e.stopImmediatePropagation();
@@ -532,7 +538,7 @@ object PlayerJsBuilder {
                     'html.pt-player-only #player { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; z-index: 1 !important; }' +
                     'html.pt-player-only .player-size, html.pt-player-only #movie_player, html.pt-player-only .html5-video-player, html.pt-player-only .html5-video-container { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; min-height: 0 !important; max-height: 100% !important; margin: 0 !important; padding: 0 !important; box-sizing: border-box !important; transform: none !important; }' +
                     'html.pt-player-only #player-control-container, html.pt-player-only #player-control-overlay { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; z-index: 25 !important; }' +
-                    'html.pt-player-only button[aria-label*="Previous" i], html.pt-player-only .ytp-prev-button, html.pt-player-only button[aria-label*="પાછ"] { opacity: 1 !important; pointer-events: auto !important; }' +
+                    'html.pt-player-only button[aria-label*="Previous" i], html.pt-player-only .ytp-prev-button, html.pt-player-only .player-controls-middle button { opacity: 1 !important; pointer-events: auto !important; }' +
                     'html.pt-player-only video, html.pt-player-only .html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; transform: none !important; object-fit: contain !important; opacity: 1 !important; }' +
                     'html.pt-zoom-fill #player-container-id, html.pt-zoom-fill #movie_player, html.pt-zoom-fill .html5-video-player, html.pt-zoom-fill .html5-video-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; }' +
                     'html.pt-zoom-fill video, html.pt-zoom-fill .html5-main-video { position: fixed !important; top: 0 !important; left: 0 !important; margin: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: cover !important; max-width: none !important; max-height: none !important; transform: none !important; }' +
@@ -623,10 +629,15 @@ object PlayerJsBuilder {
                 });
             }
             try {
+                var moTimer = 0;
                 var mo = new MutationObserver(function() {
                     var v = document.querySelector('video');
                     if (v && hookedVideo !== v) hookVideo(v);
-                    ensureVideoAudioBtn();
+                    var now = Date.now();
+                    if (now - moTimer > 450) {
+                        moTimer = now;
+                        ensureVideoAudioBtn();
+                    }
                 });
                 mo.observe(document.documentElement, { childList: true, subtree: true });
             } catch(e) {}

@@ -207,10 +207,10 @@ class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
     private var nextIdx = 0
     private var lastTrailMs = 0L
     private val screenLoc = IntArray(2)
-    private val durationMs = 340f
+    private val durationMs = 380f
     private val density = ctx.resources.displayMetrics.density
-    private val baseMaxRadius = 22f * density
-    private val dotSpacing = 4.2f * density
+    private val baseMaxRadius = 32f * density
+    private val dotSpacing = 5.0f * density
 
     private val shaderMatrix = Matrix()
     private val liquidWhiteDark = RadialGradient(
@@ -288,7 +288,7 @@ class GeminiSparkleOverlayView(ctx: Context) : View(ctx) {
             val ease = 1f - inv * inv * inv
             val maxR = baseMaxRadius * b.scale
             val waveR = maxR * (0.16f + 0.84f * ease)
-            val bandHalf = 8.2f * density * b.scale
+            val bandHalf = 11.2f * density * b.scale
             val env = inv * (0.30f + 0.70f * inv)
 
             val bloomR = (9f * density + maxR * 0.92f * ease).coerceAtLeast(2f)
