@@ -103,6 +103,7 @@ class BackgroundPlayService : Service() {
     }
     private var loadedArtVideoId: String = ""
     private var currentArtwork: Bitmap? = null
+    private var lastNotifKey: String = ""
     @Volatile private var isStopping: Boolean = false
 
     override fun onCreate() {
@@ -234,8 +235,12 @@ class BackgroundPlayService : Service() {
         }
         mediaSession.setMetadata(metaBuilder.build())
 
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIF_ID, buildNotification())
+        val notifKey = "${PlayBridge.videoId}|${PlayBridge.title}|${PlayBridge.artist}|${PlayBridge.isPlaying}|${currentArtwork != null}"
+        if (notifKey != lastNotifKey) {
+            lastNotifKey = notifKey
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.notify(NOTIF_ID, buildNotification())
+        }
     }
 
     private fun actionIntent(action: String, reqCode: Int): PendingIntent {

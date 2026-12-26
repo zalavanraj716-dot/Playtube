@@ -7,7 +7,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.animation.DecelerateInterpolator
@@ -58,8 +57,10 @@ object PlayerJsBuilder {
             window.__ptCoreHooked = true;
             window.__ptFs = false;
             window.__ptFsDebounce = 0;
+            window.__ptTransitionLockUntil = 0;
             window.__ptUserMuted = false;
             window.__ptUnmutedVid = '';
+            window.__ptUnmutedBtnVid = '';
             window.__ptLastAppliedVid = '';
             window.__ptSleepStart = Date.now();
 
@@ -69,7 +70,7 @@ object PlayerJsBuilder {
                 }
             } catch(e) {}
 
-            // Keep background playback alive on app switch / screen lock (without blocking Audio Focus or mic!)
+            // Keep background play alive without touching AudioFocus (so Mic works cleanly)
             try {
                 Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
                 Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
@@ -82,7 +83,18 @@ object PlayerJsBuilder {
                 }, true);
             } catch(e) {}
 
-            // Native-Layout Fullscreen Hooks (keeps WebView attached so surface never breaks)
+            // Transition-only JS pause guard (active ONLY for ~1.4s during rotate/popup resize, never blocks user or mic)
+            try {
+                var origPause = HTMLMediaElement.prototype.pause;
+                HTMLMediaElement.prototype.pause = function() {
+                    if (window.__ptTransitionLockUntil && Date.now() < window.__ptTransitionLockUntil && !this.ended) {
+                        return;
+                    }
+                    return origPause.apply(this, arguments);
+                };
+            } catch(e) {}
+
+            // Native-Layout Fullscreen Hooks
             try {
                 function toggleNativeFs() {
                     var now = Date.now();
@@ -117,27 +129,33 @@ object PlayerJsBuilder {
                 Document.prototype.webkitCancelFullScreen = exitNativeFs;
             } catch(e) {}
 
-            // Clean one-shot unmute per video (never fights user mute or clicks overlay buttons)
+            // Clean one-shot unmute per video (API + single unmute-banner click if shown)
             window.__ptUnmuteOnce = function(force) {
                 if (window.__ptUserMuted && !force) return;
                 var p = document.querySelector('#movie_player, .html5-video-player');
                 if (p && p.classList.contains('ad-showing')) return;
                 var vid = '';
                 try { vid = new URL(location.href).searchParams.get('v') || location.pathname; } catch(e) {}
-                if (!force && vid && window.__ptUnmutedVid === vid) return;
                 var v = document.querySelector('video');
-                if (v) {
+                if (v && (force || window.__ptUnmutedVid !== vid)) {
                     if (v.muted) v.muted = false;
                     if (v.volume < 1) { try { v.volume = 1; } catch(e) {} }
                     if (vid) window.__ptUnmutedVid = vid;
                 }
-                if (p) {
+                if (p && (force || window.__ptUnmutedVid === vid)) {
                     try { if (typeof p.isMuted === 'function' && p.isMuted() && typeof p.unMute === 'function') p.unMute(); } catch(e) {}
                     try { if (typeof p.setVolume === 'function') p.setVolume(100); } catch(e) {}
                 }
+                if (vid && window.__ptUnmutedBtnVid !== vid) {
+                    var ub = document.querySelector('button.ytp-unmute, button.ytm-mute-button, button[aria-label*="Unmute" i], .ytp-unmute');
+                    if (ub && ub.offsetParent !== null) {
+                        window.__ptUnmutedBtnVid = vid;
+                        try { ub.click(); } catch(e) {}
+                    }
+                }
             };
 
-            // Synced play helper (uses YouTube player API first so Play/Pause icon stays accurate)
+            // Synced play helper (keeps YouTube Play/Pause UI icon accurate)
             window.__ptSafePlay = function() {
                 var v = document.querySelector('video');
                 var p = document.querySelector('#movie_player, .html5-video-player');
@@ -152,13 +170,6 @@ object PlayerJsBuilder {
                     }
                     v.play().catch(function(){});
                 }
-            };
-
-            window.__ptResetOverlayAfterExpand = function() {
-                try {
-                    var ov = document.querySelector('#player-control-overlay');
-                    if (ov) ov.classList.remove('fadein');
-                } catch(e) {}
             };
 
             window.__ptOpenNativeSettings = function() {
@@ -242,7 +253,7 @@ object PlayerJsBuilder {
                 }
             };
 
-            // Intercept ONLY Fullscreen & Settings gear clicks; let all other buttons work natively!
+            // Intercept ONLY Fullscreen & Settings gear clicks; let all other controls work natively
             document.addEventListener('click', function(e) {
                 var el = e.target;
                 if (!el || !el.closest) return;
@@ -335,7 +346,7 @@ object PlayerJsBuilder {
                 };
             }
 
-            // Clean CSS + Viewport Cover + Shorts Share-Only Controls
+            // True Portrait 16:9 Top CSS + Fullscreen/Popup 100vh CSS
             function ensureViewportCover() {
                 if (!document.head) return;
                 var m = document.querySelector('meta[name="viewport"]');
@@ -362,8 +373,9 @@ object PlayerJsBuilder {
                     'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, .sticky-player-spacer, ytm-pivot-bar-renderer, ytm-app-banner, .open-app-button, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module { display: none !important; height: 0 !important; }' +
                     'html.pt-player-only, html.pt-player-only body, html.pt-player-only ytm-app { overflow: hidden !important; background: #000 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; }' +
                     'html.pt-player-only .watch-below-the-player, html.pt-player-only ytm-single-column-watch-next-results-renderer, html.pt-player-only ytm-item-section-renderer, html.pt-player-only ytm-slim-video-metadata-section-renderer { display: none !important; }' +
-                    'html.pt-player-only #player-container-id { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; }' +
-                    'html.pt-player-only #player, html.pt-player-only #movie_player, html.pt-player-only .html5-video-player, html.pt-player-only .html5-video-container { width: 100% !important; height: 100% !important; max-height: 100vh !important; }' +
+                    'html.pt-player-only:not(.pt-native-fs):not(.pt-popup-mode) #player-container-id { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: auto !important; width: 100vw !important; height: 56.25vw !important; max-height: 62vh !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; }' +
+                    'html.pt-native-fs #player-container-id, html.pt-popup-mode #player-container-id { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-height: 100vh !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; }' +
+                    'html.pt-player-only #player, html.pt-player-only #movie_player, html.pt-player-only .html5-video-player, html.pt-player-only .html5-video-container { width: 100% !important; height: 100% !important; max-height: 100% !important; }' +
                     'html.pt-player-only video, html.pt-player-only .html5-main-video { width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; object-fit: contain !important; }' +
                     'html.pt-zoom-fill #player-container-id, html.pt-zoom-fill #movie_player, html.pt-zoom-fill .html5-video-player, html.pt-zoom-fill .html5-video-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; }' +
                     'html.pt-zoom-fill video, html.pt-zoom-fill .html5-main-video { position: fixed !important; top: 0 !important; left: 0 !important; margin: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: cover !important; max-width: none !important; max-height: none !important; transform: none !important; }' +
@@ -376,7 +388,7 @@ object PlayerJsBuilder {
             injectCss();
             document.addEventListener('DOMContentLoaded', injectCss);
 
-            // 2x Speed on Long-Hold (safe: ignores buttons, seekbar, and top/bottom control bars)
+            // 2x Speed on Long-Hold (ignores controls & seekbar)
             var holdTimer = null, holdActive = false, prevRate = 1.0, hx = 0, hy = 0;
             function show2xBadge(show) {
                 var b = document.getElementById('pt-2x-badge');
@@ -472,6 +484,7 @@ object PlayerJsBuilder {
                 // Sleep timer
                 if (window.__ptSleepMs > 0 && v && !v.paused && (Date.now() - window.__ptSleepStart >= window.__ptSleepMs)) {
                     window.__ptSleepMs = 0;
+                    window.__ptTransitionLockUntil = 0;
                     v.pause();
                 }
 
@@ -482,6 +495,7 @@ object PlayerJsBuilder {
                     if (vid && window.__ptLastVid !== vid) {
                         window.__ptUserMuted = false;
                         window.__ptUnmutedVid = '';
+                        window.__ptUnmutedBtnVid = '';
                     }
                     if (!(p && p.classList.contains('ad-showing'))) {
                         window.__ptUnmuteOnce(false);
@@ -668,6 +682,6 @@ object VideoSettingsSheet {
         }
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
-        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.6f)).withLayer().start()
+        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.6f)).start()
     }
 }
