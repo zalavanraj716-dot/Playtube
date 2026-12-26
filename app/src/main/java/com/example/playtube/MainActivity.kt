@@ -1101,8 +1101,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
         playerWebView.postDelayed({
-            playerWebView.evaluateJavascript("window.dispatchEvent(new Event('resize'));", null)
-        }, 120L)
+            val hideJs = if (!enter) "if(window.__ptHideControls)window.__ptHideControls();if(!window.__ptUserPaused&&window.__ptSafePlay)window.__ptSafePlay();" else ""
+            playerWebView.evaluateJavascript("(function(){window.__ptRotLockUntil=Date.now()+2500;window.dispatchEvent(new Event('resize'));$hideJs})();", null)
+        }, 140L)
+        if (!enter) {
+            playerWebView.postDelayed({
+                playerWebView.evaluateJavascript("if(window.__ptHideControls)window.__ptHideControls();", null)
+            }, 420L)
+        }
     }
 
     private fun exitLegacyCustomFullscreen() {
@@ -1213,7 +1219,7 @@ class MainActivity : AppCompatActivity() {
         playerContainer.bringToFront()
         playerContainer.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(210L).setInterpolator(DecelerateInterpolator(1.7f)).withLayer().start()
 
-        playerWebView.evaluateJavascript("(function(){window.__ptPopupLockUntil=0;document.documentElement.classList.remove('pt-popup-mode');})();", null)
+        playerWebView.evaluateJavascript("(function(){window.__ptPopupLockUntil=0;window.__ptUserPaused=0;window.__ptPauseBtnTouch=0;window.__ptUserMuted=false;document.documentElement.classList.remove('pt-popup-mode');})();", null)
         playerWebView.onResume()
         playerWebView.loadUrl(fullUrl)
     }
@@ -1267,7 +1273,7 @@ class MainActivity : AppCompatActivity() {
         playerContainer.scaleX = 0.90f; playerContainer.scaleY = 0.90f; playerContainer.translationY = dp(32).toFloat(); playerContainer.alpha = 0.80f
         playerContainer.animate().scaleX(1f).scaleY(1f).translationY(0f).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).withLayer().start()
 
-        val resetJs = "(function(){document.documentElement.classList.remove('pt-popup-mode');window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));})();"
+        val resetJs = "(function(){window.__ptPopupLockUntil=Date.now()+2200;window.__ptPauseBtnTouch=0;document.documentElement.classList.remove('pt-popup-mode');window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));if(window.__ptHideControls)window.__ptHideControls();})();"
         playerWebView.evaluateJavascript(resetJs, null)
         playerContainer.requestLayout(); playerWebView.requestLayout()
         playerWebView.postDelayed({ playerWebView.evaluateJavascript(resetJs, null) }, 160L)

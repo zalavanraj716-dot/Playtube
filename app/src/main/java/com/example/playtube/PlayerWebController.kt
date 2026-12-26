@@ -64,7 +64,46 @@ object PlayerJsBuilder {
             window.__ptLastAppliedVid = '';
             window.__ptSleepStart = Date.now();
 
-            document.addEventListener('touchstart', function() { window.__ptLastTouch = Date.now(); }, { passive: true, capture: true });
+            window.__ptUserMuted = false;
+            window.__ptPauseBtnTouch = 0;
+            window.__ptLastUnmuteClick = 0;
+
+            function isRealPauseTarget(el) {
+                if (!el || !el.closest) return false;
+                if (el.tagName === 'VIDEO' || el.id === 'player-control-overlay' || (el.classList && el.classList.contains('player-controls-background'))) return false;
+                var btn = el.closest('button');
+                if (!btn) return false;
+                var lbl = (btn.getAttribute('aria-label') || btn.getAttribute('title') || '').toLowerCase();
+                if (lbl.indexOf('pause') !== -1 || lbl.indexOf('થોભાવો') !== -1 || lbl.indexOf('रोकें') !== -1) return true;
+                if (lbl.indexOf('play') !== -1 || lbl.indexOf('ચલાવો') !== -1 || lbl.indexOf('चलाएं') !== -1) return false;
+                var v = document.querySelector('video');
+                if (v && !v.paused && (btn.closest('.ytp-play-button') || btn.classList.contains('player-control-play-pause-icon') || btn.querySelector('.player-control-play-pause-icon'))) {
+                    return true;
+                }
+                return false;
+            }
+
+            function trackTouch(e) {
+                window.__ptLastTouch = Date.now();
+                var t = e.target;
+                if (isRealPauseTarget(t)) {
+                    window.__ptPauseBtnTouch = Date.now();
+                } else if (t && t.closest) {
+                    var b = t.closest('button');
+                    if (b) {
+                        var l = (b.getAttribute('aria-label') || b.getAttribute('title') || '').toLowerCase();
+                        if (l.indexOf('play') !== -1 || l.indexOf('ચલાવો') !== -1 || l.indexOf('चलाएं') !== -1) {
+                            window.__ptUserPaused = 0;
+                            window.__ptPauseBtnTouch = 0;
+                        } else if (l.indexOf('unmute') !== -1) {
+                            window.__ptUserMuted = false;
+                        } else if (l.indexOf('mute') !== -1) {
+                            window.__ptUserMuted = true;
+                        }
+                    }
+                }
+            }
+            document.addEventListener('touchstart', trackTouch, { passive: true, capture: true });
             document.addEventListener('touchend', function() { window.__ptLastTouch = Date.now(); }, { passive: true, capture: true });
 
             try {
@@ -123,7 +162,43 @@ object PlayerJsBuilder {
                 Document.prototype.webkitCancelFullScreen = exitNativeFs;
             } catch(e) {}
 
-            // Smart Auto-Pause Blocker: only allow pause on real user tap or explicit pause command
+            // Strict Auto-Pause Blocker: empty-area taps NEVER pause; only real Pause button or app Pause command pauses
+            window.__ptAutoUnmute = function() {
+                if (window.__ptUserMuted) return;
+                var p = document.querySelector('#movie_player, .html5-video-player');
+                if (p && p.classList.contains('ad-showing')) return;
+                var v = document.querySelector('video');
+                if (v) {
+                    if (v.muted) v.muted = false;
+                    if (v.volume < 1) { try { v.volume = 1; } catch(e) {} }
+                }
+                if (p) {
+                    try { if (typeof p.isMuted === 'function' && p.isMuted() && typeof p.unMute === 'function') p.unMute(); } catch(e) {}
+                    try { if (typeof p.setVolume === 'function') p.setVolume(100); } catch(e) {}
+                }
+                var now = Date.now();
+                if (now - (window.__ptLastUnmuteClick || 0) > 1200) {
+                    var ub = document.querySelector('button.ytp-unmute, button.ytm-mute-button, button[aria-label*="Unmute" i], .ytp-unmute');
+                    if (ub && ub.offsetParent !== null) {
+                        window.__ptLastUnmuteClick = now;
+                        try { ub.click(); } catch(e) {}
+                    }
+                }
+            };
+
+            window.__ptHideControls = function() {
+                try {
+                    var ov = document.querySelector('#player-control-overlay');
+                    if (ov) ov.classList.remove('fadein');
+                    var p = document.querySelector('#movie_player, .html5-video-player');
+                    if (p) {
+                        p.classList.remove('ytp-fullscreen');
+                        p.classList.add('ytp-autohide');
+                    }
+                    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+                } catch(e) {}
+            };
+
             try {
                 window.__ptAutoRecoverCount = 0;
                 window.__ptLastRecoverAt = 0;
@@ -134,33 +209,41 @@ object PlayerJsBuilder {
                         return origPause.apply(this, arguments);
                     }
                     var inLock = (now < window.__ptPopupLockUntil || now < window.__ptRotLockUntil);
-                    var recentTouch = (now - (window.__ptLastTouch || 0) <= 450);
-                    if (inLock || !recentTouch) {
+                    var realPauseTap = (now - (window.__ptPauseBtnTouch || 0) <= 650);
+                    if (inLock || !realPauseTap) {
                         return;
                     }
+                    window.__ptUserPaused = 1;
                     return origPause.apply(this, arguments);
                 };
                 document.addEventListener('play', function() {
                     window.__ptUserPaused = 0;
+                    window.__ptPauseBtnTouch = 0;
                     window.__ptAutoRecoverCount = 0;
+                    window.__ptAutoUnmute();
                 }, true);
+                document.addEventListener('playing', function() { window.__ptAutoUnmute(); }, true);
+                document.addEventListener('loadedmetadata', function() { window.__ptAutoUnmute(); }, true);
                 document.addEventListener('pause', function(e) {
                     var v = e.target;
                     if (!v || v.tagName !== 'VIDEO' || v.ended || window.__ptUserPaused) return;
                     var now = Date.now();
                     var inLock = (now < window.__ptPopupLockUntil || now < window.__ptRotLockUntil);
-                    var recentTouch = (now - (window.__ptLastTouch || 0) <= 450);
-                    if (!inLock && recentTouch) return;
+                    var realPauseTap = (now - (window.__ptPauseBtnTouch || 0) <= 650);
+                    if (!inLock && realPauseTap) {
+                        window.__ptUserPaused = 1;
+                        return;
+                    }
                     if (now - window.__ptLastRecoverAt > 5000) window.__ptAutoRecoverCount = 0;
-                    if (window.__ptAutoRecoverCount >= 5) return;
+                    if (window.__ptAutoRecoverCount >= 6) return;
                     window.__ptAutoRecoverCount++;
                     window.__ptLastRecoverAt = now;
                     setTimeout(function() {
                         if (v.paused && !v.ended && !window.__ptUserPaused) {
-                            v.muted = false;
+                            if (!window.__ptUserMuted) { v.muted = false; v.volume = 1; }
                             v.play().catch(function(){});
                         }
-                    }, 120);
+                    }, 100);
                 }, true);
                 window.addEventListener('resize', function(e) {
                     if (document.documentElement.classList.contains('pt-popup-mode')) e.stopImmediatePropagation();
@@ -190,7 +273,7 @@ object PlayerJsBuilder {
                     return;
                 }
                 if (kind === 'mute') {
-                    if (v) v.muted = !v.muted;
+                    if (v) { window.__ptUserMuted = !v.muted; v.muted = window.__ptUserMuted; }
                     return;
                 }
                 if (kind === 'next') {
@@ -483,13 +566,14 @@ object PlayerJsBuilder {
                     v.pause();
                 }
 
-                if (v) hookVideo(v);
+                if (v) { hookVideo(v); if (!(p && p.classList.contains('ad-showing'))) window.__ptAutoUnmute(); }
                 if (v && window.PlayTubeBridge) {
                     var vid = '';
                     try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
                     if (p && vid && !inShorts) applyQualityOnce(p, vid);
                     var now = Date.now(), playing = !v.paused && !v.ended;
                     if (window.__ptLastVid !== vid || window.__ptLastPlaying !== playing || (now - lastSync > 900)) {
+                        if (vid && window.__ptLastVid !== vid) { window.__ptUserMuted = false; window.__ptUserPaused = 0; window.__ptPauseBtnTouch = 0; }
                         window.__ptLastVid = vid; window.__ptLastPlaying = playing; lastSync = now;
                         var tEl = document.querySelector('h2.slim-video-information-title, .slim-video-information-title, h1');
                         var cEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .yt-core-attributed-string, ytm-slim-owner-renderer a, ytm-video-owner-renderer .yt-core-attributed-string');
