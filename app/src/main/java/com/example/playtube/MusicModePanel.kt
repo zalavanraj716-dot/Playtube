@@ -2235,9 +2235,6 @@ class MusicModeView(
         setLandscapeMode(UiIcons.isLandscape(ctx))
     }
 
-    private fun setTextIfChanged(tv: TextView, txt: String) {
-        if (tv.text?.toString() != txt) tv.text = txt
-    }
 
     private fun showModeToast(msg: String) {
         modeToastPill.text = msg
