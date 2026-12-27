@@ -821,6 +821,12 @@ object MediaDownloadManager {
     private val executor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val notifCounter = AtomicInteger(3100)
+    private val cancelFlags = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.atomic.AtomicBoolean>()
+
+    fun cancelDownload(jobId: Int) {
+        cancelFlags[jobId]?.set(true)
+        try { YoutubeDL.getInstance().destroyProcessById("pt_dl_$jobId") } catch (_: Throwable) {}
+    }
     private val sizeRegex = Regex("of\\s+~?\\s*([0-9.]+)\\s*(GiB|MiB|KiB|GB|MB|KB|B)", RegexOption.IGNORE_CASE)
     private val speedRegex = Regex("at\\s+([0-9.]+\\s*(?:GiB|MiB|KiB|GB|MB|KB|B)/s)", RegexOption.IGNORE_CASE)
 

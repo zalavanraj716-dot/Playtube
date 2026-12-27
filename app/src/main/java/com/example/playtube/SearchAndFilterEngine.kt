@@ -503,6 +503,7 @@ object IdmTurboDownloader {
         dest: File,
         userAgent: String = WEB_UA,
         threads: Int = 8,
+        cancelFlag: AtomicBoolean? = null,
         onProgress: (pct: Int, dlBytes: Long, totalBytes: Long, speedBps: Long, etaSec: Long) -> Unit
     ): String? {
         var totalSize = -1L
@@ -576,7 +577,7 @@ object IdmTurboDownloader {
                     var lastErr = "Segment error"
                     var pos = startByte
                     for (attempt in 0..2) {
-                        if (failed.get()) return@submit
+                        if (failed.get() || cancelFlag?.get() == true) { failed.set(true); return@submit }
                         var c: HttpURLConnection? = null
                         try {
                             val conn = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
@@ -595,7 +596,7 @@ object IdmTurboDownloader {
                                     val buf = ByteArray(32 * 1024)
                                     conn.inputStream.use { inp ->
                                         while (pos <= endByte) {
-                                            if (failed.get()) return@submit
+                                            if (failed.get() || cancelFlag?.get() == true) { failed.set(true); return@submit }
                                             val r = inp.read(buf)
                                             if (r <= 0) break
                                             val toWrite = minOf(r.toLong(), endByte - pos + 1L).toInt()
@@ -629,6 +630,7 @@ object IdmTurboDownloader {
             futures.forEach { try { it.get() } catch (_: Throwable) {} }
             pool.shutdownNow()
 
+            if (cancelFlag?.get() == true) return "Cancelled"
             if (!failed.get() && dest.exists() && dest.length() >= totalSize) {
                 emitProgress(totalSize, totalSize, force = true)
                 return null
@@ -655,6 +657,7 @@ object IdmTurboDownloader {
             dest.outputStream().use { out ->
                 c.inputStream.use { inp ->
                     while (true) {
+                        if (cancelFlag?.get() == true) return "Cancelled"
                         val r = inp.read(buf)
                         if (r <= 0) break
                         out.write(buf, 0, r)

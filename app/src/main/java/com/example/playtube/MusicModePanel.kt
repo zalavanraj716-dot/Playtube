@@ -1700,8 +1700,8 @@ class MusicModeView(
     private val mainScroll: ScrollView
     private val lyricsContainer: FrameLayout
     private val lyricsView: ObsidianLyricsView
-    private val heartsOverlay: FloatingHeartsOverlay
-    private val modeToastPill: TextView
+    private lateinit var heartsOverlay: FloatingHeartsOverlay
+    private lateinit var modeToastPill: TextView
     private var lastFavState: Boolean = false
     private var lastShuffleState: Boolean = false
     private var lastRepeatState: RepeatMode = RepeatMode.OFF
@@ -1875,7 +1875,7 @@ class MusicModeView(
             layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
             AppTheme.attachBounce(this); setOnClickListener {
                 IconMicroAnim.heartPop(this)
-                if (!lastFavState) heartsOverlay.burstFromView(this, this@MusicModeView)
+                if (!lastFavState && ::heartsOverlay.isInitialized) heartsOverlay.burstFromView(this, this@MusicModeView)
                 showModeToast(if (lastFavState) "Removed from Favorites" else "Added to Favorites")
                 onToggleFavorite()
             }
