@@ -96,7 +96,10 @@ object FastNativeDownloader {
                 }
             }
         }
-        for (prof in profiles) {
+        val hotProfiles = TempPatchManager.getHotClientProfiles().map { hp ->
+            ClientProfile(name = hp.name, version = hp.version, clientId = hp.clientId, userAgent = hp.userAgent)
+        }
+        for (prof in (hotProfiles + profiles)) {
             val res = queryInnertube(videoId, prof)
             if (res != null && res.streams.isNotEmpty()) {
                 cache.put(videoId, res)

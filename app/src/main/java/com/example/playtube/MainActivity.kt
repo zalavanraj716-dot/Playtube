@@ -111,6 +111,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnNowPlayingBg: ImageView
     private lateinit var btnExitSearch: ImageView
     private lateinit var btnFavorites: ImageView
+    private lateinit var btnTempUpdate: TempUpdateBadgeButton
     private lateinit var btnSearch: ImageView
     private lateinit var btnSettings: ImageView
     private lateinit var chipScroll: HorizontalScrollView
@@ -976,6 +977,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
         topBar.addView(btnExitSearch)
+        TempPatchManager.init(this)
+        btnTempUpdate = TempUpdateBadgeButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(7) }
+            setOnClickListener {
+                spinIcon()
+                TempHotUpdater.show(this@MainActivity) {
+                    setHasUpdate(false)
+                    val hpJs = TempPatchManager.buildWebHotPatchScript()
+                    if (hpJs.isNotEmpty() && ::playerWebView.isInitialized) playerWebView.evaluateJavascript(hpJs, null)
+                }
+            }
+            post {
+                TempPatchManager.checkPatchSilent(this@MainActivity) { hasNew ->
+                    setHasUpdate(hasNew)
+                }
+            }
+        }
+        topBar.addView(btnTempUpdate)
         topBar.addView(btnFavorites); topBar.addView(btnSearch); topBar.addView(btnSettings)
         topBar.setOnClickListener { v -> IconMicroAnim.softPop(v); openSearchOverlay() }
         logoImg.setOnClickListener { v -> IconMicroAnim.softPop(v); openSearchOverlay() }
@@ -1253,6 +1272,7 @@ class MainActivity : AppCompatActivity() {
         PremiumGlass.apply3d(btnExitSearch, 3f, p.isDark)
         btnExitSearch.setImageDrawable(AppIcons.close(dp(18), p.textPrimary))
         btnFavorites.background = NeumorphStyle.oval(p.isDark)
+        if (::btnTempUpdate.isInitialized) btnTempUpdate.applyTheme()
         PremiumGlass.apply3d(btnFavorites, 3f, p.isDark)
         btnFavorites.setImageDrawable(UiIcons.heart(dp(18), Color.parseColor("#FF3B5C"), true))
         btnSearch.background = NeumorphStyle.oval(p.isDark)
