@@ -263,6 +263,8 @@ class DownloadHubPanelView(
         }
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            isFocusable = true
+            isFocusableInTouchMode = true
             clipChildren = false; clipToPadding = false
             setPadding(dp(12), dp(8), dp(12), dp(148))
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)

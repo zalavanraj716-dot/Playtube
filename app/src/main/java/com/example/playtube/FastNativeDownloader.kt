@@ -209,7 +209,7 @@ object FastNativeDownloader {
     private fun pickCapturedAudioUrl(capturedWebUrls: List<String>): String? {
         val candidates = capturedWebUrls.filter { u ->
             u.contains("googlevideo.com/videoplayback", true) &&
-                (u.contains("mime=audio", true) || u.contains("mime%3Daudio", true))
+                (u.contains("mime=audio", true) || u.contains("mime%3Daudio", true)) && !u.contains("ump=1", true) && !u.contains("srfvp=1", true)
         }
         val m4a = candidates.firstOrNull { it.contains("audio%2Fmp4", true) || it.contains("audio/mp4", true) || it.contains("itag=140", true) }
         return (m4a ?: candidates.firstOrNull())?.let { stripRangeParam(it) }
@@ -218,10 +218,27 @@ object FastNativeDownloader {
     private fun pickCapturedVideoUrl(capturedWebUrls: List<String>): String? {
         val candidates = capturedWebUrls.filter { u ->
             u.contains("googlevideo.com/videoplayback", true) &&
-                (u.contains("mime=video", true) || u.contains("mime%3Dvideo", true))
+                (u.contains("mime=video", true) || u.contains("mime%3Dvideo", true)) && !u.contains("ump=1", true) && !u.contains("srfvp=1", true)
         }
         val mp4 = candidates.firstOrNull { it.contains("video%2Fmp4", true) || it.contains("video/mp4", true) }
         return (mp4 ?: candidates.firstOrNull())?.let { stripRangeParam(it) }
+    }
+
+    private fun hasValidMediaHeader(file: File): Boolean {
+        if (!file.exists() || file.length() < 4096L) return false
+        return try {
+            val h = ByteArray(16)
+            val n = file.inputStream().use { it.read(h) }
+            if (n < 8) return false
+            val isMp4 = (h[4] == 'f'.code.toByte() && h[5] == 't'.code.toByte() && h[6] == 'y'.code.toByte() && h[7] == 'p'.code.toByte())
+            val isId3 = (h[0] == 'I'.code.toByte() && h[1] == 'D'.code.toByte() && h[2] == '3'.code.toByte())
+            val isOgg = (h[0] == 'O'.code.toByte() && h[1] == 'g'.code.toByte() && h[2] == 'g'.code.toByte() && h[3] == 'S'.code.toByte())
+            val isEbml = (h[0] == 0x1A.toByte() && h[1] == 0x45.toByte() && h[2] == 0xDF.toByte() && h[3] == 0xA3.toByte())
+            val isMp3Sync = ((h[0].toInt() and 0xFF) == 0xFF && ((h[1].toInt() and 0xE0) == 0xE0))
+            isMp4 || isId3 || isOgg || isEbml || isMp3Sync
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun muxMp4AudioVideo(videoFile: File, audioFile: File, outFile: File): Boolean {
@@ -424,7 +441,7 @@ object FastNativeDownloader {
                 ) { p, dlB, totB, spd, eta ->
                     onProgress((p * 92) / 100, dlB, totB, spd, eta, "Turbo Audio")
                 }
-                if (err == null && rawAud.exists() && rawAud.length() > 8192L && !cancelFlag.get() && !pauseFlag.get()) {
+                if (err == null && hasValidMediaHeader(rawAud) && !cancelFlag.get() && !pauseFlag.get()) {
                     val wantMp3 = opt.audioCodec.equals("mp3", true) || opt.ext.equals("mp3", true)
                     onProgress(95, rawAud.length(), rawAud.length(), 0L, 0L, if (wantMp3) "Embedding Poster (MP3)..." else "Embedding Poster...")
                     val finalAudio = File(jobDir, if (wantMp3) "turbo_out.mp3" else "turbo_out.m4a")

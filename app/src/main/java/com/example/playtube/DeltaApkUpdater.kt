@@ -76,6 +76,7 @@ object DeltaApkUpdater {
                 useCaches = false
                 setRequestProperty("User-Agent", "PlayTube-DeltaUpdater/2.0")
                 setRequestProperty("Accept", "*/*")
+                setRequestProperty("Accept-Encoding", "identity")
             }
             val code = c.responseCode
             if (code in listOf(301, 302, 303, 307, 308)) {

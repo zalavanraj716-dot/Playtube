@@ -26,7 +26,7 @@ def find_release_apk():
     )
     release_apks = [p for p in candidates if "unsigned" not in os.path.basename(p).lower()]
     if not release_apks:
-        release_apks = candidates
+        raise FileNotFoundError("Only unsigned APKs found — signed release APK required for Delta updates")
     if not release_apks:
         raise FileNotFoundError("No release APK found under app/build/outputs/apk/")
     return release_apks[0]

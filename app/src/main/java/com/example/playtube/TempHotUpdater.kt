@@ -282,6 +282,7 @@ class TempUpdateBadgeButton(ctx: Context) : FrameLayout(ctx) {
 // Clean Cloud Matte Bottom Sheet: Smart Delta APK Update (~2-4 MB!) + Live Hot-Patch (~2 KB) + Engine Patch (~2 MB)
 object TempHotUpdater {
     fun show(ctx: Context, onPatchApplied: () -> Unit = {}) {
+        if (ctx is android.app.Activity && (ctx.isFinishing || ctx.isDestroyed)) return
         TempPatchManager.init(ctx)
         val p = AppTheme.of(ctx)
         fun dp(v: Int) = AppTheme.dp(ctx, v)

@@ -1990,7 +1990,8 @@ class MusicModeView(
                             if (now - lastTapMs < 300L && kotlin.math.abs(ev.x - lastTapX) < dp(70)) {
                                 lastTapMs = 0L
                                 val isRight = ev.x >= v.width * 0.5f
-                                val dur = lastDurMs.coerceAtLeast(1000L)
+                                if (lastDurMs <= 0L) return
+                    val dur = lastDurMs
                                 val deltaMs = if (isRight) 10_000L else -10_000L
                                 val target = (lastPosMs + deltaMs).coerceIn(0L, dur)
                                 lastPosMs = target
