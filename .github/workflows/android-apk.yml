@@ -5,6 +5,9 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,3 +33,17 @@ jobs:
         with:
           name: playtube-release-apk
           path: app/build/outputs/apk/release/*.apk
+
+      - name: Build Small Delta Patch & Publish Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          python3 scripts/build_delta.py
+          if gh release view latest-delta >/dev/null 2>&1; then
+            gh release upload latest-delta delta_out/ota_manifest.json delta_out/playtube_delta.ptd.gz delta_out/PlayTube-release.apk --clobber
+            gh release edit latest-delta --notes "Build #${{ github.run_number }}: ${{ github.event.head_commit.message }}"
+          else
+            gh release create latest-delta delta_out/ota_manifest.json delta_out/playtube_delta.ptd.gz delta_out/PlayTube-release.apk --title "PlayTube Delta Updates" --notes "Build #${{ github.run_number }}" --latest
+          fi

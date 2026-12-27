@@ -546,6 +546,7 @@ object IdmTurboDownloader {
 
         val startTimeMs = System.currentTimeMillis()
         val lastReportMs = AtomicLong(0L)
+        dest.parentFile?.mkdirs()
         val partFile = File(dest.parentFile, "${dest.name}.ptpart")
         val segFile = File(dest.parentFile, "${dest.name}.ptseg")
 

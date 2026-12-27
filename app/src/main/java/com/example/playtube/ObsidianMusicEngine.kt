@@ -994,6 +994,11 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
     private val srcRect = android.graphics.Rect()
     private val placeholderNote = UiIcons.musicNote((64f * density).toInt(), Color.parseColor("#667C8CA8"))
 
+    override fun onDetachedFromWindow() {
+        animating = false
+        super.onDetachedFromWindow()
+    }
+
     fun setArtwork(key: String, bmp: Bitmap?, animate: Boolean = true) {
         if (key == currentKey && bmp === targetBmp) return
         // If switching to a DIFFERENT song with no art yet, clear stale old song's poster cleanly!

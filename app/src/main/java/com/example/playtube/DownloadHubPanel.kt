@@ -817,6 +817,8 @@ class DownloadHubPanelView(
                 setOnClickListener {
                     if (f.category == "audio") {
                         onPlayLocalAudio(f.uri, f.name.substringBeforeLast('.'))
+                    } else if (f.ext.equals("apk", ignoreCase = true)) {
+                        DeltaApkUpdater.installApkUri(context, f.uri)
                     } else {
                         try {
                             val openIntent = Intent(Intent.ACTION_VIEW).apply {

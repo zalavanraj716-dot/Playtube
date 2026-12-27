@@ -261,14 +261,21 @@ object FastNativeDownloader {
 
             val maxV = try { vFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) } catch (_: Throwable) { 0 }
             val bufSize = maxOf(1024 * 1024, maxV).coerceAtMost(4 * 1024 * 1024)
-            val buf = ByteBuffer.allocate(bufSize)
+            var buf = ByteBuffer.allocate(bufSize)
             val info = MediaCodec.BufferInfo()
 
             fun pump(ext: MediaExtractor, outTrack: Int) {
                 var lastPts = -1L
                 while (true) {
                     buf.clear()
-                    val size = ext.readSampleData(buf, 0)
+                    val size = try {
+                        ext.readSampleData(buf, 0)
+                    } catch (_: IllegalArgumentException) {
+                        val grown = (buf.capacity() * 2).coerceAtMost(8 * 1024 * 1024)
+                        if (grown <= buf.capacity()) break
+                        buf = ByteBuffer.allocate(grown)
+                        ext.readSampleData(buf, 0)
+                    }
                     if (size < 0) break
                     val pts = ext.sampleTime
                     if (pts < 0L) { ext.advance(); continue }

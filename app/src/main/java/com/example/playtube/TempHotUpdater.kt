@@ -38,7 +38,7 @@ data class HotClientProfile(
     val userAgent: String
 )
 
-// Lightweight Live Hot-Patch Manager (Downloads ONLY ~1-5 KB ota_patch.json or ~2 MB yt-dlp engine!)
+// Lightweight Live Hot-Patch Manager (Downloads ONLY ~1-5 KB ota_patch.json!)
 object TempPatchManager {
     private const val PREF = "playtube_temp_hotpatch"
     private const val KEY_JSON = "patch_json"
@@ -90,7 +90,6 @@ object TempPatchManager {
         return out
     }
 
-    // Safe JS injection payload for live WebView player hot-fixes (returns "" when no override is set)
     fun buildWebHotPatchScript(): String {
         val obj = cachedObj ?: return ""
         val css = obj.optString("playerCss").trim()
@@ -102,9 +101,7 @@ object TempPatchManager {
             sb.append("if(!s){s=document.createElement('style');s.id='pt-hotpatch-css';document.head.appendChild(s);}")
             sb.append("s.textContent=").append(JSONObject.quote(css)).append(";")
         }
-        if (js.isNotEmpty()) {
-            sb.append(js)
-        }
+        if (js.isNotEmpty()) sb.append(js)
         sb.append("}catch(e){}})();")
         return sb.toString()
     }
@@ -128,8 +125,7 @@ object TempPatchManager {
             conn = c
             val code = c.responseCode
             if (code in 200..299) {
-                val txt = c.inputStream.bufferedReader().use { it.readText() }
-                txt to null
+                c.inputStream.bufferedReader().use { it.readText() } to null
             } else {
                 null to "HTTP $code"
             }
@@ -147,8 +143,7 @@ object TempPatchManager {
             val (raw, _) = fetchRemoteRaw()
             val hasNew = try {
                 if (!raw.isNullOrBlank()) {
-                    val obj = JSONObject(raw)
-                    obj.optInt("patchVersion", 0) > installedVersion(appCtx)
+                    JSONObject(raw).optInt("patchVersion", 0) > installedVersion(appCtx)
                 } else false
             } catch (_: Throwable) {
                 false
@@ -183,7 +178,7 @@ object TempPatchManager {
                     .putString(KEY_UPDATED_AT, updatedAt)
                     .apply()
                 mainHandler.post { onDone(true, ver, bytes, log, null) }
-            } catch (t: Throwable) {
+            } catch (_: Throwable) {
                 mainHandler.post { onDone(false, installedVersion(appCtx), 0, "", "Invalid patch format") }
             }
         }
@@ -194,7 +189,6 @@ object TempPatchManager {
         return if (bytes < 1024) "$bytes B" else String.format(Locale.US, "%.1f KB", bytes / 1024.0)
     }
 
-    // Crisp minimal bolt-inside-arrow icon matching UiIcons 0.088f stroke weight
     fun updateIcon(sizePx: Int, color: Int): Drawable = object : Drawable() {
         override fun getIntrinsicWidth(): Int = sizePx
         override fun getIntrinsicHeight(): Int = sizePx
@@ -212,14 +206,12 @@ object TempPatchManager {
             }
             val arc = RectF(ox + s * 0.16f, oy + s * 0.16f, ox + s * 0.84f, oy + s * 0.84f)
             c.drawArc(arc, -42f, 275f, false, sp)
-            // Arrow head at top-right of arc
             val ah = Path().apply {
                 moveTo(ox + s * 0.72f, oy + s * 0.16f)
                 lineTo(ox + s * 0.83f, oy + s * 0.28f)
                 lineTo(ox + s * 0.68f, oy + s * 0.32f)
             }
             c.drawPath(ah, sp)
-            // Tiny lightning spark in center signifying fast delta hot-patch
             val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
             val bolt = Path().apply {
                 moveTo(ox + s * 0.54f, oy + s * 0.34f)
@@ -238,18 +230,24 @@ object TempPatchManager {
     }
 }
 
-// Top Bar Matte Circular Temporary Update Button with live indicator dot
+// Top Bar Matte Circular Update Button (guaranteed touch-safe & lights up when Delta or Hot-Patch is ready!)
 class TempUpdateBadgeButton(ctx: Context) : FrameLayout(ctx) {
     private fun dp(v: Int) = AppTheme.dp(context, v)
     private val iconView: ImageView
     private val dotView: View
 
     init {
+        isClickable = true
+        isFocusable = true
         iconView = ImageView(ctx).apply {
+            isClickable = false
+            isFocusable = false
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         dotView = View(ctx).apply {
+            isClickable = false
+            isFocusable = false
             visibility = View.GONE
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -281,11 +279,8 @@ class TempUpdateBadgeButton(ctx: Context) : FrameLayout(ctx) {
     }
 }
 
-// Clean Cloud Matte Bottom Sheet for Temporary Delta Updates (KB Hot-Patch + ~2 MB Engine + Optional Core APK)
+// Clean Cloud Matte Bottom Sheet: Smart Delta APK Update (~2-4 MB!) + Live Hot-Patch (~2 KB) + Engine Patch (~2 MB)
 object TempHotUpdater {
-    private val exec = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
-
     fun show(ctx: Context, onPatchApplied: () -> Unit = {}) {
         TempPatchManager.init(ctx)
         val p = AppTheme.of(ctx)
@@ -294,12 +289,14 @@ object TempHotUpdater {
         val dialog = Dialog(ctx)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
+        var latestCheck: DeltaCheckResult? = null
+        var busy = false
+
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(16))
             background = NeumorphStyle.raised(dp(28).toFloat(), p.isDark)
         }
-
         root.addView(NeumorphStyle.makePopupHandle(ctx))
 
         // Header + Circular Matte Close (×)
@@ -311,11 +308,11 @@ object TempHotUpdater {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(ctx).apply {
-                text = "Temporary Update"
+                text = "Smart Delta Update"
                 textSize = 18f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
             })
             addView(TextView(ctx).apply {
-                text = "Updates only changed parts • Saves ~90 MB"
+                text = "Downloads ONLY changed code • Saves ~90 MB"
                 textSize = 11.5f; setTextColor(p.textSecondary)
             })
         }
@@ -330,33 +327,31 @@ object TempHotUpdater {
         hdr.addView(hdrCol); hdr.addView(btnClose)
         root.addView(hdr)
 
-        // Recessed Matte Status Card
+        // Recessed Matte Live Status Card
         val statusCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = NeumorphStyle.inset(dp(16).toFloat(), p.isDark)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
         }
-        val verNow = TempPatchManager.installedVersion(ctx)
-        val bytesNow = TempPatchManager.installedBytes(ctx)
         val statusTitle = TextView(ctx).apply {
-            text = if (verNow > 0) "Active Patch: v$verNow (${TempPatchManager.formatKb(bytesNow)})" else "Built-in Version (No temp patch applied yet)"
+            text = "Checking for small delta update..."
             textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(accent)
         }
         val statusDesc = TextView(ctx).apply {
-            text = TempPatchManager.installedChangelog(ctx)
+            text = "Comparing your installed app with latest GitHub build..."
             textSize = 11.5f; setTextColor(p.textSecondary)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) }
         }
-        val progBar = ProgressBar(ctx).apply {
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { topMargin = dp(8); gravity = Gravity.CENTER_HORIZONTAL }
+        val progBar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            max = 100
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10)).apply { topMargin = dp(8) }
         }
         statusCard.addView(statusTitle); statusCard.addView(statusDesc); statusCard.addView(progBar)
         root.addView(statusCard)
 
-        // Option 1: Live Delta Hot-Patch (~1-5 KB, instant, NO APK reinstall!)
-        fun makeActionCard(title: String, subtitle: String, tag: String, iconDrawable: Drawable, onClick: () -> Unit): LinearLayout {
+        fun makeActionCard(title: String, subtitle: String, tag: String, iconDrawable: Drawable, onClick: () -> Unit): Triple<LinearLayout, TextView, TextView> {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(11), dp(10), dp(13), dp(10))
@@ -377,66 +372,129 @@ object TempHotUpdater {
             val col = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-                addView(TextView(ctx).apply {
-                    text = title; textSize = 13.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
-                })
-                addView(TextView(ctx).apply {
-                    text = subtitle; textSize = 11f; setTextColor(p.textSecondary)
-                })
             }
+            val tTv = TextView(ctx).apply {
+                text = title; textSize = 13.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            }
+            val sTv = TextView(ctx).apply {
+                text = subtitle; textSize = 11f; setTextColor(p.textSecondary)
+            }
+            col.addView(tTv); col.addView(sTv)
             val tagTv = TextView(ctx).apply {
                 text = tag; textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(accent)
             }
             row.addView(iconBox); row.addView(col); row.addView(tagTv)
-            return row
+            return Triple(row, sTv, tagTv)
         }
 
-        val cardLivePatch = makeActionCard(
+        // Card 1: Smart Delta App Update (~2-4 MB instead of ~95 MB!)
+        lateinit var deltaSubTv: TextView
+        lateinit var deltaTagTv: TextView
+        val (cardDelta, dSub, dTag) = makeActionCard(
+            title = "Smart Delta App Update",
+            subtitle = "Checks changed Kotlin/UI code only",
+            tag = "Check",
+            iconDrawable = UiIcons.download(dp(18), accent)
+        ) {
+            if (busy) return@makeActionCard
+            val res = latestCheck
+            val m = res?.manifest
+            if (m == null) {
+                Toast.makeText(ctx, "Still checking or no delta release available yet", Toast.LENGTH_SHORT).show()
+                return@makeActionCard
+            }
+            if (!res.hasUpdate) {
+                Toast.makeText(ctx, "You already have Build #${m.buildNumber}!", Toast.LENGTH_SHORT).show()
+                return@makeActionCard
+            }
+            busy = true
+            progBar.visibility = View.VISIBLE
+            progBar.isIndeterminate = false
+            progBar.progress = 2
+            val useDelta = res.canUseDelta
+            statusTitle.text = if (useDelta) "Downloading Small Delta (${DeltaApkUpdater.formatSize(m.deltaSize)})" else "Native libs changed — Downloading Full APK"
+            DeltaApkUpdater.downloadAndInstall(
+                ctx = ctx,
+                manifest = m,
+                useDelta = useDelta,
+                onProgress = { pct, msg ->
+                    if (!dialog.isShowing) return@downloadAndInstall
+                    progBar.progress = pct
+                    statusDesc.text = msg
+                },
+                onDone = { ok, err ->
+                    busy = false
+                    if (!dialog.isShowing) return@downloadAndInstall
+                    progBar.visibility = View.GONE
+                    if (ok) {
+                        statusTitle.text = "Update Ready ✓"
+                        statusDesc.text = "Tap 'Update' in Android's installer popup."
+                        onPatchApplied()
+                    } else {
+                        statusTitle.text = "Delta update failed"
+                        statusDesc.text = err ?: "Try Full APK below."
+                    }
+                }
+            )
+        }
+        deltaSubTv = dSub
+        deltaTagTv = dTag
+
+        // Card 2: Instant Live Hot-Patch (~2 KB — no reinstall!)
+        val (cardLivePatch, _, _) = makeActionCard(
             title = "Live Hot-Patch",
-            subtitle = "Player fixes, Turbo profiles & UI tweaks",
+            subtitle = "Instant player/downloader fixes (no install)",
             tag = "~2 KB",
             iconDrawable = TempPatchManager.updateIcon(dp(18), accent)
         ) {
+            if (busy) return@makeActionCard
+            busy = true
             progBar.visibility = View.VISIBLE
-            statusTitle.text = "Fetching temporary patch..."
-            statusDesc.text = "Checking only changed configs from GitHub..."
+            progBar.isIndeterminate = true
+            statusTitle.text = "Fetching live hot-patch..."
             TempPatchManager.applyRemotePatch(ctx) { ok, ver, bytes, log, err ->
+                busy = false
                 if (!dialog.isShowing) return@applyRemotePatch
                 progBar.visibility = View.GONE
                 if (ok) {
-                    statusTitle.text = "Applied Patch v$ver (${TempPatchManager.formatKb(bytes)}) ✓"
+                    statusTitle.text = "Hot-Patch v$ver Applied (${TempPatchManager.formatKb(bytes)}) ✓"
                     statusDesc.text = log
                     onPatchApplied()
-                    Toast.makeText(ctx, "Temporary update v$ver applied (${TempPatchManager.formatKb(bytes)})!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "Hot-Patch v$ver applied!", Toast.LENGTH_SHORT).show()
                 } else {
-                    statusTitle.text = "Patch check failed ($err)"
-                    statusDesc.text = "Check internet or use Download Engine Patch below."
+                    statusTitle.text = "Hot-Patch failed ($err)"
+                    statusDesc.text = "Check internet or repo visibility."
                 }
             }
         }
 
-        val cardEnginePatch = makeActionCard(
+        // Card 3: Download Engine Patch (~2 MB)
+        val (cardEnginePatch, _, _) = makeActionCard(
             title = "Download Engine Patch",
-            subtitle = "Fixes YouTube / Instagram speed without APK",
+            subtitle = "Refreshes yt-dlp extractor without APK",
             tag = "~2 MB",
             iconDrawable = ExtraIcons.refresh(dp(18), accent)
         ) {
+            if (busy) return@makeActionCard
+            busy = true
             progBar.visibility = View.VISIBLE
-            statusTitle.text = "Updating download engine..."
-            statusDesc.text = "Downloading only ~2 MB extractor patch..."
+            progBar.isIndeterminate = true
+            statusTitle.text = "Updating download engine (~2 MB)..."
             YtDlpEngine.updateManualAsync(ctx) { updated ->
+                busy = false
                 if (!dialog.isShowing) return@updateManualAsync
                 progBar.visibility = View.GONE
                 statusTitle.text = if (updated) "Engine Updated (~2 MB) ✓" else "Engine Already Up to Date ✓"
-                statusDesc.text = if (updated) "Download engine refreshed without reinstalling APK." else "You already have the latest download engine."
+                statusDesc.text = if (updated) "Saved ~90 MB by updating only the extractor." else "Already on latest extractor."
                 Toast.makeText(ctx, statusTitle.text, Toast.LENGTH_SHORT).show()
             }
         }
 
+        root.addView(cardDelta)
         root.addView(cardLivePatch)
         root.addView(cardEnginePatch)
 
-        // Bottom row: Reset Temp Patch | Check Core APK (only when needed)
+        // Bottom row: Reset Patch | Full APK Fallback
         val bottomRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
@@ -445,84 +503,86 @@ object TempHotUpdater {
             text = "Reset Patch"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
             gravity = Gravity.CENTER; setPadding(dp(12), dp(10), dp(12), dp(10))
             background = NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.44f).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.45f).apply { marginEnd = dp(8) }
             AppTheme.attachBounce(this)
             setOnClickListener {
                 TempPatchManager.resetPatch(ctx)
-                statusTitle.text = "Temporary patch cleared"
-                statusDesc.text = "Reverted cleanly to built-in app defaults."
+                statusTitle.text = "Temporary hot-patch cleared"
+                statusDesc.text = "Reverted to built-in app defaults."
                 onPatchApplied()
-                Toast.makeText(ctx, "Temporary patch reset", Toast.LENGTH_SHORT).show()
             }
         }
-        val btnCoreApk = TextView(ctx).apply {
-            text = "Check Core APK"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+        val btnFullApk = TextView(ctx).apply {
+            text = "Full APK Fallback"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
             gravity = Gravity.CENTER; setPadding(dp(12), dp(10), dp(12), dp(10))
             background = NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.56f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.55f)
             AppTheme.attachBounce(this)
             setOnClickListener {
-                progBar.visibility = View.VISIBLE
-                statusTitle.text = "Checking Core APK release..."
-                exec.execute {
-                    var msg = "No newer Core APK release posted yet."
-                    var apkUrl = ""
-                    var apkName = "PlayTube_Update.apk"
-                    var apkSize = 0L
-                    var conn: HttpURLConnection? = null
-                    try {
-                        val c = (URL("https://api.github.com/repos/zalavanraj716-dot/Playtube/releases/latest").openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 6000; readTimeout = 6000
-                            setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "PlayTube-TempUpdater")
-                        }
-                        conn = c
-                        if (c.responseCode in 200..299) {
-                            val obj = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-                            val tag = obj.optString("tag_name").ifBlank { obj.optString("name") }
-                            val assets = obj.optJSONArray("assets")
-                            if (assets != null) {
-                                for (i in 0 until assets.length()) {
-                                    val a = assets.optJSONObject(i) ?: continue
-                                    val n = a.optString("name")
-                                    if (n.endsWith(".apk", true)) {
-                                        apkName = n; apkUrl = a.optString("browser_download_url"); apkSize = a.optLong("size", 0L); break
-                                    }
-                                }
-                            }
-                            msg = if (apkUrl.isNotBlank()) "Release $tag (${MediaDownloadManager.formatSize(apkSize)}) downloading..." else "Latest release: $tag"
-                        }
-                    } catch (_: Throwable) {
-                        msg = "Could not reach GitHub Releases."
-                    } finally {
-                        conn?.disconnect()
-                    }
-                    mainHandler.post {
-                        if (!dialog.isShowing) return@post
-                        progBar.visibility = View.GONE
-                        statusTitle.text = msg
-                        if (apkUrl.isNotBlank()) {
-                            val opt = DownloadOption(
-                                label = "PlayTube Core APK",
-                                subLabel = "Turbo IDM • Downloads/PlayTube",
-                                isAudio = false,
-                                formatSelector = "__DIRECT_IDM__",
-                                audioCodec = null,
-                                audioQuality = null,
-                                mimeType = "application/vnd.android.package-archive",
-                                ext = "apk",
-                                approxBytes = apkSize,
-                                height = 0
-                            )
-                            MediaDownloadManager.startDownload(ctx, "", apkName.removeSuffix(".apk"), "PlayTube", "", opt, mediaUrl = apkUrl)
-                            dialog.dismiss()
-                        }
-                    }
+                if (busy) return@setOnClickListener
+                val m = latestCheck?.manifest
+                if (m == null) {
+                    Toast.makeText(ctx, "No release found yet", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
                 }
+                busy = true
+                progBar.visibility = View.VISIBLE
+                progBar.isIndeterminate = false
+                progBar.progress = 2
+                statusTitle.text = "Downloading Full APK (${DeltaApkUpdater.formatSize(m.fullApkSize)})"
+                DeltaApkUpdater.downloadAndInstall(
+                    ctx = ctx,
+                    manifest = m,
+                    useDelta = false,
+                    onProgress = { pct, msg ->
+                        if (!dialog.isShowing) return@downloadAndInstall
+                        progBar.progress = pct
+                        statusDesc.text = msg
+                    },
+                    onDone = { ok, err ->
+                        busy = false
+                        if (!dialog.isShowing) return@downloadAndInstall
+                        progBar.visibility = View.GONE
+                        statusTitle.text = if (ok) "Full APK Ready ✓" else "Download failed"
+                        statusDesc.text = if (ok) "Tap 'Update' in Android's installer." else (err ?: "Check internet")
+                    }
+                )
             }
         }
-        bottomRow.addView(btnReset); bottomRow.addView(btnCoreApk)
+        bottomRow.addView(btnReset); bottomRow.addView(btnFullApk)
         root.addView(bottomRow)
+
+        // Immediately run real Delta check when sheet opens
+        DeltaApkUpdater.checkUpdate(ctx) { res ->
+            latestCheck = res
+            if (!dialog.isShowing) return@checkUpdate
+            progBar.visibility = View.GONE
+            val m = res.manifest
+            if (m == null) {
+                statusTitle.text = "Delta Check: ${res.error ?: "Not ready"}"
+                statusDesc.text = "After this build finishes, every next build updates in ~2-4 MB!"
+                deltaTagTv.text = "Wait"
+            } else if (!res.hasUpdate) {
+                statusTitle.text = "Up to Date (Build #${m.buildNumber}) ✓"
+                statusDesc.text = "${m.changelog} • Built ${m.builtAt}"
+                deltaSubTv.text = "Already on latest Build #${m.buildNumber}"
+                deltaTagTv.text = "Latest ✓"
+            } else if (res.canUseDelta) {
+                val dSz = DeltaApkUpdater.formatSize(m.deltaSize)
+                val fSz = DeltaApkUpdater.formatSize(m.fullApkSize)
+                val sv = DeltaApkUpdater.formatSize(m.savedBytes)
+                statusTitle.text = "New Build #${m.buildNumber} Ready! ($dSz only)"
+                statusDesc.text = "${m.changelog}\nSaves $sv (instead of $fSz full APK)"
+                deltaSubTv.text = "Tap to apply Build #${m.buildNumber} ($dSz vs $fSz)"
+                deltaTagTv.text = dSz
+            } else {
+                val fSz = DeltaApkUpdater.formatSize(m.fullApkSize)
+                statusTitle.text = "New Build #${m.buildNumber} (Core Libs Changed)"
+                statusDesc.text = "${m.changelog}\nNeeds full APK ($fSz) this time."
+                deltaSubTv.text = "Tap to update to Build #${m.buildNumber}"
+                deltaTagTv.text = fSz
+            }
+        }
 
         root.translationY = dp(40).toFloat(); root.alpha = 0f
         dialog.setContentView(root)

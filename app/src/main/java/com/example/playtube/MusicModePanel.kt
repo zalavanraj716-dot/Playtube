@@ -2505,8 +2505,8 @@ class MusicModeView(
         }
 
         lastKnownPlaying = playing
-        lastPosMs = posMs
-        lastDurMs = durMs
+        lastDurMs = durMs.coerceAtLeast(0L)
+        lastPosMs = if (lastDurMs > 0L) posMs.coerceIn(0L, lastDurMs) else posMs.coerceAtLeast(0L)
         val activeVisible = playing && visibility == VISIBLE
         meshBg.isPlaying = activeVisible
         visualizer.isPlaying = activeVisible

@@ -1750,8 +1750,11 @@ object DownloadSheet {
         footerRow.addView(pathCol); footerRow.addView(copyLinkBtn)
         root.addView(footerRow)
 
+        var downloadLaunched = false
         fun launchDownload(opt: DownloadOption) {
+            if (downloadLaunched) return
             val info = resolvedInfo ?: return
+            downloadLaunched = true
             val customTitle = titleInput.text?.toString()?.trim().orEmpty().replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { info.title }
             dialog.dismiss()
             MediaDownloadManager.startDownload(
