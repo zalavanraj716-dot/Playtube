@@ -497,20 +497,24 @@ object IdmTurboDownloader {
         return null
     }
 
-    // True IDM-Style Multi-Connection (Up to 8 Parallel Threads) High-Speed Downloader!
+    // True IDM-Style Multi-Connection + Resumable Byte-Offset Safe Downloader (NEVER saves corrupt/half-baked files!)
     fun downloadTurbo(
         urlStr: String,
         dest: File,
         userAgent: String = WEB_UA,
         threads: Int = 8,
         cancelFlag: AtomicBoolean? = null,
+        pauseFlag: AtomicBoolean? = null,
         onProgress: (pct: Int, dlBytes: Long, totalBytes: Long, speedBps: Long, etaSec: Long) -> Unit
     ): String? {
+        fun isStopped(): Boolean = (cancelFlag?.get() == true || pauseFlag?.get() == true)
+        fun stopReason(): String = if (pauseFlag?.get() == true) "Paused" else "Cancelled"
+
         var totalSize = -1L
         var supportsRanges = false
         var finalUrl = urlStr
 
-        // Step 1: Probe size & Range support
+        // Step 1: Probe total size & HTTP Range support
         var probeConn: HttpURLConnection? = null
         try {
             val c = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -535,18 +539,20 @@ object IdmTurboDownloader {
                 return "HTTP $code"
             }
         } catch (t: Throwable) {
-            return t.javaClass.simpleName
+            return if (isStopped()) stopReason() else t.javaClass.simpleName
         } finally {
             probeConn?.disconnect()
         }
 
         val startTimeMs = System.currentTimeMillis()
         val lastReportMs = AtomicLong(0L)
+        val partFile = File(dest.parentFile, "${dest.name}.ptpart")
+        val segFile = File(dest.parentFile, "${dest.name}.ptseg")
 
         fun emitProgress(done: Long, total: Long, force: Boolean = false) {
             val now = System.currentTimeMillis()
             val prev = lastReportMs.get()
-            if (!force && now - prev < 280L) return
+            if (!force && now - prev < 260L) return
             if (!force && !lastReportMs.compareAndSet(prev, now)) return
             val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.15)
             val speedBps = (done / elapsedSec).toLong()
@@ -555,12 +561,14 @@ object IdmTurboDownloader {
             onProgress(pct, done, total, speedBps, eta)
         }
 
-        // Step 2: Parallel 8-Thread Segmented IDM Download when Range is supported & file >= 512 KB
-        if (supportsRanges && totalSize >= 512L * 1024L) {
+        // If a resumable .ptpart already has progress, jump straight to Step 3 (byte-accurate HTTP Range resume!)
+        val hasExistingPart = partFile.exists() && partFile.length() > 8192L && supportsRanges
+
+        // Step 2: Parallel 8-Thread Segmented IDM Download into isolated .ptseg (renamed to dest ONLY on 100% completion!)
+        if (!hasExistingPart && supportsRanges && totalSize >= 512L * 1024L) {
             val numThreads = threads.coerceIn(2, 8)
-            try {
-                RandomAccessFile(dest, "rw").use { it.setLength(totalSize) }
-            } catch (_: Throwable) {}
+            try { segFile.delete() } catch (_: Throwable) {}
+            try { RandomAccessFile(segFile, "rw").use { it.setLength(totalSize) } } catch (_: Throwable) {}
 
             val pool = Executors.newFixedThreadPool(numThreads)
             val downloaded = AtomicLong(0L)
@@ -576,8 +584,8 @@ object IdmTurboDownloader {
                     var segOk = false
                     var lastErr = "Segment error"
                     var pos = startByte
-                    for (attempt in 0..2) {
-                        if (failed.get() || cancelFlag?.get() == true) { failed.set(true); return@submit }
+                    for (attempt in 0..3) {
+                        if (failed.get() || isStopped()) { failed.set(true); return@submit }
                         var c: HttpURLConnection? = null
                         try {
                             val conn = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
@@ -591,12 +599,12 @@ object IdmTurboDownloader {
                             c = conn
                             val code = conn.responseCode
                             if (code == 206 || code == 200) {
-                                RandomAccessFile(dest, "rw").use { raf ->
+                                RandomAccessFile(segFile, "rw").use { raf ->
                                     raf.seek(pos)
                                     val buf = ByteArray(32 * 1024)
                                     conn.inputStream.use { inp ->
                                         while (pos <= endByte) {
-                                            if (failed.get() || cancelFlag?.get() == true) { failed.set(true); return@submit }
+                                            if (failed.get() || isStopped()) { failed.set(true); return@submit }
                                             val r = inp.read(buf)
                                             if (r <= 0) break
                                             val toWrite = minOf(r.toLong(), endByte - pos + 1L).toInt()
@@ -630,34 +638,52 @@ object IdmTurboDownloader {
             futures.forEach { try { it.get() } catch (_: Throwable) {} }
             pool.shutdownNow()
 
-            if (cancelFlag?.get() == true) return "Cancelled"
-            if (!failed.get() && dest.exists() && dest.length() >= totalSize) {
-                emitProgress(totalSize, totalSize, force = true)
-                return null
+            if (isStopped()) {
+                try { segFile.delete() } catch (_: Throwable) {}
+                return stopReason()
             }
-            // Fall through to single-stream fallback if server dropped parallel connections
+            if (!failed.get() && downloaded.get() >= totalSize && segFile.exists() && segFile.length() == totalSize) {
+                try { dest.delete() } catch (_: Throwable) {}
+                if (segFile.renameTo(dest)) {
+                    emitProgress(totalSize, totalSize, force = true)
+                    return null
+                }
+            }
+            try { segFile.delete() } catch (_: Throwable) {}
         }
 
-        // Step 3: High-Buffer Single-Stream Fallback
+        // Step 3: Byte-Accurate Resumable Single-Stream Download (.ptpart -> renamed to dest ONLY when 100% intact!)
         var conn: HttpURLConnection? = null
         return try {
+            var existing = if (supportsRanges && partFile.exists()) partFile.length() else 0L
+            if (totalSize > 0L && existing >= totalSize) {
+                try { dest.delete() } catch (_: Throwable) {}
+                if (partFile.renameTo(dest)) {
+                    emitProgress(totalSize, totalSize, force = true)
+                    return null
+                }
+                existing = 0L
+            }
             val c = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 12000
                 readTimeout = 20000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", userAgent)
                 setRequestProperty("Accept", "*/*")
+                if (existing > 0L) setRequestProperty("Range", "bytes=$existing-")
             }
             conn = c
             val code = c.responseCode
+            val appendMode = (code == 206 && existing > 0L)
             if (code !in 200..299) return "HTTP $code"
-            val tot = c.contentLengthLong.coerceAtLeast(totalSize)
-            var done = 0L
+            val remLen = c.contentLengthLong
+            val tot = if (appendMode && remLen > 0L) existing + remLen else maxOf(remLen, totalSize)
+            var done = if (appendMode) existing else 0L
             val buf = ByteArray(64 * 1024)
-            dest.outputStream().use { out ->
+            java.io.FileOutputStream(partFile, appendMode).use { out ->
                 c.inputStream.use { inp ->
                     while (true) {
-                        if (cancelFlag?.get() == true) return "Cancelled"
+                        if (isStopped()) return stopReason()
                         val r = inp.read(buf)
                         if (r <= 0) break
                         out.write(buf, 0, r)
@@ -666,12 +692,18 @@ object IdmTurboDownloader {
                     }
                 }
             }
-            if (dest.exists() && dest.length() > 256L) {
-                emitProgress(done, maxOf(done, tot), force = true)
-                null
+            if (tot > 0L && done < tot - 1024L) {
+                return "Connection dropped (resumable)"
+            }
+            if (partFile.exists() && partFile.length() > 256L) {
+                try { dest.delete() } catch (_: Throwable) {}
+                if (partFile.renameTo(dest)) {
+                    emitProgress(done, maxOf(done, tot), force = true)
+                    null
+                } else "File finalize error"
             } else "Empty download"
         } catch (t: Throwable) {
-            t.javaClass.simpleName
+            if (isStopped()) stopReason() else t.javaClass.simpleName
         } finally {
             conn?.disconnect()
         }

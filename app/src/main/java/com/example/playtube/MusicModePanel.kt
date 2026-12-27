@@ -286,7 +286,7 @@ object UiIcons {
             override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
         }
 
-    private fun strokePaint(color: Int, size: Float, ratio: Float = 0.095f) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private fun strokePaint(color: Int, size: Float, ratio: Float = 0.088f) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
         style = Paint.Style.STROKE
         strokeWidth = (size * ratio).coerceAtLeast(1.8f)
@@ -300,7 +300,7 @@ object UiIcons {
     }
 
     fun musicNote(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.09f)
+        val sp = strokePaint(color, s, 0.088f)
         val fp = fillPaint(color)
         c.drawLine(ox + s * 0.36f, oy + s * 0.72f, ox + s * 0.36f, oy + s * 0.24f, sp)
         c.drawLine(ox + s * 0.78f, oy + s * 0.64f, ox + s * 0.78f, oy + s * 0.17f, sp)
@@ -310,7 +310,7 @@ object UiIcons {
     }
 
     fun video(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.09f)
+        val sp = strokePaint(color, s, 0.088f)
         val fp = fillPaint(color)
         val rect = RectF(ox + s * 0.12f, oy + s * 0.22f, ox + s * 0.88f, oy + s * 0.78f)
         c.drawRoundRect(rect, s * 0.14f, s * 0.14f, sp)
@@ -324,7 +324,7 @@ object UiIcons {
     }
 
     fun tvCast(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.09f)
+        val sp = strokePaint(color, s, 0.088f)
         val frame = Path().apply {
             moveTo(ox + s * 0.14f, oy + s * 0.34f)
             lineTo(ox + s * 0.14f, oy + s * 0.24f)
@@ -358,11 +358,11 @@ object UiIcons {
             cubicTo(ox + s * 0.90f, oy + s * 0.34f, ox + s * 0.84f, oy + s * 0.60f, ox + s * 0.50f, oy + s * 0.82f)
             close()
         }
-        if (filled) c.drawPath(path, fillPaint(color)) else c.drawPath(path, strokePaint(color, s, 0.09f))
+        if (filled) c.drawPath(path, fillPaint(color)) else c.drawPath(path, strokePaint(color, s, 0.088f))
     }
 
     fun equalizer(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.095f)
+        val sp = strokePaint(color, s, 0.088f)
         val fp = fillPaint(color)
         val xs = floatArrayOf(0.24f, 0.50f, 0.76f)
         val knobs = floatArrayOf(0.62f, 0.34f, 0.52f)
@@ -374,7 +374,7 @@ object UiIcons {
     }
 
     fun shuffle(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.09f)
+        val sp = strokePaint(color, s, 0.088f)
         val p1 = Path().apply {
             moveTo(ox + s * 0.14f, oy + s * 0.30f)
             lineTo(ox + s * 0.34f, oy + s * 0.30f)
@@ -395,7 +395,7 @@ object UiIcons {
     }
 
     fun repeat(sizePx: Int, color: Int, repeatOne: Boolean): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.09f)
+        val sp = strokePaint(color, s, 0.088f)
         val top = Path().apply {
             moveTo(ox + s * 0.18f, oy + s * 0.44f)
             lineTo(ox + s * 0.18f, oy + s * 0.34f)
@@ -438,7 +438,7 @@ object UiIcons {
     }
 
     fun moon(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.09f)
+        val sp = strokePaint(color, s, 0.088f)
         val path = Path().apply {
             moveTo(ox + s * 0.64f, oy + s * 0.18f)
             cubicTo(ox + s * 0.34f, oy + s * 0.18f, ox + s * 0.18f, oy + s * 0.44f, ox + s * 0.26f, oy + s * 0.68f)
@@ -450,7 +450,7 @@ object UiIcons {
     }
 
     fun lock(sizePx: Int, color: Int, unlocked: Boolean = false): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.095f)
+        val sp = strokePaint(color, s, 0.088f)
         val body = RectF(ox + s * 0.22f, oy + s * 0.45f, ox + s * 0.78f, oy + s * 0.86f)
         c.drawRoundRect(body, s * 0.12f, s * 0.12f, sp)
         val shackle = RectF(ox + s * 0.32f, oy + s * 0.16f, ox + s * 0.68f, oy + s * 0.54f)
@@ -490,7 +490,7 @@ object UiIcons {
     }
 
     fun queueList(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.095f)
+        val sp = strokePaint(color, s, 0.088f)
         c.drawLine(ox + s * 0.16f, oy + s * 0.28f, ox + s * 0.84f, oy + s * 0.28f, sp)
         c.drawLine(ox + s * 0.16f, oy + s * 0.50f, ox + s * 0.84f, oy + s * 0.50f, sp)
         c.drawLine(ox + s * 0.16f, oy + s * 0.72f, ox + s * 0.58f, oy + s * 0.72f, sp)
@@ -552,7 +552,7 @@ object UiIcons {
     }
 
     fun historyClock(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.09f)
+        val sp = strokePaint(color, s, 0.088f)
         c.drawArc(RectF(ox + s * 0.18f, oy + s * 0.18f, ox + s * 0.84f, oy + s * 0.84f), -145f, 300f, false, sp)
         c.drawLine(ox + s * 0.15f, oy + s * 0.28f, ox + s * 0.20f, oy + s * 0.42f, sp)
         c.drawLine(ox + s * 0.32f, oy + s * 0.36f, ox + s * 0.20f, oy + s * 0.42f, sp)
@@ -580,7 +580,7 @@ object UiIcons {
     }
 
     fun speedGauge(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.09f)
+        val sp = strokePaint(color, s, 0.088f)
         c.drawArc(RectF(ox + s * 0.16f, oy + s * 0.22f, ox + s * 0.84f, oy + s * 0.90f), 180f, 180f, false, sp)
         c.drawLine(ox + s * 0.50f, oy + s * 0.60f, ox + s * 0.72f, oy + s * 0.36f, sp)
         c.drawCircle(ox + s * 0.50f, oy + s * 0.62f, s * 0.075f, fillPaint(color))
@@ -599,7 +599,7 @@ object UiIcons {
     }
 
     fun fullscreen(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.095f)
+        val sp = strokePaint(color, s, 0.088f)
         c.drawLine(ox + s * 0.18f, oy + s * 0.38f, ox + s * 0.18f, oy + s * 0.18f, sp)
         c.drawLine(ox + s * 0.18f, oy + s * 0.18f, ox + s * 0.38f, oy + s * 0.18f, sp)
         c.drawLine(ox + s * 0.62f, oy + s * 0.18f, ox + s * 0.82f, oy + s * 0.18f, sp)
@@ -612,7 +612,7 @@ object UiIcons {
 
     fun muteSpeaker(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
         val fp = fillPaint(color)
-        val sp = strokePaint(color, s, 0.095f)
+        val sp = strokePaint(color, s, 0.088f)
         val path = Path().apply {
             moveTo(ox + s * 0.14f, oy + s * 0.38f)
             lineTo(ox + s * 0.30f, oy + s * 0.38f)
@@ -628,7 +628,7 @@ object UiIcons {
     }
 
     fun shieldCheck(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.09f)
+        val sp = strokePaint(color, s, 0.088f)
         val shield = Path().apply {
             moveTo(ox + s * 0.50f, oy + s * 0.12f)
             lineTo(ox + s * 0.82f, oy + s * 0.25f)
@@ -644,7 +644,7 @@ object UiIcons {
     }
 
     fun bluetooth(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.09f)
+        val sp = strokePaint(color, s, 0.088f)
         val p = Path().apply {
             moveTo(ox + s * 0.32f, oy + s * 0.34f)
             lineTo(ox + s * 0.70f, oy + s * 0.66f)
@@ -657,7 +657,7 @@ object UiIcons {
     }
 
     fun download(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.095f)
+        val sp = strokePaint(color, s, 0.088f)
         c.drawLine(ox + s * 0.50f, oy + s * 0.18f, ox + s * 0.50f, oy + s * 0.64f, sp)
         c.drawLine(ox + s * 0.30f, oy + s * 0.46f, ox + s * 0.50f, oy + s * 0.66f, sp)
         c.drawLine(ox + s * 0.70f, oy + s * 0.46f, ox + s * 0.50f, oy + s * 0.66f, sp)
@@ -683,7 +683,7 @@ object UiIcons {
     }
 
     fun folder(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
-        val sp = strokePaint(color, s, 0.095f)
+        val sp = strokePaint(color, s, 0.088f)
         val path = Path().apply {
             moveTo(ox + s * 0.14f, oy + s * 0.30f)
             lineTo(ox + s * 0.14f, oy + s * 0.78f)

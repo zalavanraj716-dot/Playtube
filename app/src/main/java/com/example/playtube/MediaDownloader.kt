@@ -69,6 +69,15 @@ data class ResolvedMediaInfo(
     val options: List<DownloadOption>
 )
 
+data class DownloadJobSpec(
+    val videoId: String,
+    val title: String,
+    val artist: String,
+    val thumbUrl: String,
+    val opt: DownloadOption,
+    val mediaUrl: String
+)
+
 data class DownloadProgressState(
     val jobId: Int,
     val mediaKey: String,
@@ -816,12 +825,113 @@ object UriHostHelper {
     }
 }
 
+object NetworkCheckHelper {
+    fun isOnline(ctx: Context): Boolean {
+        return try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val net = cm.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(net) ?: return false
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } else {
+                @Suppress("DEPRECATION")
+                cm.activeNetworkInfo?.isConnected == true
+            }
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    fun waitForInternet(
+        ctx: Context,
+        cancelFlag: java.util.concurrent.atomic.AtomicBoolean,
+        pauseFlag: java.util.concurrent.atomic.AtomicBoolean,
+        maxWaitMs: Long = 45_000L,
+        onWaitTick: (secLeft: Int) -> Unit
+    ): Boolean {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < maxWaitMs) {
+            if (cancelFlag.get() || pauseFlag.get()) return false
+            if (isOnline(ctx)) return true
+            val rem = ((maxWaitMs - (System.currentTimeMillis() - start)) / 1000L).toInt().coerceAtLeast(1)
+            onWaitTick(rem)
+            try { Thread.sleep(1500L) } catch (_: Throwable) { return false }
+        }
+        return isOnline(ctx)
+    }
+}
+
 object MediaDownloadManager {
     private const val CHANNEL_ID = "playtube_downloads_channel"
     private val executor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val notifCounter = AtomicInteger(3100)
     private val cancelFlags = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.atomic.AtomicBoolean>()
+    private val pauseFlags = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.atomic.AtomicBoolean>()
+
+    fun stableResumeKey(url: String, opt: DownloadOption): String {
+        val raw = "$url|${opt.formatSelector}|${opt.ext}|${opt.audioCodec.orEmpty()}"
+        return Integer.toHexString(raw.hashCode())
+    }
+
+    fun pauseDownload(jobId: Int) {
+        pauseFlags[jobId]?.set(true)
+        try { YoutubeDL.getInstance().destroyProcessById("pt_dl_$jobId") } catch (_: Throwable) {}
+    }
+
+    fun resumeOrRetryDownload(ctx: Context, st: DownloadProgressState) {
+        val spec = st.jobSpec ?: return
+        DownloadProgressBus.removeJob(st.jobId)
+        startDownload(
+            ctx = ctx,
+            videoId = spec.videoId,
+            title = spec.title,
+            artist = spec.artist,
+            thumbUrl = spec.thumbUrl,
+            opt = spec.opt,
+            mediaUrl = spec.mediaUrl
+        )
+    }
+
+    fun discardPausedJob(ctx: Context, st: DownloadProgressState) {
+        DownloadProgressBus.removeJob(st.jobId)
+        try {
+            val nm = ctx.applicationContext.getSystemService(NotificationManager::class.java)
+            nm.cancel(st.jobId)
+        } catch (_: Throwable) {}
+        st.jobSpec?.let { spec ->
+            val resolvedUrl = spec.mediaUrl.ifBlank {
+                if (spec.videoId.length == 11) "https://www.youtube.com/watch?v=${spec.videoId}" else spec.videoId
+            }
+            try {
+                File(ctx.applicationContext.cacheDir, "pt_resume/${stableResumeKey(resolvedUrl, spec.opt)}").deleteRecursively()
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun verifyPlayableFile(file: File, isGenericFile: Boolean): Boolean {
+        if (!file.exists()) return false
+        val len = file.length()
+        if (isGenericFile) return len >= 256L
+        if (len < 4096L) return false
+        return try {
+            val head = ByteArray(32)
+            val read = FileInputStream(file).use { it.read(head) }
+            if (read < 12) return false
+            val ascii = String(head, 0, read, Charsets.ISO_8859_1)
+            val trimmed = ascii.trimStart()
+            if (trimmed.startsWith("<!DOCTYPE", true) || trimmed.startsWith("<html", true)) return false
+            when (file.extension.lowercase(Locale.US)) {
+                "mp4", "m4a", "mov" -> ascii.contains("ftyp")
+                "webm", "mkv" -> (head[0].toInt() and 0xFF) == 0x1A && (head[1].toInt() and 0xFF) == 0x45
+                "mp3" -> ascii.startsWith("ID3") ||
+                    ((head[0].toInt() and 0xFF) == 0xFF && ((head[1].toInt() and 0xE0) == 0xE0))
+                else -> true
+            }
+        } catch (_: Throwable) {
+            true
+        }
+    }
 
     fun cancelDownload(jobId: Int) {
         cancelFlags[jobId]?.set(true)
@@ -901,6 +1011,8 @@ object MediaDownloadManager {
             if (videoId.length == 11) "https://www.youtube.com/watch?v=$videoId" else videoId
         }
         val mediaKey = videoId.ifBlank { resolvedUrl }
+        val jobSpec = DownloadJobSpec(videoId, title, artist, thumbUrl, opt, resolvedUrl)
+        val resumeKey = stableResumeKey(resolvedUrl, opt)
 
         fun pushState(
             pct: Int,
@@ -916,6 +1028,7 @@ object MediaDownloadManager {
             val remMb = (totMb - dlMb).coerceAtLeast(0.0)
             val icon = when {
                 failed -> android.R.drawable.stat_notify_error
+                paused -> android.R.drawable.ic_media_pause
                 done -> android.R.drawable.stat_sys_download_done
                 else -> android.R.drawable.stat_sys_download
             }
@@ -925,10 +1038,10 @@ object MediaDownloadManager {
                 .setContentText(shortText)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
                 .setOnlyAlertOnce(true)
-                .setOngoing(!done && !failed)
-                .setAutoCancel(done || failed)
-            if (speed.isNotBlank() && !done && !failed) b.setSubText(speed)
-            if (!done && !failed) b.setProgress(100, pct.coerceIn(0, 100), pct < 0)
+                .setOngoing(!done && !failed && !paused)
+                .setAutoCancel(done || failed || paused)
+            if (speed.isNotBlank() && !done && !failed && !paused) b.setSubText(speed)
+            if (!done && !failed && !paused) b.setProgress(100, pct.coerceIn(0, 100), pct < 0)
             try { nm.notify(notifId, b.build()) } catch (_: Exception) {}
 
             DownloadProgressBus.publish(
@@ -969,9 +1082,12 @@ object MediaDownloadManager {
         )
 
         executor.execute {
-            val jobDir = File(appCtx.cacheDir, "ytdl_job_$notifId").apply { mkdirs() }
+            val jobDir = File(appCtx.cacheDir, "pt_resume/$resumeKey").apply { mkdirs() }
             val myCancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
             cancelFlags[notifId] = myCancelFlag
+            val myPauseFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+            pauseFlags[notifId] = myPauseFlag
+            var lastKnownPct = 0
             var ok = false
             var errMsg = "Download error"
             var finalTotalMb = initTotalMb
@@ -992,7 +1108,8 @@ object MediaDownloadManager {
                 fun runDirectIdmDownload(directUrl: String, targetExt: String): File? {
                     val destFile = File(jobDir, "media.$targetExt")
                     try { destFile.delete() } catch (_: Exception) {}
-                    val err = IdmTurboDownloader.downloadTurbo(directUrl, destFile, threads = 8, cancelFlag = myCancelFlag) { p, dlB, totB, spdBps, etaSec ->
+                    val err = IdmTurboDownloader.downloadTurbo(directUrl, destFile, threads = 8, cancelFlag = myCancelFlag, pauseFlag = myPauseFlag) { p, dlB, totB, spdBps, etaSec ->
+                        lastKnownPct = p
                         val dlMb = dlB / (1024.0 * 1024.0)
                         val totMb = totB / (1024.0 * 1024.0)
                         if (totMb > 0.0) finalTotalMb = totMb
@@ -1012,19 +1129,20 @@ object MediaDownloadManager {
                 }
 
                 fun runYtDlpDownload(useFastMobileClient: Boolean = true): File? {
-                    jobDir.listFiles()?.forEach { try { it.delete() } catch (_: Exception) {} }
+                    // Keep .part files inside jobDir for byte-accurate resume!
                     val req = YoutubeDLRequest(resolvedUrl).apply {
                         addOption("--no-playlist")
                         addOption("--no-mtime")
-                        addOption("--no-part")
+                        addOption("--continue")
                         addOption("--no-warnings")
                         addOption("--force-ipv4")
                         addOption("--no-check-certificates")
                         addOption("--add-metadata")
                         addOption("--concurrent-fragments", "12")
                         addOption("--http-chunk-size", "10485760")
-                        addOption("--retries", "3")
-                        addOption("--fragment-retries", "3")
+                        addOption("--retries", "10")
+                        addOption("--fragment-retries", "10")
+                        addOption("--retry-sleep", "3")
                         addOption("--socket-timeout", "12")
                         if (useFastMobileClient && YoutubeStreamExtractor.isYouTubeUrl(resolvedUrl)) {
                             addOption("--extractor-args", "youtube:player_client=android_vr,ios,web")
@@ -1061,6 +1179,7 @@ object MediaDownloadManager {
                         val now = System.currentTimeMillis()
                         if ((p != lastPct && now - lastEmitMs >= 260L) || p >= 98) {
                             lastPct = p
+                            lastKnownPct = p
                             lastEmitMs = now
                             val dlMb = if (knownTotalMb > 0.0) (knownTotalMb * p) / 100.0 else 0.0
                             val remMb = (knownTotalMb - dlMb).coerceAtLeast(0.0)
@@ -1138,6 +1257,31 @@ object MediaDownloadManager {
                     }
                 }
 
+                // If internet dropped mid-download, wait automatically up to 45s & resume cleanly!
+                if (outFile == null && !myCancelFlag.get() && !myPauseFlag.get() && !NetworkCheckHelper.isOnline(appCtx)) {
+                    val backOnline = NetworkCheckHelper.waitForInternet(appCtx, myCancelFlag, myPauseFlag, 45_000L) { sec ->
+                        pushState(lastKnownPct, 0.0, finalTotalMb, "", "", "No internet • Auto-resuming (${sec}s)...", "Connection paused. Waiting for internet to auto-resume...", done = false, failed = false)
+                    }
+                    if (backOnline && !myCancelFlag.get() && !myPauseFlag.get()) {
+                        pushState(lastKnownPct, 0.0, finalTotalMb, "", "", "Internet restored • Resuming...", "Resuming download from saved progress...", done = false, failed = false)
+                        outFile = if (isDirectFile) {
+                            runDirectIdmDownload(resolvedUrl, opt.ext)
+                        } else {
+                            try { runYtDlpDownload(useFastMobileClient = YoutubeStreamExtractor.isYouTubeUrl(resolvedUrl)) } catch (_: Throwable) { null }
+                        }
+                    }
+                }
+
+                // Verify playable media integrity before saving to Gallery / Music (prevents broken/unplayable videos!)
+                if (outFile != null && !myCancelFlag.get() && !myPauseFlag.get()) {
+                    val isGen = (opt.formatSelector == "__DIRECT_IDM__" && !opt.isAudio && !opt.mimeType.startsWith("video/"))
+                    if (!verifyPlayableFile(outFile, isGen)) {
+                        try { outFile.delete() } catch (_: Throwable) {}
+                        errMsg = "Incomplete media file — tap ▶ to retry cleanly"
+                        outFile = null
+                    }
+                }
+
                 if (outFile == null || !outFile.exists() || outFile.length() < 256L) {
                     throw IllegalStateException(errMsg)
                 }
@@ -1170,7 +1314,8 @@ object MediaDownloadManager {
                 ok = false
             } finally {
                 cancelFlags.remove(notifId)
-                try { jobDir.deleteRecursively() } catch (_: Exception) {}
+                pauseFlags.remove(notifId)
+                if (ok || myCancelFlag.get()) { try { jobDir.deleteRecursively() } catch (_: Exception) {} }
             }
 
             if (ok) {
@@ -1180,6 +1325,12 @@ object MediaDownloadManager {
                 mainHandler.post {
                     Toast.makeText(appCtx, "$locText$szStr", Toast.LENGTH_LONG).show()
                     onFinished(true, opt.isAudio)
+                }
+            } else if (myPauseFlag.get()) {
+                pushState(lastKnownPct, 0.0, finalTotalMb, "", "", "Paused at $lastKnownPct% • Tap ▶ to Resume", "Paused at $lastKnownPct% • Open Downloads tab and tap ▶ to resume.", done = false, failed = false, paused = true)
+                mainHandler.post {
+                    Toast.makeText(appCtx, "Download paused (tap ▶ in Downloads to resume)", Toast.LENGTH_SHORT).show()
+                    onFinished(false, opt.isAudio)
                 }
             } else if (myCancelFlag.get()) {
                 try { nm.cancel(notifId) } catch (_: Exception) {}

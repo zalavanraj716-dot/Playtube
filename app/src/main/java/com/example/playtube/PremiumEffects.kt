@@ -57,9 +57,9 @@ object PremiumGlass {
             blendColor(botColor, Color.parseColor("#F0E4ECFA"), 0.48f)
         }
         val refinedStroke = if (isDark) {
-            Color.parseColor("#38FFFFFF")
+            Color.parseColor("#2AFFFFFF")
         } else {
-            Color.parseColor("#2E1D2B4C")
+            Color.parseColor("#2018243E")
         }
 
         val base = GradientDrawable(
@@ -72,7 +72,7 @@ object PremiumGlass {
 
         val innerRad = (radiusPx - rimWidth).coerceAtLeast(0f)
         // Top-left bright convex highlight for genuine 3D raised feel
-        val sheenTop = if (isDark) Color.parseColor("#30FFFFFF") else Color.parseColor("#B8FFFFFF")
+        val sheenTop = if (isDark) Color.parseColor("#20FFFFFF") else Color.parseColor("#96FFFFFF")
         val sheenMid = if (isDark) Color.parseColor("#0AFFFFFF") else Color.parseColor("#26FFFFFF")
         val sheenBot = if (isDark) Color.parseColor("#22000000") else Color.parseColor("#181D2B4C")
         val sheen = GradientDrawable(
