@@ -1168,7 +1168,7 @@ object SoundEffectsEngine {
                 val sel = (i == selIdx)
                 tv.setTextColor(if (sel) p.chipSelText else p.textPrimary)
                 tv.background = if (sel) {
-                    GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+                    NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
                 } else {
                     PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
                 }
@@ -1363,7 +1363,7 @@ object SoundEffectsEngine {
         fun refreshDolbyBtn() {
             val on = MusicPrefs.isSurroundEnabled(ctx)
             val fg = if (on) p.chipSelText else p.textPrimary
-            val bg = if (on) GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+            val bg = if (on) NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
             else PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
             dolbyBtn.update(AudioOutputSheet.icon(dp(15), fg), if (on) "Dolby Theater: ON" else "Dolby Theater: OFF", fg, bg)
         }
@@ -1384,7 +1384,7 @@ object SoundEffectsEngine {
                 val row = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(10), dp(8), dp(10), dp(8))
-                    background = if (act) GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+                    background = if (act) NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
                     else PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
                     PremiumGlass.apply3d(this, 3.5f, p.isDark)
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
@@ -1422,7 +1422,7 @@ object SoundEffectsEngine {
 
         fun refreshSpeakersToggle(open: Boolean) {
             val fg = if (open) p.chipSelText else p.textPrimary
-            val bg = if (open) GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+            val bg = if (open) NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
             else PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
             speakersToggleBtn.update(UiIcons.tvCast(dp(15), fg), "Speakers / TV", fg, bg)
         }
@@ -2012,6 +2012,12 @@ class MusicModeView(
         }
 
         artImg = SketchArtworkView(ctx).apply {
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) {
+                    o.setRoundRect(0, 0, v.width, v.height, dp(22).toFloat())
+                }
+            }
+            clipToOutline = true
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         artFrame.addView(artImg)
@@ -2033,6 +2039,7 @@ class MusicModeView(
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) }
         }
         titleTv = TextView(ctx).apply {
+            setPadding(dp(4), 0, dp(4), 0)
             text = "PlayTube Music"; textSize = 19.5f; setTypeface(null, Typeface.BOLD)
             isSingleLine = true; ellipsize = TextUtils.TruncateAt.MARQUEE
             marqueeRepeatLimit = -1; isSelected = true; setHorizontallyScrolling(true); isHorizontalFadingEdgeEnabled = true; setFadingEdgeLength(dp(18))
@@ -2296,15 +2303,9 @@ class MusicModeView(
         val p = AppTheme.of(context)
         val pal = meshBg.getPaletteColors()
         val cornerPx = if (playing) dp(21).toFloat() else dp(34).toFloat()
-        btnPlayPause.background = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(pal[0], pal[1])
-        ).apply {
-            cornerRadius = cornerPx
-            setStroke(dp(1), Color.parseColor("#88FFFFFF"))
-        }
+        btnPlayPause.background = NeumorphStyle.accentRingOval(AppTheme.of(context).isDark)
         PremiumGlass.apply3d(btnPlayPause, 10f, p.isDark)
-        btnPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(26)) else AppIcons.play(dp(26)))
+        btnPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(26), NeumorphStyle.accentColor(AppTheme.of(context).isDark)) else AppIcons.play(dp(26), NeumorphStyle.accentColor(AppTheme.of(context).isDark)))
     }
 
     fun setLandscapeMode(land: Boolean) {
@@ -2362,7 +2363,7 @@ class MusicModeView(
             chipDownload.visibility = View.GONE
             chipSpeed.visibility = View.GONE
             chipShare.visibility = View.VISIBLE
-            favBtn.visibility = View.GONE
+            favBtn.visibility = View.VISIBLE
             val targetKey = "local_${song.id}"
             LocalArtLoader.loadBitmapOnly(context, song) { bmp ->
                 if (currentTrackKey != targetKey) return@loadBitmapOnly
@@ -2550,7 +2551,7 @@ class MusicModeView(
             UiIcons.moon(dp(14), sleepCol),
             if (sleepActive) "Sleep: ${sleepMins}m" else "Sleep: Off",
             sleepCol,
-            if (sleepActive) GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+            if (sleepActive) NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
             else PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
         )
 
@@ -2559,7 +2560,7 @@ class MusicModeView(
             UiIcons.autoplay(dp(14), autoCol),
             if (autoPlay) "Autoplay: ON" else "Autoplay: OFF",
             autoCol,
-            if (autoPlay) GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+            if (autoPlay) NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
             else PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
         )
     }

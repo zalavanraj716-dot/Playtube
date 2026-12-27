@@ -70,9 +70,9 @@ class CircularDownloadButton(ctx: Context) : FrameLayout(ctx) {
 
     fun applyTheme() {
         val p = AppTheme.of(context)
-        background = FluidTransitions.borderlessBg(context)
-        elevation = 0f
-        iconView.setImageDrawable(UiIcons.download(dp(20), p.textPrimary))
+        background = NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(this, 3f, p.isDark)
+        iconView.setImageDrawable(UiIcons.download(dp(18), p.textPrimary))
         ringView.isDarkTheme = p.isDark
         ringView.invalidate()
     }

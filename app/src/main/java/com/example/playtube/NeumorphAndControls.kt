@@ -326,6 +326,8 @@ class NativeVideoControlsOverlay(
     private val timeTv: TextView
     private val seekBar: PremiumThickSlider
     private val seekFeedbackPill: TextView
+    private val miniProgressTrack: FrameLayout
+    private val miniProgressFill: View
 
     private var controlsVisible = false
     private var isPlayingNow = false
@@ -509,6 +511,17 @@ class NativeVideoControlsOverlay(
             layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         }
 
+        miniProgressTrack = FrameLayout(ctx).apply {
+            setBackgroundColor(Color.parseColor("#38FFFFFF"))
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM)
+        }
+        miniProgressFill = View(ctx).apply {
+            setBackgroundColor(Color.parseColor("#6C74FF"))
+            layoutParams = LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START)
+        }
+        miniProgressTrack.addView(miniProgressFill)
+
+        addView(miniProgressTrack)
         addView(controlsLayer)
         addView(seekFeedbackPill)
 
@@ -533,7 +546,7 @@ class NativeVideoControlsOverlay(
                         setControlsVisible(!controlsVisible)
                     }
                     pendingSingleTap = r
-                    handler.postDelayed(r, 230L)
+                    handler.postDelayed(r, 175L)
                 }
             }
             true
@@ -568,6 +581,7 @@ class NativeVideoControlsOverlay(
         controlsVisible = show
         handler.removeCallbacks(autoHideRunnable)
         controlsLayer.animate().cancel()
+        miniProgressTrack.visibility = if (show) View.GONE else View.VISIBLE
         if (show) {
             controlsLayer.visibility = View.VISIBLE
             controlsLayer.animate().alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
@@ -601,7 +615,17 @@ class NativeVideoControlsOverlay(
             curDurMs = durMs.coerceAtLeast(0L)
             timeTv.text = "${formatTime(curPosMs)} / ${formatTime(curDurMs)}"
             if (curDurMs > 0L) {
-                seekBar.progress = ((curPosMs * 1000L) / curDurMs).toInt().coerceIn(0, 1000)
+                val frac = (curPosMs.toFloat() / curDurMs.toFloat()).coerceIn(0f, 1f)
+                seekBar.progress = (frac * 1000f).toInt().coerceIn(0, 1000)
+                val tw = miniProgressTrack.width
+                if (tw > 0) {
+                    val lp = miniProgressFill.layoutParams
+                    val targetW = (tw * frac).toInt().coerceIn(0, tw)
+                    if (lp.width != targetW) {
+                        lp.width = targetW
+                        miniProgressFill.layoutParams = lp
+                    }
+                }
             }
         }
     }

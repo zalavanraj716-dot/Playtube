@@ -1328,14 +1328,14 @@ class MainActivity : AppCompatActivity() {
         btnWatchMinimize.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
         btnWatchDownload.applyTheme()
         PremiumGlass.apply3d(btnWatchDownload, 5.5f, p.isDark)
-        btnWatchMusic.background = FluidTransitions.borderlessBg(this)
-        btnWatchMusic.elevation = 0f
+        btnWatchMusic.background = NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnWatchMusic, 3f, p.isDark)
         btnWatchMusic.setImageDrawable(UiIcons.musicNote(dp(20), p.textPrimary))
-        btnWatchShare.background = FluidTransitions.borderlessBg(this)
-        btnWatchShare.elevation = 0f
+        btnWatchShare.background = NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnWatchShare, 3f, p.isDark)
         btnWatchShare.setImageDrawable(AppIcons.share(dp(20), p.textPrimary))
-        btnWatchMinimize.background = FluidTransitions.borderlessBg(this)
-        btnWatchMinimize.elevation = 0f
+        btnWatchMinimize.background = NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnWatchMinimize, 3f, p.isDark)
         downloadHubPanel.applyTheme()
         (bottomPill as? ElasticLiquidNavContainer)?.applyTheme()
         localMusicPanel.applyTheme()
@@ -2293,6 +2293,7 @@ private fun openSearchOverlay() {
                 if (song != null) {
                                 if (::nativeVideoControls.isInitialized) {
                 nativeVideoControls.visibility = if (isPlayerVisible && !isPopupMode && !isMusicMode) View.VISIBLE else View.GONE
+                if (nativeVideoControls.visibility == View.VISIBLE) nativeVideoControls.bringToFront()
                 if (nativeVideoControls.visibility == View.VISIBLE) nativeVideoControls.updatePlayback(LocalAudioPlayer.isPlaying(), LocalAudioPlayer.positionMs(), LocalAudioPlayer.durationMs())
             }
             musicModeView.updateState(
@@ -3289,6 +3290,11 @@ private fun openSearchOverlay() {
     }
 
     private fun openVideoInPlayer(url: String, item: VideoItem? = null, recordHistory: Boolean = true) {
+        if (::nativeVideoControls.isInitialized) {
+            nativeVideoControls.visibility = View.VISIBLE
+            nativeVideoControls.bringToFront()
+            nativeVideoControls.showTemporarily()
+        }
         if (isPlayingLocalAudio) stopLocalAudioOnly()
         val inPipNow = isCurrentlyInPip()
         if (!inPipNow) closeSearchOverlay()
