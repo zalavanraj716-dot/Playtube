@@ -31,6 +31,7 @@ import kotlin.math.abs
 
 // 1. Blocked Videos, Channels & Adult/Unwanted Content Filter for Home / Up Next / Search
 object BlockedContentStore {
+    var onChanged: (() -> Unit)? = null
     private const val PREF = "playtube_blocked_prefs"
     private const val KEY_VIDS = "blocked_video_ids"
     private const val KEY_CHANNELS = "blocked_channels"
@@ -68,6 +69,7 @@ object BlockedContentStore {
         val vids = readSet(ctx, KEY_VIDS)
         if (item.id.length == 11) vids.add(item.id)
         saveSet(ctx, KEY_VIDS, vids)
+        onChanged?.invoke()
     }
 
     fun blockChannel(ctx: Context, channelName: String) {
@@ -76,6 +78,7 @@ object BlockedContentStore {
         val chs = readSet(ctx, KEY_CHANNELS)
         chs.add(clean)
         saveSet(ctx, KEY_CHANNELS, chs)
+        onChanged?.invoke()
     }
 
     fun blockedCount(ctx: Context): Int = readSet(ctx, KEY_VIDS).size + readSet(ctx, KEY_CHANNELS).size
@@ -85,6 +88,7 @@ object BlockedContentStore {
             .remove(KEY_VIDS)
             .remove(KEY_CHANNELS)
             .apply()
+        onChanged?.invoke()
     }
 
     fun isBlocked(ctx: Context, item: VideoItem): Boolean {

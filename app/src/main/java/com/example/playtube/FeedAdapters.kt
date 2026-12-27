@@ -32,6 +32,12 @@ class VideoFeedAdapter(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private val items = mutableListOf<VideoItem>()
+    fun removeBlocked(ctx: android.content.Context) {
+        val before = items.size
+        items.removeAll { BlockedContentStore.isBlocked(ctx, it) }
+        if (items.size != before) notifyDataSetChanged()
+    }
+
     private val seenIds = HashSet<String>()
     private var isDark = true
     private var headerView: View? = null

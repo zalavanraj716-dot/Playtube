@@ -308,6 +308,13 @@ class MainActivity : AppCompatActivity() {
         YtDlpEngine.warmup(this)
         setupLocalAudioCallbacks()
         DownloadProgressBus.addListener(watchDlProgressListener)
+        BlockedContentStore.onChanged = {
+            mainHandler.post {
+                videoAdapter.removeBlocked(this@MainActivity)
+                watchRelatedAdapter.removeBlocked(this@MainActivity)
+                currentRelatedItems.removeAll { BlockedContentStore.isBlocked(this@MainActivity, it) }
+            }
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -1710,6 +1717,7 @@ private fun openSearchOverlay() {
     }
 
     private fun loadChip(name: String, forceRefresh: Boolean = false) {
+        currentSearchQuery = ""
         if (::btnExitSearch.isInitialized) btnExitSearch.visibility = View.GONE
         activeChip = name; topTitle.text = "PlayTube"; updateChipStyles(animate = true)
         if (!forceRefresh) videoAdapter.submit(emptyList())
@@ -3938,6 +3946,7 @@ private fun openSearchOverlay() {
             } else {
                 val rows = contentResolver.delete(song.contentUri, null, null)
                 if (rows > 0) {
+                    localPlaylist.removeAll { it.id == song.id }; localNextQueue.removeAll { it.id == song.id }
                     Toast.makeText(this, "Deleted: ${song.title}", Toast.LENGTH_SHORT).show()
                     localMusicPanel.reloadSongs()
                 } else {
@@ -3956,6 +3965,7 @@ private fun openSearchOverlay() {
             val s = pendingDeleteSong
             pendingDeleteSong = null
             if (resultCode == RESULT_OK) {
+                if (s != null) { localPlaylist.removeAll { it.id == s.id }; localNextQueue.removeAll { it.id == s.id } }
                 Toast.makeText(this, "Deleted: ${s?.title ?: "Song"}", Toast.LENGTH_SHORT).show()
                 localMusicPanel.reloadSongs()
             }
@@ -4094,6 +4104,7 @@ private fun openSearchOverlay() {
         isPlayingLocalAudio = false
         isLocalMiniHidden = false
         nativeSleepRunnable?.let { mainHandler.removeCallbacks(it) }
+        BlockedContentStore.onChanged = null
         DownloadProgressBus.removeListener(watchDlProgressListener)
         LocalAudioPlayer.stop()
         PlayBridge.localArtwork = null

@@ -118,6 +118,16 @@ object DownloadProgressBus {
         }
     }
 
+    fun removeJob(jobId: Int) {
+        synchronized(this) {
+            activeMap.remove(jobId)
+            recentCompleted.removeAll { it.jobId == jobId }
+        }
+        mainHandler.post {
+            listeners.forEach { try { it() } catch (_: Throwable) {} }
+        }
+    }
+
     fun getActiveDownloads(): List<DownloadProgressState> = synchronized(this) {
         activeMap.values.toList().reversed()
     }
@@ -1086,7 +1096,7 @@ object MediaDownloadManager {
                         outFile = runDirectIdmDownload(resolvedPair.first, opt.ext)
                     }
                     // Priority 2 fallback: yt-dlp with --force-ipv4
-                    if (outFile == null) {
+                    if (outFile == null && !myCancelFlag.get()) {
                         outFile = try { runYtDlpDownload(useFastMobileClient = false) } catch (e: Throwable) {
                             errMsg = e.message?.lines()?.lastOrNull { it.isNotBlank() }?.take(70) ?: "Instagram link blocked"
                             null
@@ -1097,6 +1107,7 @@ object MediaDownloadManager {
                     outFile = try {
                         runYtDlpDownload(useFastMobileClient = true)
                     } catch (firstErr: Throwable) {
+                        if (myCancelFlag.get()) { errMsg = "Cancelled"; throw IllegalStateException(errMsg) }
                         errMsg = firstErr.message?.lines()?.lastOrNull { it.isNotBlank() }?.take(70) ?: "yt-dlp error"
                         var backup: File? = null
                         try {
@@ -1104,10 +1115,11 @@ object MediaDownloadManager {
                             val cobaltRes = IdmTurboDownloader.resolveSocialDirectUrl(resolvedUrl, opt.isAudio, opt.height)
                             if (cobaltRes != null) backup = runDirectIdmDownload(cobaltRes.first, opt.ext)
                         } catch (_: Throwable) {}
-                        if (backup == null) {
+                        if (backup == null && !myCancelFlag.get()) {
                             try {
                                 backup = runYtDlpDownload(useFastMobileClient = false)
                             } catch (_: Throwable) {
+                                if (myCancelFlag.get()) { errMsg = "Cancelled"; throw IllegalStateException(errMsg) }
                                 pushState(0, 0.0, finalTotalMb, "", "", "Updating engine & retrying...", "Updating yt-dlp engine & retrying...", done = false, failed = false)
                                 if (YtDlpEngine.maybeAutoUpdate(appCtx, force = true)) {
                                     backup = try { runYtDlpDownload(useFastMobileClient = true) } catch (_: Throwable) { null }
@@ -1159,6 +1171,13 @@ object MediaDownloadManager {
                 mainHandler.post {
                     Toast.makeText(appCtx, "$locText$szStr", Toast.LENGTH_LONG).show()
                     onFinished(true, opt.isAudio)
+                }
+            } else if (myCancelFlag.get()) {
+                try { nm.cancel(notifId) } catch (_: Exception) {}
+                DownloadProgressBus.removeJob(notifId)
+                mainHandler.post {
+                    Toast.makeText(appCtx, "Download cancelled", Toast.LENGTH_SHORT).show()
+                    onFinished(false, opt.isAudio)
                 }
             } else {
                 pushState(0, 0.0, finalTotalMb, "", "", "Failed: $errMsg", "Download failed: $errMsg", done = false, failed = true)
