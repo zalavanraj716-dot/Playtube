@@ -259,7 +259,9 @@ object FastNativeDownloader {
             val outA = muxer.addTrack(aFormat)
             muxer.start()
 
-            val buf = ByteBuffer.allocate(512 * 1024)
+            val maxV = try { vFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) } catch (_: Throwable) { 0 }
+            val bufSize = maxOf(1024 * 1024, maxV).coerceAtMost(4 * 1024 * 1024)
+            val buf = ByteBuffer.allocate(bufSize)
             val info = MediaCodec.BufferInfo()
 
             fun pump(ext: MediaExtractor, outTrack: Int) {
@@ -518,9 +520,13 @@ object FastNativeDownloader {
                 aDl.set(dlB); if (totB > 0L) aTot.set(totB); reportCombined()
             }
         }
-        val errV = try { fV.get() } catch (_: Throwable) { "Video error" }
-        val errA = try { fA.get() } catch (_: Throwable) { "Audio error" }
-        pool.shutdownNow()
+        val (errV, errA) = try {
+            val ev = try { fV.get() } catch (_: Throwable) { "Video error" }
+            val ea = try { fA.get() } catch (_: Throwable) { "Audio error" }
+            ev to ea
+        } finally {
+            pool.shutdownNow()
+        }
 
         if (cancelFlag.get() || pauseFlag.get()) return null
         if (errV != null || errA != null || !vFile.exists() || !aFile.exists()) return null

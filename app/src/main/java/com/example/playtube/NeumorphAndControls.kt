@@ -579,6 +579,11 @@ class NativeVideoControlsOverlay(
         }
     }
 
+    override fun onDetachedFromWindow() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDetachedFromWindow()
+    }
+
     fun showTemporarily() = setControlsVisible(true)
     fun hideImmediately() {
         controlsVisible = false

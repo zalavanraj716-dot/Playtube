@@ -137,7 +137,7 @@ class CircularDownloadButton(ctx: Context) : FrameLayout(ctx) {
             if (progress <= 0) {
                 val spinAngle = ((android.os.SystemClock.uptimeMillis() % 1100L) / 1100f) * 360f
                 canvas.drawArc(rect, spinAngle - 90f, 95f, false, arcPaint)
-                if (visibility == VISIBLE) postInvalidateOnAnimation()
+                if (visibility == VISIBLE && isAttachedToWindow) postInvalidateOnAnimation()
             } else {
                 val sweepAngle = (360f * progress / 100f).coerceAtLeast(12f)
                 canvas.drawArc(rect, -90f, sweepAngle, false, arcPaint)
@@ -243,11 +243,14 @@ class DownloadHubPanelView(
     private var lastDoneCount = 0
 
     private val busListener: () -> Unit = {
-        refreshDownloads()
-        val curDone = DownloadProgressBus.getRecentDownloads().count { it.done }
-        if (curDone != lastDoneCount) {
-            lastDoneCount = curDone
-            scanSavedDownloadsAsync()
+        mainHandler.post {
+            if (!isAttachedToWindow) return@post
+            refreshDownloads()
+            val curDone = DownloadProgressBus.getRecentDownloads().count { it.done }
+            if (curDone != lastDoneCount) {
+                lastDoneCount = curDone
+                scanSavedDownloadsAsync()
+            }
         }
     }
 

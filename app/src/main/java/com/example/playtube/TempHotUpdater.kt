@@ -401,6 +401,7 @@ object TempHotUpdater {
             statusTitle.text = "Fetching temporary patch..."
             statusDesc.text = "Checking only changed configs from GitHub..."
             TempPatchManager.applyRemotePatch(ctx) { ok, ver, bytes, log, err ->
+                if (!dialog.isShowing) return@applyRemotePatch
                 progBar.visibility = View.GONE
                 if (ok) {
                     statusTitle.text = "Applied Patch v$ver (${TempPatchManager.formatKb(bytes)}) ✓"
@@ -424,6 +425,7 @@ object TempHotUpdater {
             statusTitle.text = "Updating download engine..."
             statusDesc.text = "Downloading only ~2 MB extractor patch..."
             YtDlpEngine.updateManualAsync(ctx) { updated ->
+                if (!dialog.isShowing) return@updateManualAsync
                 progBar.visibility = View.GONE
                 statusTitle.text = if (updated) "Engine Updated (~2 MB) ✓" else "Engine Already Up to Date ✓"
                 statusDesc.text = if (updated) "Download engine refreshed without reinstalling APK." else "You already have the latest download engine."
@@ -496,6 +498,7 @@ object TempHotUpdater {
                         conn?.disconnect()
                     }
                     mainHandler.post {
+                        if (!dialog.isShowing) return@post
                         progBar.visibility = View.GONE
                         statusTitle.text = msg
                         if (apkUrl.isNotBlank()) {

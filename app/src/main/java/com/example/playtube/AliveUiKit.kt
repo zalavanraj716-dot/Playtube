@@ -92,6 +92,11 @@ class SquashToggleSwitch(ctx: Context) : View(ctx) {
         }
     }
 
+    override fun onDetachedFromWindow() {
+        anim?.cancel()
+        super.onDetachedFromWindow()
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(dpF(54f).toInt(), dpF(30f).toInt())
     }
@@ -169,6 +174,11 @@ class HoldToConfirmButton(
     }
     private val rect = RectF()
     private val clipPath = Path()
+
+    override fun onDetachedFromWindow() {
+        fillAnim?.cancel()
+        super.onDetachedFromWindow()
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)

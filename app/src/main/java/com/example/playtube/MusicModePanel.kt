@@ -2057,6 +2057,8 @@ class MusicModeView(
 
         posTv = TextView(ctx).apply { text = "0:00"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
         durTv = TextView(ctx).apply {
+            isClickable = true
+            setPadding(dp(6), dp(2), dp(2), dp(2))
             setOnClickListener {
                 showRemainingTime = !showRemainingTime
                 IconMicroAnim.softPop(this)

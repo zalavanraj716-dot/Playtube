@@ -1752,7 +1752,7 @@ object DownloadSheet {
 
         fun launchDownload(opt: DownloadOption) {
             val info = resolvedInfo ?: return
-            val customTitle = titleInput.text?.toString()?.trim().orEmpty().ifBlank { info.title }
+            val customTitle = titleInput.text?.toString()?.trim().orEmpty().replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { info.title }
             dialog.dismiss()
             MediaDownloadManager.startDownload(
                 ctx = ctx,
