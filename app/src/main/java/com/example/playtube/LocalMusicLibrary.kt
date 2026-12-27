@@ -1325,7 +1325,7 @@ class LocalMusicPanelView(
             AppTheme.attachBounce(this)
             setOnClickListener {
                 val list = currentDisplayedSongs()
-                if (list.isNotEmpty()) onSongClick(list.first(), list)
+                if (list.isNotEmpty()) onSongSelected(list.first(), list)
             }
         }
         btnShuffleAll = TextView(ctx).apply {
@@ -1335,7 +1335,7 @@ class LocalMusicPanelView(
             AppTheme.attachBounce(this)
             setOnClickListener {
                 val list = currentDisplayedSongs().shuffled()
-                if (list.isNotEmpty()) onSongClick(list.first(), list)
+                if (list.isNotEmpty()) onSongSelected(list.first(), list)
             }
         }
         btnSortMode = TextView(ctx).apply {
@@ -1563,7 +1563,7 @@ class LocalMusicPanelView(
     private fun applyFilter() {
         val filtered = currentDisplayList()
         val allowReorder = filterText.isBlank() && activeSortMode == "Custom"
-        var outList = filtered, allowReorder = allowReorder
+        var outList = filtered
         if (musicSubTab == "favs") {
             outList = outList.filter { LocalMusicFavStore.isFav(context, it.id) }
         } else if (musicSubTab == "folders") {
@@ -1575,7 +1575,7 @@ class LocalMusicPanelView(
             else -> outList
         }
         lastFilteredSongs = outList
-        adapter.submit(outList)
+        adapter.submit(outList, allowReorder = allowReorder && musicSubTab == "songs" && sortMode == 0)
         if (filtered.isEmpty()) {
             recycler.visibility = View.GONE
             emptyBox.visibility = View.VISIBLE
