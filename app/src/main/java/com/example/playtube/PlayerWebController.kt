@@ -1164,6 +1164,18 @@ object AudioOutputSheet {
         }
     }
 
+    @Suppress("DEPRECATION")
+    fun resetToDefault(ctx: Context) {
+        try {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                am.clearCommunicationDevice()
+            } else {
+                am.isSpeakerphoneOn = false
+            }
+        } catch (_: Throwable) {}
+    }
+
     fun show(ctx: Context, onDismiss: () -> Unit = {}) {
         val p = AppTheme.of(ctx)
         fun dp(v: Int) = AppTheme.dp(ctx, v)
