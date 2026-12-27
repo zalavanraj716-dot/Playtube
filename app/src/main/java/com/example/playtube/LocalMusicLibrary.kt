@@ -1094,6 +1094,18 @@ class LocalMusicPanelView(
     private var activeSortMode = "Custom"
     private var activePlayingId = -1L
 
+    private var musicSubTab: String = "songs"
+    private var sortMode: Int = 0
+    private var lastFilteredSongs: List<LocalSong> = emptyList()
+    private lateinit var subTabBar: LinearLayout
+    private lateinit var tabSongsBtn: TextView
+    private lateinit var tabFoldersBtn: TextView
+    private lateinit var tabFavsBtn: TextView
+    private lateinit var quickActionRow: LinearLayout
+    private lateinit var btnPlayAll: TextView
+    private lateinit var btnShuffleAll: TextView
+    private lateinit var btnSortMode: TextView
+
     init {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -1278,6 +1290,68 @@ class LocalMusicPanelView(
         }
         emptyBox.addView(emptyMsgTv); emptyBox.addView(btnGrantPerm)
 
+        subTabBar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply {
+                leftMargin = dp(12); rightMargin = dp(12); bottomMargin = dp(8)
+            }
+        }
+        fun mkSubTab(label: String, key: String) = TextView(ctx).apply {
+            text = label; textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                musicSubTab = key
+                refreshSubTabUi()
+                applyFilter()
+            }
+        }
+        tabSongsBtn = mkSubTab("Songs", "songs")
+        tabFoldersBtn = mkSubTab("Folders", "folders")
+        tabFavsBtn = mkSubTab("Favorites", "favs")
+        subTabBar.addView(tabSongsBtn); subTabBar.addView(tabFoldersBtn); subTabBar.addView(tabFavsBtn)
+        contentBox.addView(subTabBar)
+
+        quickActionRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        btnPlayAll = TextView(ctx).apply {
+            text = "▶  Play All"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(7) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                val list = currentDisplayedSongs()
+                if (list.isNotEmpty()) onSongClick(list.first(), list)
+            }
+        }
+        btnShuffleAll = TextView(ctx).apply {
+            text = "Shuffle"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(7) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                val list = currentDisplayedSongs().shuffled()
+                if (list.isNotEmpty()) onSongClick(list.first(), list)
+            }
+        }
+        btnSortMode = TextView(ctx).apply {
+            text = "Sort: New"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                sortMode = (sortMode + 1) % 3
+                btnSortMode.text = when (sortMode) { 1 -> "Sort: A-Z"; 2 -> "Sort: Artist"; else -> "Sort: New" }
+                applyFilter()
+            }
+        }
+        quickActionRow.addView(btnPlayAll); quickActionRow.addView(btnShuffleAll); quickActionRow.addView(btnSortMode)
+        contentBox.addView(quickActionRow)
+
         contentBox.addView(recycler); contentBox.addView(emptyBox)
         col.addView(contentBox)
         addView(col)
@@ -1333,6 +1407,12 @@ class LocalMusicPanelView(
         }
         if (canReorder && pos in 0 until total - 1) {
             addRow(UiIcons.arrowDown(dp(16), p.textPrimary), "Move Down") { adapter.swapItems(pos, pos + 1) }
+        }
+        val isFavNow = LocalMusicFavStore.isFav(context, song.id)
+        addRow(UiIcons.heart(dp(16), if (isFavNow) Color.parseColor("#FF3B5C") else p.textPrimary, isFavNow), if (isFavNow) "Remove from Favorites" else "Add to Favorites") {
+            val now = LocalMusicFavStore.toggle(context, song.id)
+            Toast.makeText(context, if (now) "Added to Music Favorites" else "Removed from Favorites", Toast.LENGTH_SHORT).show()
+            if (musicSubTab == "favs") { applyFilter() }
         }
         addRow(AppIcons.share(dp(16), p.textPrimary), "Share Audio") {
             try {
@@ -1483,7 +1563,19 @@ class LocalMusicPanelView(
     private fun applyFilter() {
         val filtered = currentDisplayList()
         val allowReorder = filterText.isBlank() && activeSortMode == "Custom"
-        adapter.submit(filtered, allowReorder = allowReorder)
+        var outList = filtered, allowReorder = allowReorder
+        if (musicSubTab == "favs") {
+            outList = outList.filter { LocalMusicFavStore.isFav(context, it.id) }
+        } else if (musicSubTab == "folders") {
+            outList = outList.sortedWith(compareByDescending<LocalSong> { it.album.contains("PlayTube", true) }.thenBy { it.album.lowercase(java.util.Locale.US) })
+        }
+        outList = when (sortMode) {
+            1 -> outList.sortedBy { it.title.lowercase(java.util.Locale.US) }
+            2 -> outList.sortedBy { it.artist.lowercase(java.util.Locale.US) }
+            else -> outList
+        }
+        lastFilteredSongs = outList
+        adapter.submit(outList)
         if (filtered.isEmpty()) {
             recycler.visibility = View.GONE
             emptyBox.visibility = View.VISIBLE
@@ -1499,7 +1591,30 @@ class LocalMusicPanelView(
         }
     }
 
+    private fun currentDisplayedSongs(): List<LocalSong> =
+        if (lastFilteredSongs.isNotEmpty()) lastFilteredSongs else masterSongs
+
+    private fun refreshSubTabUi() {
+        val p = AppTheme.of(context)
+        if (!::subTabBar.isInitialized) return
+        subTabBar.background = NeumorphStyle.inset(dp(15).toFloat(), p.isDark)
+        fun style(tv: TextView, sel: Boolean) {
+            tv.setTextColor(if (sel) Color.parseColor("#6366F1") else p.textSecondary)
+            tv.background = if (sel) NeumorphStyle.raised(dp(12).toFloat(), p.isDark) else null
+        }
+        style(tabSongsBtn, musicSubTab == "songs")
+        style(tabFoldersBtn, musicSubTab == "folders")
+        style(tabFavsBtn, musicSubTab == "favs")
+        btnPlayAll.background = NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
+        btnPlayAll.setTextColor(Color.parseColor("#6366F1"))
+        btnShuffleAll.background = NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
+        btnShuffleAll.setTextColor(p.textPrimary)
+        btnSortMode.background = NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
+        btnSortMode.setTextColor(p.textSecondary)
+    }
+
     fun applyTheme() {
+        refreshSubTabUi()
         val p = AppTheme.of(context)
         setBackgroundColor(p.bg)
         heroCard.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
@@ -1558,5 +1673,25 @@ object ExternalSongFactory {
         if (rawName.isBlank()) rawName = uri.lastPathSegment?.substringAfterLast('/') ?: "Audio Track"
         val cleanTitle = rawName.substringBeforeLast('.').ifBlank { rawName }
         return LocalSong(id = uri.toString().hashCode().toLong(), title = cleanTitle, artist = "PlayTube Audio", album = "PlayTube", durationMs = 0L, contentUri = uri, albumArtUri = null, dateAdded = 0L, folderPath = "", displayName = rawName)
+    }
+}
+
+
+object LocalMusicFavStore {
+    private const val PREF = "playtube_local_music_favs"
+    private const val KEY = "fav_song_ids"
+
+    private fun read(ctx: Context): HashSet<Long> {
+        val raw = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY, "") ?: ""
+        return raw.split(',').mapNotNull { it.trim().toLongOrNull() }.toHashSet()
+    }
+
+    fun isFav(ctx: Context, id: Long): Boolean = id in read(ctx)
+
+    fun toggle(ctx: Context, id: Long): Boolean {
+        val s = read(ctx)
+        val nowFav = if (id in s) { s.remove(id); false } else { s.add(id); true }
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, s.joinToString(",")).apply()
+        return nowFav
     }
 }

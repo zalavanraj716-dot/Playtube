@@ -72,10 +72,13 @@ object NeumorphStyle {
             setStroke(1, subtleEdge)
         }
 
+        val d = android.content.res.Resources.getSystem().displayMetrics.density
+        val hi = (1.6f * d).toInt().coerceIn(2, 6)
+        val in2 = (1.1f * d).toInt().coerceIn(2, 4)
         return LayerDrawable(arrayOf(shadow, highlight, face)).apply {
-            setLayerInset(0, 3, 3, 0, 0)
-            setLayerInset(1, 0, 0, 3, 3)
-            setLayerInset(2, 2, 2, 2, 2)
+            setLayerInset(0, hi, hi, 0, 0)
+            setLayerInset(1, 0, 0, hi, hi)
+            setLayerInset(2, in2, in2, in2, in2)
         }
     }
 
@@ -119,10 +122,13 @@ object NeumorphStyle {
         ).apply {
             shape = GradientDrawable.OVAL
         }
+        val d = android.content.res.Resources.getSystem().displayMetrics.density
+        val hi = (1.6f * d).toInt().coerceIn(2, 6)
+        val in2 = (1.1f * d).toInt().coerceIn(2, 4)
         return LayerDrawable(arrayOf(shadow, highlight, face)).apply {
-            setLayerInset(0, 3, 3, 0, 0)
-            setLayerInset(1, 0, 0, 3, 3)
-            setLayerInset(2, 2, 2, 2, 2)
+            setLayerInset(0, hi, hi, 0, 0)
+            setLayerInset(1, 0, 0, hi, hi)
+            setLayerInset(2, in2, in2, in2, in2)
         }
     }
 

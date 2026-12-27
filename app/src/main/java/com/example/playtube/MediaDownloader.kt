@@ -1246,10 +1246,45 @@ object MediaDownloadManager {
                         }
                     }
                 } else {
-                    // YouTube: Fast android_vr/ios 12-fragment yt-dlp -> backup yt-dlp -> Native Cobalt + 8-Thread IDM!
-                    outFile = try {
-                        runYtDlpDownload(useFastMobileClient = true)
-                    } catch (firstErr: Throwable) {
+                    // PRIORITY 1: 100% Native Kotlin Innertube + 8-Thread IDM + Android MediaMuxer (2-6 sec, zero Python!)
+                    val fastVidId = videoId.ifBlank { YoutubeStreamExtractor.extractYouTubeId(resolvedUrl) }
+                    if (fastVidId.length == 11) {
+                        pushState(0, 0.0, finalTotalMb, "", "", "Turbo IDM connecting...", "Connecting 8-Thread Native Turbo Engine...", done = false, failed = false)
+                        outFile = FastNativeDownloader.downloadYouTubeFast(
+                            ctx = appCtx,
+                            videoId = fastVidId,
+                            title = safeTitle,
+                            artist = cleanArtist,
+                            thumbUrl = thumbUrl,
+                            opt = opt,
+                            jobDir = jobDir,
+                            cancelFlag = myCancelFlag,
+                            pauseFlag = myPauseFlag
+                        ) { p, dlB, totB, spdBps, etaSec, stage ->
+                            lastKnownPct = p
+                            val dlMb = dlB / (1024.0 * 1024.0)
+                            val totMb = totB / (1024.0 * 1024.0)
+                            if (totMb > 0.0) finalTotalMb = totMb
+                            val remMb = (totMb - dlMb).coerceAtLeast(0.0)
+                            val spdStr = formatSpeedBps(spdBps)
+                            val etaStr = formatEta(etaSec)
+                            val spdPart = if (spdStr.isNotBlank()) " • $spdStr" else ""
+                            val etaPart = if (etaStr.isNotBlank()) " • $etaStr left" else ""
+                            val shortLine = if (p >= 95) "$p% • $stage"
+                            else if (totMb > 0.0) "$p% • ${formatMb(dlMb)} / ${formatMb(totMb)} (${formatMb(remMb)} left)"
+                            else "$p% • $stage$spdPart"
+                            val fullLine = if (p >= 95) "$stage"
+                            else if (totMb > 0.0) "$stage: ${formatMb(dlMb)} / ${formatMb(totMb)}\nRemaining: ${formatMb(remMb)}$spdPart$etaPart"
+                            else "$stage...$spdPart"
+                            pushState(p, dlMb, totMb, spdStr, etaStr, shortLine, fullLine, done = false, failed = false)
+                        }
+                    }
+
+                    // PRIORITY 2 fallback (only if native Innertube couldn't extract special video)
+                    if (outFile == null && !myCancelFlag.get() && !myPauseFlag.get()) {
+                        outFile = try {
+                            runYtDlpDownload(useFastMobileClient = true)
+                        } catch (firstErr: Throwable) {
                         if (myCancelFlag.get()) { errMsg = "Cancelled"; throw IllegalStateException(errMsg) }
                         errMsg = firstErr.message?.lines()?.lastOrNull { it.isNotBlank() }?.take(70) ?: "yt-dlp error"
                         var backup: File? = null
@@ -1270,6 +1305,7 @@ object MediaDownloadManager {
                             }
                         }
                         backup
+                        }
                     }
                 }
 
@@ -1487,7 +1523,7 @@ object DownloadSheet {
         return try {
             val st = android.os.StatFs(Environment.getDataDirectory().path)
             val gb = st.availableBytes / (1024.0 * 1024.0 * 1024.0)
-            String.format(Locale.US, "Free space: %.1f GB", gb)
+            String.format(Locale.US, "Free %.1f GB", gb)
         } catch (_: Throwable) {
             ""
         }
@@ -1546,19 +1582,20 @@ object DownloadSheet {
         fun dp(v: Int) = AppTheme.dp(ctx, v)
         val dialog = Dialog(ctx)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
 
         var resolvedInfo: ResolvedMediaInfo? = null
-        var selectedOption: DownloadOption? = null
-        var activeTabMode = "video"
+        var activeTabMode = "audio"
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false; clipToPadding = false
+            isFocusable = true
+            isFocusableInTouchMode = true
             setPadding(dp(15), dp(14), dp(15), dp(14))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(26).toFloat(), dp(1), p.isDark)
+            background = NeumorphStyle.raised(dp(26).toFloat(), p.isDark)
         }
 
-        // Top Header: "Download / Adjust download" + Refresh + Primary Download Pill
+        // Clean Matte Header: Title + Host + Close (×)
         val hdr = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
@@ -1567,29 +1604,130 @@ object DownloadSheet {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(ctx).apply {
-                text = "Download"; textSize = 18f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                text = "Turbo Download"; textSize = 17f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
             })
             addView(TextView(ctx).apply {
-                text = "Adjust download • ${UriHostHelper.hostLabel(cleanUrl)}"
+                text = "${UriHostHelper.hostLabel(cleanUrl)} • 8-Thread IDM"
                 textSize = 11f; setTextColor(p.textSecondary)
             })
         }
-        val btnUpd = ImageView(ctx).apply {
+        hdr.addView(hdrCol)
+        if (onPlayInApp != null && YoutubeStreamExtractor.isYouTubeUrl(cleanUrl)) {
+            hdr.addView(ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(AppIcons.play(dp(17), p.textPrimary))
+                background = FluidTransitions.borderlessBg(ctx)
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(2) }
+                AppTheme.attachBounce(this)
+                setOnClickListener { dialog.dismiss(); onPlayInApp(cleanUrl) }
+            })
+        }
+        hdr.addView(ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(ExtraIcons.refresh(dp(17), p.textPrimary))
+            setImageDrawable(AppIcons.close(dp(17), p.textSecondary))
             background = FluidTransitions.borderlessBg(ctx)
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            AppTheme.attachBounce(this)
+            setOnClickListener { dialog.dismiss() }
+        })
+        root.addView(hdr)
+
+        // Compact Thumbnail + Non-Intrusive Rename Field (won't pop keyboard automatically!)
+        val metaCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(9), dp(8), dp(10), dp(8))
+            background = NeumorphStyle.inset(dp(16).toFloat(), p.isDark)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        val thumb = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(NeumorphStyle.cardColor(p.isDark))
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(10).toFloat()) }
+            }
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(38)).apply { marginEnd = dp(10) }
+        }
+        val initThumb = hintThumb.ifBlank { if (detectedVid.length == 11) "https://i.ytimg.com/vi/$detectedVid/hqdefault.jpg" else "" }
+        if (initThumb.isNotBlank()) ThumbLoader.load(initThumb, thumb)
+        else { thumb.scaleType = ImageView.ScaleType.CENTER; thumb.setImageDrawable(UiIcons.video(dp(18), p.textSecondary)) }
+
+        val titleInput = android.widget.EditText(ctx).apply {
+            setText(hintTitle.ifBlank { "Loading title..." })
+            textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            setHintTextColor(p.textMuted); hint = "File name"
+            background = null; isSingleLine = true; setPadding(0, dp(2), 0, dp(2))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        metaCard.addView(thumb); metaCard.addView(titleInput)
+        root.addView(metaCard)
+
+        // Clean Matte Segmented Tab Bar: Audio | Video (| File)
+        val segTrack = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = NeumorphStyle.inset(dp(16).toFloat(), p.isDark)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(10) }
+        }
+        fun makeSegBtn(label: String): TextView = TextView(ctx).apply {
+            text = label; textSize = 12.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            AppTheme.attachBounce(this)
+        }
+        val btnTabAudio = makeSegBtn("Audio")
+        val btnTabVideo = makeSegBtn("Video")
+        val btnTabFile = makeSegBtn("File").apply { visibility = View.GONE }
+        segTrack.addView(btnTabAudio); segTrack.addView(btnTabVideo); segTrack.addView(btnTabFile)
+        root.addView(segTrack)
+
+        val loadingBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            setPadding(dp(8), dp(22), dp(8), dp(22))
+            addView(ProgressBar(ctx).apply { layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) } })
+            addView(TextView(ctx).apply { text = "Fetching Turbo formats..."; textSize = 12.5f; setTextColor(p.textSecondary) })
+        }
+        root.addView(loadingBox)
+
+        val optionsCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false; clipToPadding = false
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+        }
+        val optionsScroll = ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
+            addView(optionsCol)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        root.addView(optionsScroll)
+
+        // Clean Footer: Save Path + Free Space + 1-Tap Copy
+        val footerRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(0))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        val storageInfoTv = TextView(ctx).apply {
+            text = formatFreeSpace(); textSize = 10.5f; setTextColor(p.textSecondary)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val copyLinkBtn = TextView(ctx).apply {
+            text = "Copy Link"; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#6366F1"))
+            setPadding(dp(8), dp(4), dp(6), dp(4))
             AppTheme.attachBounce(this)
             setOnClickListener {
-                IconMicroAnim.spin360(this)
-                Toast.makeText(ctx, "Updating yt-dlp engine...", Toast.LENGTH_SHORT).show()
-                YtDlpEngine.updateManualAsync(ctx) { updated ->
-                    Toast.makeText(ctx, if (updated) "yt-dlp engine updated!" else "Engine is up to date", Toast.LENGTH_SHORT).show()
-                }
+                try {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("PlayTube Link", cleanUrl))
+                    text = "Copied! ✓"
+                    postDelayed({ text = "Copy Link" }, 1400L)
+                } catch (_: Throwable) {}
             }
         }
+        footerRow.addView(storageInfoTv); footerRow.addView(copyLinkBtn)
+        root.addView(footerRow)
 
-        lateinit var titleInput: android.widget.EditText
         fun launchDownload(opt: DownloadOption) {
             val info = resolvedInfo ?: return
             val customTitle = titleInput.text?.toString()?.trim().orEmpty().ifBlank { info.title }
@@ -1607,250 +1745,74 @@ object DownloadSheet {
             }
         }
 
-        val btnTopDownload = IconPillButton(ctx, "Download") {
-            val opt = selectedOption
-            if (opt != null) launchDownload(opt)
-            else Toast.makeText(ctx, "Loading qualities...", Toast.LENGTH_SHORT).show()
-        }.apply {
-            setPadding(dp(13), dp(8), dp(14), dp(8))
-            update(
-                UiIcons.download(dp(15), Color.WHITE),
-                "Download",
-                Color.WHITE,
-                GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(Color.parseColor("#3B82F6"), Color.parseColor("#6366F1"))
-                ).apply { cornerRadius = dp(18).toFloat() }
-            )
-        }
-        hdr.addView(hdrCol)
-        if (onPlayInApp != null && YoutubeStreamExtractor.isYouTubeUrl(cleanUrl)) {
-            hdr.addView(ImageView(ctx).apply {
-                scaleType = ImageView.ScaleType.CENTER
-                setImageDrawable(AppIcons.play(dp(18), p.textPrimary))
-                background = FluidTransitions.borderlessBg(ctx)
-                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(4) }
-                AppTheme.attachBounce(this)
-                setOnClickListener { dialog.dismiss(); onPlayInApp(cleanUrl) }
-            })
-        }
-        hdr.addView(btnUpd)
-        hdr.addView(btnTopDownload)
-        root.addView(hdr)
-
-        // YTDLnis-style Audio | Video Animated Tab Strip
-        val tabStrip = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
-        }
-        fun makeTabCol(label: String): Pair<LinearLayout, Pair<TextView, View>> {
-            val col = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(10), dp(4), dp(10), dp(2))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(14) }
-                AppTheme.attachBounce(this)
-            }
-            val tv = TextView(ctx).apply {
-                text = label; textSize = 13.5f; setTypeface(null, Typeface.BOLD)
-            }
-            val line = View(ctx).apply {
-                background = GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(Color.parseColor("#3B82F6")) }
-                layoutParams = LinearLayout.LayoutParams(dp(32), dp(3)).apply { topMargin = dp(4) }
-            }
-            col.addView(tv); col.addView(line)
-            return col to (tv to line)
-        }
-        val (tabAudioCol, tabAudioPair) = makeTabCol("Audio")
-        val (tabVideoCol, tabVideoPair) = makeTabCol("Video")
-        val (tabFileCol, tabFilePair) = makeTabCol("File")
-        tabFileCol.visibility = View.GONE
-        tabStrip.addView(tabAudioCol); tabStrip.addView(tabVideoCol); tabStrip.addView(tabFileCol)
-        root.addView(tabStrip)
-
-        // Editable Title + Thumbnail Card (rename before download!)
-        val metaCard = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(9), dp(7), dp(10), dp(7))
-            background = NeumorphStyle.inset(dp(15).toFloat(), p.isDark)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
-        }
-        val thumb = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(Color.parseColor("#181A26"))
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(9).toFloat()) }
-            }
-            clipToOutline = true
-            layoutParams = LinearLayout.LayoutParams(dp(58), dp(38)).apply { marginEnd = dp(9) }
-        }
-        val initThumb = hintThumb.ifBlank { if (detectedVid.length == 11) "https://i.ytimg.com/vi/$detectedVid/hqdefault.jpg" else "" }
-        if (initThumb.isNotBlank()) ThumbLoader.load(initThumb, thumb)
-        else { thumb.scaleType = ImageView.ScaleType.CENTER; thumb.setImageDrawable(UiIcons.video(dp(19), Color.WHITE)) }
-
-        val titleWrap = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        titleWrap.addView(TextView(ctx).apply {
-            text = "Title (tap to rename)"; textSize = 9.5f; setTextColor(p.textMuted)
-        })
-        titleInput = android.widget.EditText(ctx).apply {
-            setText(hintTitle.ifBlank { "Fetching title..." })
-            textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
-            background = null; isSingleLine = true; setPadding(0, dp(1), 0, 0)
-        }
-        titleWrap.addView(titleInput)
-        metaCard.addView(thumb); metaCard.addView(titleWrap)
-        root.addView(metaCard)
-
-        // Free Space & Save Path info line
-        val storageInfoTv = TextView(ctx).apply {
-            text = formatFreeSpace()
-            textSize = 10.5f; setTextColor(p.textSecondary)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
-        }
-        root.addView(storageInfoTv)
-
-        val loadingBox = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            setPadding(dp(8), dp(16), dp(8), dp(16))
-            addView(ProgressBar(ctx).apply { layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) } })
-            addView(TextView(ctx).apply { text = "Scanning HD Video & Audio formats..."; textSize = 12f; setTextColor(p.textSecondary) })
-        }
-        root.addView(loadingBox)
-
-        val optionsCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-        val optionsScroll = ScrollView(ctx).apply {
-            addView(optionsCol)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            visibility = View.GONE
-        }
-        root.addView(optionsScroll)
-
-        // Bottom URL Copy Pill ("Copied! ✓" micro-interaction!)
-        val urlPill = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(if (p.isDark) Color.parseColor("#18FFFFFF") else Color.parseColor("#ECF2FC"))
-            }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
-            AppTheme.attachBounce(this)
-        }
-        val urlTextTv = TextView(ctx).apply {
-            text = cleanUrl; textSize = 10.5f; setTextColor(Color.parseColor("#3B82F6"))
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
-        }
-        val copyTagTv = TextView(ctx).apply {
-            text = "Copy"; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
-        }
-        urlPill.addView(urlTextTv); urlPill.addView(copyTagTv)
-        urlPill.setOnClickListener {
-            try {
-                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("PlayTube Link", cleanUrl))
-                copyTagTv.text = "Copied! ✓"
-                copyTagTv.setTextColor(Color.parseColor("#10B981"))
-                IconMicroAnim.softPop(copyTagTv)
-                copyTagTv.postDelayed({ copyTagTv.text = "Copy"; copyTagTv.setTextColor(p.textSecondary) }, 1500L)
-            } catch (_: Throwable) {}
-        }
-        root.addView(urlPill)
-
         fun renderTabOptions() {
             val info = resolvedInfo ?: return
             val fileOpts = info.options.filter { it.formatSelector == "__DIRECT_IDM__" && !it.isAudio && !it.mimeType.startsWith("video/") }
             val audioOpts = info.options.filter { it.isAudio }
             val videoOpts = info.options.filter { !it.isAudio && it !in fileOpts }
 
-            tabFileCol.visibility = if (fileOpts.isNotEmpty()) View.VISIBLE else View.GONE
-            tabAudioCol.visibility = if (audioOpts.isNotEmpty()) View.VISIBLE else View.GONE
-            tabVideoCol.visibility = if (videoOpts.isNotEmpty()) View.VISIBLE else View.GONE
+            btnTabFile.visibility = if (fileOpts.isNotEmpty()) View.VISIBLE else View.GONE
+            btnTabAudio.visibility = if (audioOpts.isNotEmpty()) View.VISIBLE else View.GONE
+            btnTabVideo.visibility = if (videoOpts.isNotEmpty()) View.VISIBLE else View.GONE
 
-            val accentBlue = Color.parseColor("#3B82F6")
-            fun styleTab(pair: Pair<TextView, View>, sel: Boolean) {
-                pair.first.setTextColor(if (sel) accentBlue else p.textSecondary)
-                pair.second.visibility = if (sel) View.VISIBLE else View.INVISIBLE
-                if (sel) {
-                    pair.second.scaleX = 0.25f
-                    pair.second.animate().scaleX(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.8f)).start()
-                }
+            fun styleSeg(tv: TextView, sel: Boolean) {
+                tv.setTextColor(if (sel) Color.parseColor("#6366F1") else p.textSecondary)
+                tv.background = if (sel) NeumorphStyle.raised(dp(12).toFloat(), p.isDark) else null
             }
-            styleTab(tabAudioPair, activeTabMode == "audio")
-            styleTab(tabVideoPair, activeTabMode == "video")
-            styleTab(tabFilePair, activeTabMode == "file")
+            styleSeg(btnTabAudio, activeTabMode == "audio")
+            styleSeg(btnTabVideo, activeTabMode == "video")
+            styleSeg(btnTabFile, activeTabMode == "file")
 
             val list = when (activeTabMode) {
                 "audio" -> audioOpts
                 "file" -> fileOpts
                 else -> videoOpts
             }
-            if (selectedOption !in list) selectedOption = list.firstOrNull()
-
             val dirLbl = when (activeTabMode) {
                 "audio" -> "Music/PlayTube"
                 "file" -> "Downloads/PlayTube"
                 else -> "Movies/PlayTube"
             }
             val freeTxt = formatFreeSpace()
-            storageInfoTv.text = if (freeTxt.isNotEmpty()) "Save to: $dirLbl  •  $freeTxt" else "Save to: $dirLbl"
+            storageInfoTv.text = if (freeTxt.isNotEmpty()) "$dirLbl • $freeTxt" else dirLbl
 
             optionsCol.removeAllViews()
+            val maxListH = UiIcons.compactDialogMaxHeight(ctx).coerceAtMost(dp(250))
             optionsScroll.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                if (list.size > 4) UiIcons.compactDialogMaxHeight(ctx).coerceAtMost(dp(260)) else ViewGroup.LayoutParams.WRAP_CONTENT
+                if (list.size > 4) maxListH else ViewGroup.LayoutParams.WRAP_CONTENT
             )
 
             list.forEach { opt ->
-                val isSel = (opt == selectedOption)
-                val badgeBgColor = when {
-                    opt.isAudio -> Color.parseColor("#386366F1")
-                    opt.formatSelector == "__DIRECT_IDM__" -> Color.parseColor("#3810B981")
-                    else -> Color.parseColor("#383B82F6")
-                }
-                val badgeFgColor = when {
+                val accentCol = when {
                     opt.isAudio -> Color.parseColor("#6366F1")
                     opt.formatSelector == "__DIRECT_IDM__" -> Color.parseColor("#10B981")
                     else -> Color.parseColor("#3B82F6")
                 }
                 val row = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(10), dp(9), dp(10), dp(9))
-                    background = if (isSel) {
-                        GradientDrawable().apply {
-                            cornerRadius = dp(15).toFloat()
-                            setColor(if (p.isDark) Color.parseColor("#2A3B82F6") else Color.parseColor("#DCEBFF"))
-                            setStroke(dp(1), Color.parseColor("#663B82F6"))
-                        }
-                    } else {
-                        PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(15).toFloat(), dp(1), p.isDark)
-                    }
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) }
+                    setPadding(dp(10), dp(10), dp(11), dp(10))
+                    background = NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
                     AppTheme.attachBounce(this)
-                    setOnClickListener {
-                        selectedOption = opt
-                        launchDownload(opt)
-                    }
+                    setOnClickListener { launchDownload(opt) }
                 }
-                // YTDLnis-style Format Badge Square (MP4 / M4A / MP3 / APK)
                 val badge = TextView(ctx).apply {
                     text = opt.ext.uppercase(Locale.US).take(4)
-                    textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(badgeFgColor)
+                    textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(accentCol)
                     gravity = Gravity.CENTER
-                    background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(badgeBgColor) }
-                    layoutParams = LinearLayout.LayoutParams(dp(42), dp(38)).apply { marginEnd = dp(10) }
+                    background = NeumorphStyle.inset(dp(10).toFloat(), p.isDark)
+                    layoutParams = LinearLayout.LayoutParams(dp(42), dp(36)).apply { marginEnd = dp(10) }
                 }
                 val col = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
                     addView(TextView(ctx).apply {
                         text = opt.label; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                     })
                     addView(TextView(ctx).apply {
-                        text = opt.subLabel; textSize = 10f; setTextColor(p.textSecondary)
+                        text = opt.subLabel; textSize = 10.5f; setTextColor(p.textSecondary)
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                     })
                 }
@@ -1858,10 +1820,8 @@ object DownloadSheet {
                 val szText = MediaDownloadManager.formatSize(opt.approxBytes)
                 if (szText.isNotEmpty()) {
                     row.addView(TextView(ctx).apply {
-                        text = szText; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(badgeFgColor)
-                        setPadding(dp(7), dp(3), dp(7), dp(3))
-                        background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(badgeBgColor) }
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+                        text = szText; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(accentCol)
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
                     })
                 }
                 row.addView(ImageView(ctx).apply {
@@ -1873,9 +1833,14 @@ object DownloadSheet {
             }
         }
 
-        tabAudioCol.setOnClickListener { activeTabMode = "audio"; renderTabOptions() }
-        tabVideoCol.setOnClickListener { activeTabMode = "video"; renderTabOptions() }
-        tabFileCol.setOnClickListener { activeTabMode = "file"; renderTabOptions() }
+        btnTabAudio.setOnClickListener { activeTabMode = "audio"; renderTabOptions() }
+        btnTabVideo.setOnClickListener { activeTabMode = "video"; renderTabOptions() }
+        btnTabFile.setOnClickListener { activeTabMode = "file"; renderTabOptions() }
+
+        // Pre-warm FastNativeDownloader cache in background for instant 2s download as soon as user taps!
+        if (detectedVid.length == 11) {
+            Thread { try { FastNativeDownloader.resolveYouTube(detectedVid) } catch (_: Throwable) {} }.start()
+        }
 
         YoutubeStreamExtractor.fetchMediaInfoAndOptions(ctx, cleanUrl, hintTitle, hintArtist, initThumb, fallbackStreamingJson) { info ->
             if (!dialog.isShowing) return@fetchMediaInfoAndOptions
@@ -1886,24 +1851,25 @@ object DownloadSheet {
                 ThumbLoader.load(info.thumbUrl, thumb)
             }
             val hasFile = info.options.any { it.formatSelector == "__DIRECT_IDM__" && !it.isAudio && !it.mimeType.startsWith("video/") }
+            val hasAudio = info.options.any { it.isAudio }
             val hasVideo = info.options.any { !it.isAudio && !(it.formatSelector == "__DIRECT_IDM__" && !it.mimeType.startsWith("video/")) }
             activeTabMode = when {
                 hasFile -> "file"
-                hasVideo -> "video"
-                else -> "audio"
+                hasAudio && !hasVideo -> "audio"
+                else -> "video"
             }
             loadingBox.visibility = View.GONE
             optionsScroll.visibility = View.VISIBLE
-            optionsCol.visibility = View.VISIBLE
             renderTabOptions()
         }
 
-        root.scaleX = 0.90f; root.scaleY = 0.90f; root.alpha = 0f
+        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
-        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(210L).setInterpolator(DecelerateInterpolator(1.9f)).start()
+        root.requestFocus()
+        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.8f)).start()
         return dialog
     }
 }

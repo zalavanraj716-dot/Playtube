@@ -3955,6 +3955,7 @@ private fun openSearchOverlay() {
     }
 
     private fun openDownloadTab() {
+        if (::skeletonFeedView.isInitialized) skeletonFeedView.visibility = View.GONE
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(rootContainer.windowToken, 0)
         swipeRefresh.visibility = View.GONE
         browseHeaderBox.visibility = View.GONE
@@ -4037,6 +4038,7 @@ private fun openSearchOverlay() {
     }
 
     private fun openLocalMusicTab() {
+        if (::skeletonFeedView.isInitialized) skeletonFeedView.visibility = View.GONE
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(rootContainer.windowToken, 0)
         downloadHubPanel.visibility = View.GONE
         swipeRefresh.visibility = View.GONE

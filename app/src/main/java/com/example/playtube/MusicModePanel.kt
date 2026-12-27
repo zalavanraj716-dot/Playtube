@@ -1803,6 +1803,8 @@ class MusicModeView(
     private lateinit var heartsOverlay: FloatingHeartsOverlay
     private lateinit var modeToastPill: TextView
     private var lastFavState: Boolean = false
+    private var lastPosMs: Long = 0L
+    private var lastDurMs: Long = 0L
     private var lastShuffleState: Boolean = false
     private var lastRepeatState: RepeatMode = RepeatMode.OFF
 
@@ -2013,6 +2015,63 @@ class MusicModeView(
             AppTheme.attachBounce(this); setOnClickListener { onClick(this) }
         }
         btnShuffle = makeIconBtn(42) { IconMicroAnim.softPop(it); showModeToast(if (lastShuffleState) "Shuffle OFF" else "Shuffle ON"); onToggleShuffle() }
+        fun attachSkipOrHoldSeek(btn: ImageView, isForward: Boolean, onTapSkip: () -> Unit) {
+            val h = android.os.Handler(android.os.Looper.getMainLooper())
+            var downAt = 0L
+            var holdStarted = false
+            var holdTicks = 0
+            var totalDeltaSec = 0
+            val seekRunnable = object : Runnable {
+                override fun run() {
+                    if (!holdStarted) {
+                        holdStarted = true
+                        holdTicks = 0
+                        totalDeltaSec = 0
+                        btn.animate().scaleX(1.14f).scaleY(1.14f).setDuration(110L).start()
+                    }
+                    holdTicks++
+                    val stepSec = if (holdTicks > 6) 5 else 3
+                    val dir = if (isForward) 1 else -1
+                    totalDeltaSec += stepSec * dir
+                    val dur = lastDurMs.coerceAtLeast(1000L)
+                    val target = (lastPosMs + (stepSec * 1000L * dir)).coerceIn(0L, dur)
+                    lastPosMs = target
+                    onSeekMs(target)
+                    // seekBar updated via live state tick
+                    posTv.text = formatTime(target)
+                    val arrow = if (isForward) "⏩ +" else "⏪ "
+                    showModeToast("$arrow${totalDeltaSec}s  (${formatTime(target)})")
+                    h.postDelayed(this, 190L)
+                }
+            }
+            btn.setOnClickListener(null)
+            btn.setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        downAt = System.currentTimeMillis()
+                        holdStarted = false
+                        v.animate().scaleX(0.86f).scaleY(0.86f).setDuration(85L).start()
+                        h.removeCallbacks(seekRunnable)
+                        h.postDelayed(seekRunnable, 320L)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        h.removeCallbacks(seekRunnable)
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(150L).start()
+                        if (!holdStarted && ev.actionMasked == MotionEvent.ACTION_UP && (System.currentTimeMillis() - downAt) < 420L) {
+                            IconMicroAnim.skipNudge(v, isForward)
+                            onTapSkip()
+                        }
+                        holdStarted = false
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+
         btnPrev = makeIconBtn(52) { IconMicroAnim.skipNudge(it, false); onPrev() }
         btnPlayPause = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
@@ -2021,6 +2080,8 @@ class MusicModeView(
             AppTheme.attachBounce(this); setOnClickListener { IconMicroAnim.playPausePop(this); onPlayPause() }
         }
         btnNext = makeIconBtn(52) { IconMicroAnim.skipNudge(it, true); onNext() }
+        attachSkipOrHoldSeek(btnPrev, false) { onPrev() }
+        attachSkipOrHoldSeek(btnNext, true) { onNext() }
         btnRepeat = makeIconBtn(42) { IconMicroAnim.spin360(it); val nxt = when (lastRepeatState) { RepeatMode.OFF -> "Repeat All"; RepeatMode.ALL -> "Repeat One"; RepeatMode.ONE -> "Repeat OFF" }; showModeToast(nxt); onCycleRepeat() }
 
         ctrlRow.addView(btnShuffle); ctrlRow.addView(btnPrev); ctrlRow.addView(btnPlayPause); ctrlRow.addView(btnNext); ctrlRow.addView(btnRepeat)
@@ -2362,6 +2423,8 @@ class MusicModeView(
         }
 
         lastKnownPlaying = playing
+        lastPosMs = posMs
+        lastDurMs = durMs
         val activeVisible = playing && visibility == VISIBLE
         meshBg.isPlaying = activeVisible
         visualizer.isPlaying = activeVisible
