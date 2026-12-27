@@ -1556,14 +1556,14 @@ class MainActivity : AppCompatActivity() {
         private fun renderSavedSearchHistory() {
         val p = AppTheme.of(this)
         searchSuggestionsBox.removeAllViews()
-        val saved = SearchHistoryStore.getAll(this)
+        val saved = SavedSearchStore.getAll(this)
         val hdr = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(8))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         hdr.addView(TextView(this).apply {
-            text = if (SearchHistoryStore.isEnabled(this@MainActivity)) "Recent Searches (Swipe to delete)" else "Search History is OFF (Settings)"
+            text = if (SavedSearchStore.isEnabled(this@MainActivity)) "Recent Searches (Swipe to delete)" else "Search History is OFF (Settings)"
             textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
@@ -1573,7 +1573,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(8), dp(4), dp(8), dp(4))
                 AppTheme.attachBounce(this)
                 setOnClickListener {
-                    SearchHistoryStore.clear(this@MainActivity)
+                    SavedSearchStore.clear(this@MainActivity)
                     renderSavedSearchHistory()
                 }
             })
@@ -1581,7 +1581,7 @@ class MainActivity : AppCompatActivity() {
         searchSuggestionsBox.addView(hdr)
         if (saved.isEmpty()) {
             searchSuggestionsBox.addView(TextView(this).apply {
-                text = if (SearchHistoryStore.isEnabled(this@MainActivity)) "Your recent searches will appear here." else "Enable Save Search History in Settings to keep searches."
+                text = if (SavedSearchStore.isEnabled(this@MainActivity)) "Your recent searches will appear here." else "Enable Save Search History in Settings to keep searches."
                 textSize = 12.5f; setTextColor(p.textMuted); gravity = Gravity.CENTER
                 setPadding(dp(12), dp(22), dp(12), dp(22))
             })
@@ -1600,7 +1600,7 @@ class MainActivity : AppCompatActivity() {
                     searchInput.setSelection(picked.length)
                 },
                 onDeleted = { removed ->
-                    SearchHistoryStore.remove(this@MainActivity, removed)
+                    SavedSearchStore.remove(this@MainActivity, removed)
                 }
             )
             searchSuggestionsBox.addView(row)
@@ -1782,7 +1782,7 @@ private fun openSearchOverlay() {
     }
 
     private fun runNativeSearch(query: String) {
-        SearchHistoryStore.add(this, query)
+        SavedSearchStore.add(this, query)
         if (::btnExitSearch.isInitialized) btnExitSearch.visibility = View.VISIBLE
         topTitle.text = query; updateChipStyles(animate = false)
         videoAdapter.submit(emptyList())

@@ -121,7 +121,7 @@ object BlockedContentStore {
 }
 
 // 2. Persistent Search History with Settings ON/OFF Toggle
-object SearchHistoryStore {
+object SavedSearchStore {
     private const val PREF = "playtube_search_history_prefs"
     private const val KEY_LIST = "saved_searches_json_v1"
     private const val KEY_ENABLED = "save_search_history_enabled"

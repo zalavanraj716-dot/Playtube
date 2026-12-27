@@ -964,6 +964,8 @@ object MediaDownloadManager {
 
         executor.execute {
             val jobDir = File(appCtx.cacheDir, "ytdl_job_$notifId").apply { mkdirs() }
+            val myCancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+            cancelFlags[notifId] = myCancelFlag
             var ok = false
             var errMsg = "Download error"
             var finalTotalMb = initTotalMb
@@ -984,7 +986,7 @@ object MediaDownloadManager {
                 fun runDirectIdmDownload(directUrl: String, targetExt: String): File? {
                     val destFile = File(jobDir, "media.$targetExt")
                     try { destFile.delete() } catch (_: Exception) {}
-                    val err = IdmTurboDownloader.downloadTurbo(directUrl, destFile, threads = 8) { p, dlB, totB, spdBps, etaSec ->
+                    val err = IdmTurboDownloader.downloadTurbo(directUrl, destFile, threads = 8, cancelFlag = myCancelFlag) { p, dlB, totB, spdBps, etaSec ->
                         val dlMb = dlB / (1024.0 * 1024.0)
                         val totMb = totB / (1024.0 * 1024.0)
                         if (totMb > 0.0) finalTotalMb = totMb
@@ -1161,6 +1163,7 @@ object MediaDownloadManager {
                 }
                 ok = false
             } finally {
+                cancelFlags.remove(notifId)
                 try { jobDir.deleteRecursively() } catch (_: Exception) {}
             }
 
