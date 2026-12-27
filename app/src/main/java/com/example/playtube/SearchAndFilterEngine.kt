@@ -216,14 +216,13 @@ class SwipeToDeleteSearchRow(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(10), dp(10))
-            background = PremiumGlass.squircle(p.cardTop, p.cardBot, p.cardStroke, dp(15).toFloat(), dp(1), p.isDark)
-            PremiumGlass.apply3d(this, 4f, p.isDark)
+            background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(if (p.isDark) Color.parseColor("#14FFFFFF") else Color.parseColor("#F8FFFFFF")) }
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
         fgCard.addView(ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(AppIcons.search(dp(16), p.textSecondary))
+            setImageDrawable(UiIcons.historyClock(dp(18), p.textSecondary))
             layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) }
         })
         fgCard.addView(TextView(ctx).apply {

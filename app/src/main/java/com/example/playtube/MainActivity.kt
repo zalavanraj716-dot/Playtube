@@ -501,7 +501,7 @@ class MainActivity : AppCompatActivity() {
                     musicModeView.bringToFront()
                     waterRippleOverlay.bringToFront()
                 } else {
-                    musicModeView.visibility = View.GONE
+                    FluidTransitions.collapseToBottom(musicModeView)
                     playerContainer.visibility = View.GONE
                     if (!isLocalMiniHidden) {
                         localMiniShadow.visibility = View.VISIBLE; localMiniShadow.bringToFront()
@@ -511,7 +511,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 refreshMusicAndActionUi()
             } else {
-                musicModeView.visibility = View.GONE
+                FluidTransitions.collapseToBottom(musicModeView)
             }
             updatePipParams()
             return
@@ -543,7 +543,7 @@ class MainActivity : AppCompatActivity() {
             popupDockTab.visibility = View.GONE
             popupOverlay.visibility = View.GONE
             watchDetailsPanel.visibility = View.GONE
-            musicModeView.visibility = View.GONE
+            FluidTransitions.collapseToBottom(musicModeView)
             setFsLockUiVisible(false)
             applyFullscreenCutout(false)
             playerContainer.isClickable = false
@@ -559,7 +559,7 @@ class MainActivity : AppCompatActivity() {
         if (isPopupMode) {
             isNativeFullscreen = false
             isMusicMode = false
-            musicModeView.visibility = View.GONE
+            FluidTransitions.collapseToBottom(musicModeView)
             setFsLockUiVisible(false)
             applyFullscreenCutout(false)
             updateWatchPanelLayout(hidePanel = true)
@@ -921,21 +921,21 @@ class MainActivity : AppCompatActivity() {
         topTitle = TextView(this).apply {
             text = "PlayTube"; textSize = 19f; setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { openSearchOverlay() }
+            setOnClickListener { IconMicroAnim.softPop(this); openSearchOverlay() }
         }
 
         btnFavorites = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(8) }
             AppTheme.attachBounce(this)
-            setOnClickListener { openFavoritesSheet() }
+            setOnClickListener { IconMicroAnim.heartPop(this); openFavoritesSheet() }
         }
 
         btnSearch = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             AppTheme.attachBounce(this)
-            setOnClickListener { openSearchOverlay() }
+            setOnClickListener { IconMicroAnim.softPop(this); openSearchOverlay() }
         }
 
         btnSettings = ImageView(this).apply {
@@ -965,8 +965,8 @@ class MainActivity : AppCompatActivity() {
         }
         topBar.addView(btnExitSearch)
         topBar.addView(btnFavorites); topBar.addView(btnSearch); topBar.addView(btnSettings)
-        topBar.setOnClickListener { openSearchOverlay() }
-        logoImg.setOnClickListener { openSearchOverlay() }
+        topBar.setOnClickListener { IconMicroAnim.softPop(this); openSearchOverlay() }
+        logoImg.setOnClickListener { IconMicroAnim.softPop(this); openSearchOverlay() }
         browseHeaderBox.addView(topBar)
 
         chipScroll = HorizontalScrollView(this).apply {
@@ -1227,14 +1227,17 @@ class MainActivity : AppCompatActivity() {
         topTitle.setTextColor(p.textPrimary)
         btnNowPlayingBg.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#FF3B5C"), Color.parseColor("#6366F1"))).apply { shape = GradientDrawable.OVAL; setStroke(dp(1), Color.parseColor("#88FFFFFF")) }
         btnNowPlayingBg.setImageDrawable(UiIcons.musicNote(dp(18), Color.WHITE))
-        btnExitSearch.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(11).toFloat(), dp(1), p.isDark)
-        btnExitSearch.setImageDrawable(AppIcons.close(dp(15), p.textPrimary))
-        PremiumGlass.apply3d(btnExitSearch, 5f, p.isDark)
-        btnFavorites.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
+        btnExitSearch.background = FluidTransitions.borderlessBg(this)
+        btnExitSearch.elevation = 0f
+        btnExitSearch.setImageDrawable(AppIcons.close(dp(18), p.textPrimary))
+        btnFavorites.background = FluidTransitions.borderlessBg(this)
+        btnFavorites.elevation = 0f
         btnFavorites.setImageDrawable(UiIcons.heart(dp(18), Color.parseColor("#FF3B5C"), true))
-        btnSearch.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
+        btnSearch.background = FluidTransitions.borderlessBg(this)
+        btnSearch.elevation = 0f
         btnSearch.setImageDrawable(AppIcons.search(dp(19), p.textPrimary))
-        btnSettings.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
+        btnSettings.background = FluidTransitions.borderlessBg(this)
+        btnSettings.elevation = 0f
         btnSettings.setImageDrawable(AppIcons.settings(dp(19), p.textPrimary))
         chipScroll.setBackgroundColor(Color.TRANSPARENT)
         swipeRefresh.setProgressBackgroundColorSchemeColor(if (p.isDark) Color.parseColor("#20202C") else Color.WHITE)
@@ -1280,17 +1283,14 @@ class MainActivity : AppCompatActivity() {
         btnWatchMinimize.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
         btnWatchDownload.applyTheme()
         PremiumGlass.apply3d(btnWatchDownload, 5.5f, p.isDark)
-        PremiumGlass.apply3d(btnWatchMusic, 5.5f, p.isDark)
-        PremiumGlass.apply3d(btnWatchShare, 5.5f, p.isDark)
-        PremiumGlass.apply3d(btnWatchMinimize, 5.5f, p.isDark)
-        PremiumGlass.apply3d(btnFavorites, 5.5f, p.isDark)
-        PremiumGlass.apply3d(btnSearch, 5.5f, p.isDark)
-        PremiumGlass.apply3d(btnSettings, 5.5f, p.isDark)
-        btnWatchMusic.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
-        btnWatchMusic.setImageDrawable(UiIcons.musicNote(dp(17), p.textPrimary))
-        btnWatchShare.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
-        btnWatchShare.setImageDrawable(AppIcons.share(dp(17), p.textPrimary))
-        btnWatchMinimize.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
+        btnWatchMusic.background = FluidTransitions.borderlessBg(this)
+        btnWatchMusic.elevation = 0f
+        btnWatchMusic.setImageDrawable(UiIcons.musicNote(dp(20), p.textPrimary))
+        btnWatchShare.background = FluidTransitions.borderlessBg(this)
+        btnWatchShare.elevation = 0f
+        btnWatchShare.setImageDrawable(AppIcons.share(dp(20), p.textPrimary))
+        btnWatchMinimize.background = FluidTransitions.borderlessBg(this)
+        btnWatchMinimize.elevation = 0f
         downloadHubPanel.applyTheme()
         localMusicPanel.applyTheme()
         localMiniShadow.background = GradientDrawable(
@@ -2094,7 +2094,7 @@ private fun openSearchOverlay() {
             }
             musicModeView.animate().cancel()
             musicModeView.alpha = 0f; musicModeView.translationY = dp(48).toFloat()
-            musicModeView.visibility = View.VISIBLE
+            FluidTransitions.expandFromBottom(musicModeView)
             musicModeView.bringToFront()
             waterRippleOverlay.bringToFront()
             musicModeView.animate().alpha(1f).translationY(0f).setDuration(250L).setInterpolator(DecelerateInterpolator(2.0f)).start()
@@ -2104,7 +2104,7 @@ private fun openSearchOverlay() {
             musicModeView.animate().cancel()
             musicModeView.animate().alpha(0f).translationY(dp(38).toFloat()).setDuration(190L).setInterpolator(DecelerateInterpolator(1.6f)).withEndAction {
                 if (!isMusicMode) {
-                    musicModeView.visibility = View.GONE
+                    FluidTransitions.collapseToBottom(musicModeView)
                     musicModeView.alpha = 1f; musicModeView.translationY = 0f
                     if (isPlayingLocalAudio) {
                         playerContainer.visibility = View.GONE
@@ -2703,7 +2703,7 @@ private fun openSearchOverlay() {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(7) }
             AppTheme.attachBounce(this)
-            setOnClickListener { setMusicMode(true) }
+            setOnClickListener { IconMicroAnim.softPop(this); setMusicMode(true) }
         }
         btnWatchShare = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
@@ -2793,7 +2793,7 @@ private fun openSearchOverlay() {
             onSwitchToVideo = {
                 if (isPlayingLocalAudio) {
                     isMusicMode = false
-                    musicModeView.visibility = View.GONE
+                    FluidTransitions.collapseToBottom(musicModeView)
                     playerContainer.visibility = View.GONE
                     updateNavTabs("music")
                     openLocalMusicTab()
@@ -3277,7 +3277,7 @@ private fun openSearchOverlay() {
             }
         } else {
             isMusicMode = false
-            musicModeView.visibility = View.GONE
+            FluidTransitions.collapseToBottom(musicModeView)
             currentWatchVid = ""
             expectedWatchVid = ""
             currentWatchItem = null
@@ -3358,7 +3358,7 @@ private fun openSearchOverlay() {
         if (isMusicMode) {
             returnToMusicOnExpand = true
             isMusicMode = false
-            musicModeView.visibility = View.GONE
+            FluidTransitions.collapseToBottom(musicModeView)
         }
 
         val wasPlaying = PlayBridge.isPlaying
@@ -3902,7 +3902,7 @@ private fun openSearchOverlay() {
         swipeRefresh.visibility = View.GONE
         browseHeaderBox.visibility = View.GONE
         localMusicPanel.visibility = View.GONE
-        downloadHubPanel.visibility = View.VISIBLE
+        FluidTransitions.tabReveal(downloadHubPanel)
         downloadHubPanel.bringToFront()
         downloadHubPanel.refreshDownloads()
         if (isPlayerVisible && isPopupMode) { playerContainer.bringToFront() }
@@ -3977,7 +3977,7 @@ private fun openSearchOverlay() {
         downloadHubPanel.visibility = View.GONE
         swipeRefresh.visibility = View.GONE
         browseHeaderBox.visibility = View.GONE
-        localMusicPanel.visibility = View.VISIBLE
+        FluidTransitions.tabReveal(localMusicPanel)
         localMusicPanel.bringToFront()
         if (isPlayerVisible && isPopupMode) { playerContainer.bringToFront() }
         if (localMiniBar.visibility == View.VISIBLE) localMiniBar.bringToFront()
@@ -4113,7 +4113,7 @@ private fun openSearchOverlay() {
         btnNowPlayingBg.visibility = View.GONE
         if (isMusicMode) {
             isMusicMode = false
-            musicModeView.visibility = View.GONE
+            FluidTransitions.collapseToBottom(musicModeView)
         }
         musicModeView.setLocalSongMode(false, null)
     }

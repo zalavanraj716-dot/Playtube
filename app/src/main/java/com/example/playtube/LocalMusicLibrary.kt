@@ -1123,6 +1123,7 @@ class LocalMusicPanelView(
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
             AppTheme.attachBounce(this)
             setOnClickListener {
+                IconMicroAnim.softPop(this)
                 MusicFoldersSheet.show(context, availableFolders.toList(), onApply = { reloadSongs() })
             }
         }
@@ -1130,7 +1131,7 @@ class LocalMusicPanelView(
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             AppTheme.attachBounce(this)
-            setOnClickListener { reloadSongs() }
+            setOnClickListener { IconMicroAnim.spin360(this); reloadSongs() }
         }
         topRow.addView(titleCol); topRow.addView(btnFolders); topRow.addView(btnRefresh)
         heroCard.addView(topRow)
@@ -1496,12 +1497,12 @@ class LocalMusicPanelView(
         titleTv.setTextColor(p.textPrimary)
         countTv.setTextColor(p.textSecondary)
         PremiumGlass.apply3d(heroCard, 7f, p.isDark)
-        btnFolders.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(12).toFloat(), dp(1), p.isDark)
-        PremiumGlass.apply3d(btnFolders, 5f, p.isDark)
-        btnFolders.setImageDrawable(UiIcons.folder(dp(18), p.textPrimary))
-        btnRefresh.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(12).toFloat(), dp(1), p.isDark)
-        PremiumGlass.apply3d(btnRefresh, 5f, p.isDark)
-        btnRefresh.setImageDrawable(ExtraIcons.refresh(dp(18), p.textPrimary))
+        btnFolders.background = FluidTransitions.borderlessBg(context)
+        btnFolders.elevation = 0f
+        btnFolders.setImageDrawable(UiIcons.folder(dp(20), p.textPrimary))
+        btnRefresh.background = FluidTransitions.borderlessBg(context)
+        btnRefresh.elevation = 0f
+        btnRefresh.setImageDrawable(ExtraIcons.refresh(dp(20), p.textPrimary))
 
         btnPlayAllPill.update(
             AppIcons.play(dp(14), Color.WHITE),

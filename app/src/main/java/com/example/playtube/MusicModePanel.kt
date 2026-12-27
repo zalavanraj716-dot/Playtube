@@ -491,6 +491,15 @@ object UiIcons {
         c.drawPath(path, sp)
     }
 
+    fun historyClock(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
+        val sp = strokePaint(color, s, 0.09f)
+        c.drawArc(RectF(ox + s * 0.18f, oy + s * 0.18f, ox + s * 0.84f, oy + s * 0.84f), -145f, 300f, false, sp)
+        c.drawLine(ox + s * 0.15f, oy + s * 0.28f, ox + s * 0.20f, oy + s * 0.42f, sp)
+        c.drawLine(ox + s * 0.32f, oy + s * 0.36f, ox + s * 0.20f, oy + s * 0.42f, sp)
+        c.drawLine(ox + s * 0.51f, oy + s * 0.34f, ox + s * 0.51f, oy + s * 0.52f, sp)
+        c.drawLine(ox + s * 0.51f, oy + s * 0.52f, ox + s * 0.65f, oy + s * 0.60f, sp)
+    }
+
     fun arrowTopLeft(sizePx: Int, color: Int): Drawable = vector(sizePx) { c, ox, oy, s ->
         val sp = strokePaint(color, s, 0.10f)
         c.drawLine(ox + s * 0.74f, oy + s * 0.74f, ox + s * 0.28f, oy + s * 0.28f, sp)
@@ -1691,6 +1700,11 @@ class MusicModeView(
     private val mainScroll: ScrollView
     private val lyricsContainer: FrameLayout
     private val lyricsView: ObsidianLyricsView
+    private val heartsOverlay: FloatingHeartsOverlay
+    private val modeToastPill: TextView
+    private var lastFavState: Boolean = false
+    private var lastShuffleState: Boolean = false
+    private var lastRepeatState: RepeatMode = RepeatMode.OFF
 
     private var durationMs = 0L
     private var lastArtVid = ""
@@ -1736,6 +1750,7 @@ class MusicModeView(
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             AppTheme.attachBounce(this); setOnClickListener {
+                IconMicroAnim.chevronDip(this)
                 if (isLyricsOpen) setLyricsVisible(false) else onMinimize()
             }
         }
@@ -1760,22 +1775,22 @@ class MusicModeView(
         btnLyrics = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(7) }
-            AppTheme.attachBounce(this); setOnClickListener { setLyricsVisible(!isLyricsOpen) }
+            AppTheme.attachBounce(this); setOnClickListener { IconMicroAnim.softPop(this); setLyricsVisible(!isLyricsOpen) }
         }
         btnAudio = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(7) }
-            AppTheme.attachBounce(this); setOnClickListener { onOpenAudioOutput() }
+            AppTheme.attachBounce(this); setOnClickListener { IconMicroAnim.softPop(this); onOpenAudioOutput() }
         }
         btnEq = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(7) }
-            AppTheme.attachBounce(this); setOnClickListener { onOpenEqualizer() }
+            AppTheme.attachBounce(this); setOnClickListener { IconMicroAnim.softPop(this); onOpenEqualizer() }
         }
         btnQueueTop = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-            AppTheme.attachBounce(this); setOnClickListener { onOpenQueue() }
+            AppTheme.attachBounce(this); setOnClickListener { IconMicroAnim.softPop(this); onOpenQueue() }
         }
         topBar.addView(btnMin); topBar.addView(modePill); topBar.addView(qualityBadge); topBar.addView(spacer)
         topBar.addView(btnLyrics); topBar.addView(btnAudio); topBar.addView(btnEq); topBar.addView(btnQueueTop)
@@ -1847,7 +1862,8 @@ class MusicModeView(
         }
         titleTv = TextView(ctx).apply {
             text = "PlayTube Music"; textSize = 19.5f; setTypeface(null, Typeface.BOLD)
-            maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            isSingleLine = true; ellipsize = TextUtils.TruncateAt.MARQUEE
+            marqueeRepeatLimit = -1; isSelected = true; setHorizontallyScrolling(true)
         }
         artistTv = TextView(ctx).apply {
             text = "YouTube"; textSize = 13.5f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
@@ -1857,7 +1873,12 @@ class MusicModeView(
         favBtn = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
-            AppTheme.attachBounce(this); setOnClickListener { onToggleFavorite() }
+            AppTheme.attachBounce(this); setOnClickListener {
+                IconMicroAnim.heartPop(this)
+                if (!lastFavState) heartsOverlay.burstFromView(this, this@MusicModeView)
+                showModeToast(if (lastFavState) "Removed from Favorites" else "Added to Favorites")
+                onToggleFavorite()
+            }
         }
         infoRow.addView(textCol); infoRow.addView(favBtn)
         rightStage.addView(infoRow)
@@ -1891,16 +1912,16 @@ class MusicModeView(
             layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { setMargins(dp(7), 0, dp(7), 0) }
             AppTheme.attachBounce(this); setOnClickListener { onClick() }
         }
-        btnShuffle = makeIconBtn(42) { onToggleShuffle() }
-        btnPrev = makeIconBtn(52) { onPrev() }
+        btnShuffle = makeIconBtn(42) { IconMicroAnim.softPop(btnShuffle); showModeToast(if (lastShuffleState) "Shuffle OFF" else "Shuffle ON"); onToggleShuffle() }
+        btnPrev = makeIconBtn(52) { IconMicroAnim.skipNudge(btnPrev, false); onPrev() }
         btnPlayPause = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(AppIcons.pause(dp(26)))
             layoutParams = LinearLayout.LayoutParams(dp(68), dp(68)).apply { setMargins(dp(12), 0, dp(12), 0) }
-            AppTheme.attachBounce(this); setOnClickListener { onPlayPause() }
+            AppTheme.attachBounce(this); setOnClickListener { IconMicroAnim.playPausePop(this); onPlayPause() }
         }
-        btnNext = makeIconBtn(52) { onNext() }
-        btnRepeat = makeIconBtn(42) { onCycleRepeat() }
+        btnNext = makeIconBtn(52) { IconMicroAnim.skipNudge(btnNext, true); onNext() }
+        btnRepeat = makeIconBtn(42) { IconMicroAnim.spin360(btnRepeat); val nxt = when (lastRepeatState) { RepeatMode.OFF -> "Repeat All"; RepeatMode.ALL -> "Repeat One"; RepeatMode.ONE -> "Repeat OFF" }; showModeToast(nxt); onCycleRepeat() }
 
         ctrlRow.addView(btnShuffle); ctrlRow.addView(btnPrev); ctrlRow.addView(btnPlayPause); ctrlRow.addView(btnNext); ctrlRow.addView(btnRepeat)
         rightStage.addView(ctrlRow)
@@ -1947,8 +1968,53 @@ class MusicModeView(
         outerCol.addView(stageFrame)
         addView(outerCol)
 
+        modeToastPill = TextView(ctx).apply {
+            textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
+            setPadding(dp(16), dp(7), dp(16), dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor("#CC141826"))
+                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
+            }
+            visibility = View.GONE
+            alpha = 0f
+            elevation = dp(14).toFloat()
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = dp(126)
+            }
+        }
+        addView(modeToastPill)
+
+        heartsOverlay = FloatingHeartsOverlay(ctx).apply {
+            elevation = dp(16).toFloat()
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        addView(heartsOverlay)
+
         applyTheme()
         setLandscapeMode(UiIcons.isLandscape(ctx))
+    }
+
+    private fun showModeToast(msg: String) {
+        modeToastPill.text = msg
+        modeToastPill.animate().cancel()
+        modeToastPill.visibility = View.VISIBLE
+        modeToastPill.scaleX = 0.88f
+        modeToastPill.scaleY = 0.88f
+        modeToastPill.alpha = 0f
+        modeToastPill.animate()
+            .alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(170L)
+            .setInterpolator(DecelerateInterpolator(1.8f))
+            .withEndAction {
+                modeToastPill.animate()
+                    .alpha(0f)
+                    .setStartDelay(1100L)
+                    .setDuration(240L)
+                    .withEndAction { modeToastPill.visibility = View.GONE }
+                    .start()
+            }
+            .start()
     }
 
     private fun setLyricsVisible(open: Boolean) {
@@ -1974,13 +2040,13 @@ class MusicModeView(
     private fun updateLyricsBtnStyle() {
         val p = AppTheme.of(context)
         if (isLyricsOpen) {
-            btnLyrics.background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
-            btnLyrics.setImageDrawable(UiIcons.lyrics(dp(17), p.chipSelText))
+            btnLyrics.background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor("#2A7C5CFF")) }
+            btnLyrics.setImageDrawable(UiIcons.lyrics(dp(19), Color.parseColor("#7C5CFF")))
         } else {
-            btnLyrics.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
-            btnLyrics.setImageDrawable(UiIcons.lyrics(dp(17), p.textPrimary))
+            btnLyrics.background = FluidTransitions.borderlessBg(context)
+            btnLyrics.setImageDrawable(UiIcons.lyrics(dp(19), p.textPrimary))
         }
-        PremiumGlass.apply3d(btnLyrics, 5.5f, p.isDark)
+        btnLyrics.elevation = 0f
     }
 
     private fun updatePlayPauseMorph(playing: Boolean) {
@@ -2105,9 +2171,9 @@ class MusicModeView(
             setColor(if (p.isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#33000000"))
         }
 
-        btnMin.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
-        btnMin.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
-        PremiumGlass.apply3d(btnMin, 5.5f, p.isDark)
+        btnMin.background = FluidTransitions.borderlessBg(context)
+        btnMin.setImageDrawable(AppIcons.chevronDown(dp(22), p.textPrimary))
+        btnMin.elevation = 0f
 
         modePill.update(
             UiIcons.video(dp(15), p.textPrimary),
@@ -2120,17 +2186,17 @@ class MusicModeView(
         PremiumGlass.apply3d(qualityBadge, 4f, p.isDark)
 
         updateLyricsBtnStyle()
-        btnAudio.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
-        btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(17), p.textPrimary))
-        PremiumGlass.apply3d(btnAudio, 5.5f, p.isDark)
+        btnAudio.background = FluidTransitions.borderlessBg(context)
+        btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(20), p.textPrimary))
+        btnAudio.elevation = 0f
 
-        btnEq.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
-        btnEq.setImageDrawable(UiIcons.equalizer(dp(17), p.textPrimary))
-        PremiumGlass.apply3d(btnEq, 5.5f, p.isDark)
+        btnEq.background = FluidTransitions.borderlessBg(context)
+        btnEq.setImageDrawable(UiIcons.equalizer(dp(20), p.textPrimary))
+        btnEq.elevation = 0f
 
-        btnQueueTop.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
-        btnQueueTop.setImageDrawable(UiIcons.queueList(dp(17), p.textPrimary))
-        PremiumGlass.apply3d(btnQueueTop, 5.5f, p.isDark)
+        btnQueueTop.background = FluidTransitions.borderlessBg(context)
+        btnQueueTop.setImageDrawable(UiIcons.queueList(dp(20), p.textPrimary))
+        btnQueueTop.elevation = 0f
 
         visualizer.isDarkTheme = p.isDark
         titleTv.setTextColor(p.textPrimary)
@@ -2138,13 +2204,13 @@ class MusicModeView(
         posTv.setTextColor(p.textSecondary)
         durTv.setTextColor(p.textSecondary)
 
-        btnPrev.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(16).toFloat(), dp(1), p.isDark)
-        btnPrev.setImageDrawable(UiIcons.skipPrev(dp(20), p.textPrimary))
-        PremiumGlass.apply3d(btnPrev, 6.5f, p.isDark)
+        btnPrev.background = FluidTransitions.borderlessBg(context)
+        btnPrev.setImageDrawable(UiIcons.skipPrev(dp(26), p.textPrimary))
+        btnPrev.elevation = 0f
 
-        btnNext.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(16).toFloat(), dp(1), p.isDark)
-        btnNext.setImageDrawable(UiIcons.skipNext(dp(20), p.textPrimary))
-        PremiumGlass.apply3d(btnNext, 6.5f, p.isDark)
+        btnNext.background = FluidTransitions.borderlessBg(context)
+        btnNext.setImageDrawable(UiIcons.skipNext(dp(26), p.textPrimary))
+        btnNext.elevation = 0f
 
         lastMorphPlaying = null
         updatePlayPauseMorph(lastKnownPlaying)
@@ -2201,9 +2267,11 @@ class MusicModeView(
         visualizer.isPlaying = activeVisible
         updatePlayPauseMorph(playing)
 
-        val targetScale = if (playing) 1f else 0.91f
+        val targetScale = if (playing) 1f else 0.85f
         if (abs(artFrame.scaleX - targetScale) > 0.01f) {
-            artFrame.animate().scaleX(targetScale).scaleY(targetScale).setDuration(300L).setInterpolator(DecelerateInterpolator(1.8f)).start()
+            artFrame.animate().scaleX(targetScale).scaleY(targetScale).setDuration(340L)
+                .setInterpolator(if (playing) android.view.animation.OvershootInterpolator(0.85f) else DecelerateInterpolator(1.8f))
+                .start()
         }
 
         durationMs = durMs.coerceAtLeast(0L)
@@ -2212,28 +2280,31 @@ class MusicModeView(
         squigglySeek.updatePlayback(posMs, durationMs, activeVisible)
         if (isLyricsOpen) lyricsView.updatePosition(posMs)
 
-        favBtn.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(14).toFloat(), dp(1), p.isDark)
-        favBtn.setImageDrawable(UiIcons.heart(dp(20), if (isFav) Color.parseColor("#FF3B5C") else p.textSecondary, isFav))
-        PremiumGlass.apply3d(favBtn, 5.5f, p.isDark)
+        lastFavState = isFav
+        lastShuffleState = shuffle
+        lastRepeatState = repeat
+        val accentTint = Color.parseColor("#FF3B5C")
 
-        val shColor = if (shuffle) p.chipSelText else p.textPrimary
-        btnShuffle.setImageDrawable(UiIcons.shuffle(dp(18), shColor))
+        favBtn.background = FluidTransitions.borderlessBg(context)
+        favBtn.setImageDrawable(UiIcons.heart(dp(23), if (isFav) accentTint else p.textSecondary, isFav))
+        favBtn.elevation = 0f
+
+        btnShuffle.setImageDrawable(UiIcons.shuffle(dp(21), if (shuffle) accentTint else p.textSecondary))
         btnShuffle.background = if (shuffle) {
-            GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+            GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor("#24FF3B5C")) }
         } else {
-            PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(14).toFloat(), dp(1), p.isDark)
+            FluidTransitions.borderlessBg(context)
         }
-        PremiumGlass.apply3d(btnShuffle, 5.5f, p.isDark)
+        btnShuffle.elevation = 0f
 
         val repOn = repeat != RepeatMode.OFF
-        val repColor = if (repOn) p.chipSelText else p.textPrimary
-        btnRepeat.setImageDrawable(UiIcons.repeat(dp(18), repColor, repeat == RepeatMode.ONE))
+        btnRepeat.setImageDrawable(UiIcons.repeat(dp(21), if (repOn) accentTint else p.textSecondary, repeat == RepeatMode.ONE))
         btnRepeat.background = if (repOn) {
-            GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+            GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor("#24FF3B5C")) }
         } else {
-            PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(14).toFloat(), dp(1), p.isDark)
+            FluidTransitions.borderlessBg(context)
         }
-        PremiumGlass.apply3d(btnRepeat, 5.5f, p.isDark)
+        btnRepeat.elevation = 0f
 
         val sleepActive = sleepMins > 0
         val sleepCol = if (sleepActive) p.chipSelText else p.textPrimary
