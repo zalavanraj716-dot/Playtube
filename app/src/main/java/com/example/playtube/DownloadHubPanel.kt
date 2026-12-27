@@ -1,5 +1,6 @@
 package com.example.playtube
 
+import android.app.Dialog
 import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.Context
@@ -22,10 +23,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
 import android.provider.MediaStore
+import android.text.Editable
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
+import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -172,7 +177,7 @@ class DownloadCircleBadgeView(ctx: Context) : View(ctx) {
             failed -> Color.parseColor("#EF4444")
             paused -> Color.parseColor("#F59E0B")
             done -> Color.parseColor("#10B981")
-            else -> Color.parseColor("#6366F1")
+            else -> Color.parseColor("#5B63F6")
         }
         val angle = if (done) 360f else (360f * percent / 100f).coerceAtLeast(10f)
         canvas.drawArc(rect, -90f, angle, false, arcPaint)
@@ -201,7 +206,7 @@ private data class SavedDownloadFile(
     val category: String // "video", "audio", "file"
 )
 
-// Pro Download Hub + Resumable Queue + Built-In PlayTube Downloads Folder Browser!
+// Pro Download Hub + Smart Clipboard Auto-Detect + Resumable Queue + Searchable PlayTube Folder with Hold-to-Delete
 class DownloadHubPanelView(
     ctx: Context,
     private val onAudioSaved: () -> Unit,
@@ -218,15 +223,22 @@ class DownloadHubPanelView(
     private val freeSpacePill: TextView
     private val subTv: TextView
     private val urlInput: EditText
+    private val clipBanner: LinearLayout
+    private val clipBannerTitle: TextView
+    private val clipBannerSub: TextView
     private val btnPaste: IconPillButton
     private val btnFetch: IconPillButton
     private val listCol: LinearLayout
     private val filterRow: LinearLayout
     private val folderHeaderTv: TextView
     private val btnRescan: ImageView
+    private val folderSearchInput: EditText
     private val savedCol: LinearLayout
 
     private var activeFilter = "all"
+    private var folderQuery = ""
+    private var detectedClipUrl = ""
+    private var dismissedClipUrl = ""
     private var cachedFiles: List<SavedDownloadFile> = emptyList()
     private var lastDoneCount = 0
 
@@ -253,7 +265,7 @@ class DownloadHubPanelView(
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
-        // Top Unified Glass Link Saver Card
+        // Top Unified Matte Link Saver Card
         heroCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(15), dp(14), dp(15), dp(14))
@@ -273,12 +285,12 @@ class DownloadHubPanelView(
         freeSpacePill = TextView(ctx).apply {
             text = formatFreeSpace()
             textSize = 10.5f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(9), dp(4), dp(9), dp(4))
+            setPadding(dp(10), dp(4), dp(10), dp(4))
         }
         topRow.addView(titleTv); topRow.addView(freeSpacePill)
 
         subTv = TextView(ctx).apply {
-            text = "Paste YouTube, Instagram, APK or any link • Auto-resumes if internet drops"
+            text = "YouTube, Instagram, APK or any link • Turbo IDM + Auto-resume"
             textSize = 11.5f
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(4); bottomMargin = dp(11)
@@ -289,9 +301,60 @@ class DownloadHubPanelView(
             textSize = 13.5f; isSingleLine = true
             setPadding(dp(13), dp(10), dp(13), dp(10))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply {
-                bottomMargin = dp(10)
+                bottomMargin = dp(9)
             }
         }
+
+        // Smart Clipboard Auto-Detect Pill (shows only when a valid link is sitting in clipboard!)
+        clipBanner = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(11), dp(8), dp(10), dp(8))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(9)
+            }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                if (detectedClipUrl.isNotBlank()) {
+                    urlInput.setText(detectedClipUrl)
+                    urlInput.setSelection(detectedClipUrl.length)
+                    dismissedClipUrl = detectedClipUrl
+                    visibility = View.GONE
+                    DownloadSheet.showForUrl(
+                        ctx = context,
+                        rawUrl = detectedClipUrl,
+                        onPlayInApp = { ytUrl -> onPlayYouTubeUrl(ytUrl) },
+                        onAudioSaved = onAudioSaved
+                    )
+                }
+            }
+        }
+        val clipCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        }
+        clipBannerTitle = TextView(ctx).apply {
+            text = "Link detected in clipboard — Tap to Download"
+            textSize = 11.5f; setTypeface(null, Typeface.BOLD)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        }
+        clipBannerSub = TextView(ctx).apply {
+            text = ""; textSize = 10.5f
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        }
+        clipCol.addView(clipBannerTitle); clipCol.addView(clipBannerSub)
+        val clipDismiss = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(AppIcons.close(dp(14), Color.parseColor("#8892A8")))
+            background = FluidTransitions.borderlessBg(ctx)
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+            setOnClickListener {
+                dismissedClipUrl = detectedClipUrl
+                clipBanner.visibility = View.GONE
+            }
+        }
+        clipBanner.addView(clipCol); clipBanner.addView(clipDismiss)
+
         val btnRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -328,7 +391,7 @@ class DownloadHubPanelView(
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.64f)
         }
         btnRow.addView(btnPaste); btnRow.addView(btnFetch)
-        heroCard.addView(topRow); heroCard.addView(subTv); heroCard.addView(urlInput); heroCard.addView(btnRow)
+        heroCard.addView(topRow); heroCard.addView(subTv); heroCard.addView(urlInput); heroCard.addView(clipBanner); heroCard.addView(btnRow)
         col.addView(heroCard)
 
         // Active / Paused / Failed Resumable Queue Section
@@ -339,15 +402,15 @@ class DownloadHubPanelView(
         }
         col.addView(listCol)
 
-        // Built-In PlayTube Downloads Folder Section Header + Filter Chips
+        // Built-In PlayTube Downloads Folder Section Header + Search + Filter Chips
         val folderHdr = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(8), dp(2), dp(6))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         folderHeaderTv = TextView(ctx).apply {
-            text = "Saved in PlayTube Folder"
-            textSize = 13f; setTypeface(null, Typeface.BOLD)
+            text = "PlayTube Folder"
+            textSize = 13.5f; setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         btnRescan = ImageView(ctx).apply {
@@ -364,9 +427,27 @@ class DownloadHubPanelView(
         folderHdr.addView(folderHeaderTv); folderHdr.addView(btnRescan)
         col.addView(folderHdr)
 
+        folderSearchInput = EditText(ctx).apply {
+            hint = "Search downloaded songs & videos..."
+            textSize = 12.5f; isSingleLine = true
+            setPadding(dp(13), dp(8), dp(13), dp(8))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(39)).apply {
+                bottomMargin = dp(8)
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    folderQuery = s?.toString()?.trim().orEmpty()
+                    renderSavedFolderSection()
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+        }
+        col.addView(folderSearchInput)
+
         val filterScroll = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(9) }
         }
         filterRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         filterScroll.addView(filterRow)
@@ -385,6 +466,27 @@ class DownloadHubPanelView(
         applyTheme()
         refreshDownloads()
         scanSavedDownloadsAsync()
+    }
+
+    private fun checkClipboardForLink() {
+        try {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val raw = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
+            val url = YoutubeStreamExtractor.extractFirstUrl(raw)
+            val currentInput = urlInput.text?.toString().orEmpty().trim()
+            if ((url.startsWith("http://") || url.startsWith("https://")) &&
+                url != dismissedClipUrl && url != currentInput) {
+                detectedClipUrl = url
+                clipBannerSub.text = "${UriHostHelper.hostLabel(url)} • $url"
+                if (clipBanner.visibility != View.VISIBLE) {
+                    clipBanner.visibility = View.VISIBLE
+                    clipBanner.alpha = 0f
+                    clipBanner.animate().alpha(1f).setDuration(180L).start()
+                }
+            } else if (url.isBlank()) {
+                clipBanner.visibility = View.GONE
+            }
+        } catch (_: Throwable) {}
     }
 
     private fun formatFreeSpace(): String {
@@ -432,11 +534,98 @@ class DownloadHubPanelView(
         @Deprecated("Deprecated in Java") override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
+    private fun trashIcon(sizePx: Int, color: Int): Drawable = object : Drawable() {
+        override fun getIntrinsicWidth(): Int = sizePx
+        override fun getIntrinsicHeight(): Int = sizePx
+        override fun draw(c: Canvas) {
+            val b = bounds; val s = minOf(b.width(), b.height()).toFloat().coerceAtLeast(1f)
+            val ox = b.left + (b.width() - s) / 2f; val oy = b.top + (b.height() - s) / 2f
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color; style = Paint.Style.STROKE
+                strokeWidth = (s * 0.088f).coerceAtLeast(1.8f)
+                strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+            }
+            c.drawLine(ox + s * 0.20f, oy + s * 0.28f, ox + s * 0.80f, oy + s * 0.28f, p)
+            c.drawLine(ox + s * 0.38f, oy + s * 0.18f, ox + s * 0.62f, oy + s * 0.18f, p)
+            c.drawRoundRect(RectF(ox + s * 0.28f, oy + s * 0.28f, ox + s * 0.72f, oy + s * 0.82f), s * 0.08f, s * 0.08f, p)
+            c.drawLine(ox + s * 0.43f, oy + s * 0.42f, ox + s * 0.43f, oy + s * 0.68f, p)
+            c.drawLine(ox + s * 0.57f, oy + s * 0.42f, ox + s * 0.57f, oy + s * 0.68f, p)
+        }
+        override fun setAlpha(a: Int) {}
+        override fun setColorFilter(cf: ColorFilter?) {}
+        @Deprecated("Deprecated in Java") override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private fun confirmDeleteFile(file: SavedDownloadFile) {
+        val p = AppTheme.of(context)
+        val dlg = Dialog(context)
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(16))
+            background = NeumorphStyle.raised(dp(26).toFloat(), p.isDark)
+        }
+        root.addView(NeumorphStyle.makePopupHandle(context))
+        root.addView(TextView(context).apply {
+            text = "Delete File?"
+            textSize = 16.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+        })
+        root.addView(TextView(context).apply {
+            text = "${file.name}\n${MediaDownloadManager.formatSize(file.sizeBytes)} • ${file.folderLabel}"
+            textSize = 12f; setTextColor(p.textSecondary)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(5); bottomMargin = dp(14)
+            }
+        })
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        val bCancel = TextView(context).apply {
+            text = "Cancel"; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            gravity = Gravity.CENTER; setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 0.85f).apply { marginEnd = dp(9) }
+            AppTheme.attachBounce(this)
+            setOnClickListener { dlg.dismiss() }
+        }
+        val bDel = HoldToConfirmButton(context, "Hold to Delete") {
+            dlg.dismiss()
+            try {
+                val deleted = if (file.uri.scheme == "file") {
+                    File(file.uri.path.orEmpty()).delete()
+                } else {
+                    context.contentResolver.delete(file.uri, null, null) > 0
+                }
+                if (deleted) {
+                    Toast.makeText(context, "Deleted ${file.name}", Toast.LENGTH_SHORT).show()
+                    freeSpacePill.text = formatFreeSpace()
+                    scanSavedDownloadsAsync()
+                    if (file.category == "audio") onAudioSaved()
+                } else {
+                    Toast.makeText(context, "Could not delete (system protected file)", Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: Throwable) {
+                Toast.makeText(context, "Android blocked deleting this file outside app", Toast.LENGTH_SHORT).show()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1.35f)
+        }
+        row.addView(bCancel); row.addView(bDel)
+        root.addView(row)
+        root.translationY = dp(32).toFloat(); root.alpha = 0f
+        dlg.setContentView(root)
+        UiIcons.applyDialogPosition(context, dlg.window)
+        NeumorphStyle.applyPopupBlur(context, dlg.window, bottomSheet = true)
+        dlg.show()
+        root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(2.0f)).start()
+    }
+
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
         if (changedView === this && visibility == View.VISIBLE) {
             refreshDownloads()
             scanSavedDownloadsAsync()
+            postDelayed({ checkClipboardForLink() }, 180L)
         }
     }
 
@@ -529,7 +718,6 @@ class DownloadHubPanelView(
                 queryCollection(MediaStore.Downloads.EXTERNAL_CONTENT_URI, "file", "Downloads/PlayTube")
             }
 
-            // Legacy fallback scan if MediaStore returned nothing
             if (found.isEmpty() && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                 @Suppress("DEPRECATION")
                 val dirs = listOf(
@@ -553,7 +741,7 @@ class DownloadHubPanelView(
 
             found.sortByDescending { it.dateAddedSec }
             mainHandler.post {
-                cachedFiles = found.take(60)
+                cachedFiles = found.take(80)
                 renderSavedFolderSection()
             }
         }
@@ -561,10 +749,12 @@ class DownloadHubPanelView(
 
     private fun renderSavedFolderSection() {
         val p = AppTheme.of(context)
+        val totalBytes = cachedFiles.sumOf { it.sizeBytes }
         val vidCnt = cachedFiles.count { it.category == "video" }
         val audCnt = cachedFiles.count { it.category == "audio" }
         val fileCnt = cachedFiles.count { it.category == "file" }
-        folderHeaderTv.text = "PlayTube Folder (${cachedFiles.size})"
+        val sizeSummary = if (totalBytes > 0L) " • ${MediaDownloadManager.formatSize(totalBytes)}" else ""
+        folderHeaderTv.text = "PlayTube Folder (${cachedFiles.size}$sizeSummary)"
 
         filterRow.removeAllViews()
         val chips = listOf(
@@ -577,10 +767,10 @@ class DownloadHubPanelView(
             val sel = (key == activeFilter)
             val tv = TextView(context).apply {
                 text = label; textSize = 11.5f; setTypeface(null, Typeface.BOLD)
-                setTextColor(if (sel) p.chipSelText else p.textPrimary)
+                setTextColor(if (sel) NeumorphStyle.accentColor(p.isDark) else p.textPrimary)
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 background = if (sel) NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
-                else PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+                else NeumorphStyle.raised(dp(14).toFloat(), p.isDark)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(7) }
                 AppTheme.attachBounce(this)
                 setOnClickListener {
@@ -592,13 +782,17 @@ class DownloadHubPanelView(
         }
 
         savedCol.removeAllViews()
-        val filtered = if (activeFilter == "all") cachedFiles else cachedFiles.filter { it.category == activeFilter }
+        val byCat = if (activeFilter == "all") cachedFiles else cachedFiles.filter { it.category == activeFilter }
+        val filtered = if (folderQuery.isBlank()) byCat else byCat.filter {
+            it.name.contains(folderQuery, ignoreCase = true) || it.folderLabel.contains(folderQuery, ignoreCase = true)
+        }
+
         if (filtered.isEmpty()) {
             savedCol.addView(TextView(context).apply {
-                text = if (cachedFiles.isEmpty()) {
-                    "No downloaded files found yet.\nPaste a link above or Share from Instagram / YouTube to save directly here."
-                } else {
-                    "No items in this category."
+                text = when {
+                    cachedFiles.isEmpty() -> "No downloaded files found yet.\nPaste a link above or Share from Instagram / YouTube to save directly here."
+                    folderQuery.isNotBlank() -> "No downloaded files match \"$folderQuery\"."
+                    else -> "No items in this category."
                 }
                 textSize = 12f; setTextColor(p.textSecondary); gravity = Gravity.CENTER
                 setPadding(dp(16), dp(22), dp(16), dp(22))
@@ -606,13 +800,16 @@ class DownloadHubPanelView(
             return
         }
 
+        val iconTint = NeumorphStyle.accentColor(p.isDark)
+        val iconBg = NeumorphStyle.accentTintBg(p.isDark)
+
         filtered.forEach { f ->
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(9), dp(8), dp(9))
-                background = PremiumGlass.squircle(p.cardTop, p.cardBot, p.cardStroke, dp(16).toFloat(), dp(1), p.isDark)
+                setPadding(dp(10), dp(9), dp(6), dp(9))
+                background = NeumorphStyle.raised(dp(17).toFloat(), p.isDark)
                 PremiumGlass.apply3d(this, 3.5f, p.isDark)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
                 AppTheme.attachBounce(this)
                 setOnClickListener {
                     if (f.category == "audio") {
@@ -630,22 +827,17 @@ class DownloadHubPanelView(
                     }
                 }
             }
-            val badgeFg = when (f.category) {
-                "audio" -> Color.parseColor("#818CF8")
-                "video" -> Color.parseColor("#38BDF8")
-                else -> Color.parseColor("#10B981")
-            }
-            val badgeBg = when (f.category) {
-                "audio" -> Color.parseColor("#286366F1")
-                "video" -> Color.parseColor("#2838BDF8")
-                else -> Color.parseColor("#2810B981")
-            }
-            val badge = TextView(context).apply {
-                text = f.ext.uppercase(Locale.US).take(4)
-                textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(badgeFg)
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(badgeBg) }
-                layoutParams = LinearLayout.LayoutParams(dp(42), dp(40)).apply { marginEnd = dp(10) }
+            val badge = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(
+                    when (f.category) {
+                        "audio" -> UiIcons.musicNote(dp(18), iconTint)
+                        "video" -> UiIcons.video(dp(18), iconTint)
+                        else -> UiIcons.download(dp(18), iconTint)
+                    }
+                )
+                background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(iconBg) }
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) }
             }
             val info = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -656,7 +848,7 @@ class DownloadHubPanelView(
                     maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 })
                 addView(TextView(context).apply {
-                    text = "${MediaDownloadManager.formatSize(f.sizeBytes)}  •  ${f.folderLabel}"
+                    text = "${f.ext.uppercase(Locale.US)} • ${MediaDownloadManager.formatSize(f.sizeBytes)} • ${f.folderLabel}"
                     textSize = 11f; setTextColor(p.textSecondary)
                     maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) }
@@ -664,9 +856,9 @@ class DownloadHubPanelView(
             }
             val shareBtn = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER
-                setImageDrawable(AppIcons.share(dp(18), p.textSecondary))
+                setImageDrawable(AppIcons.share(dp(17), p.textSecondary))
                 background = FluidTransitions.borderlessBg(context)
-                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
                 AppTheme.attachBounce(this)
                 setOnClickListener {
                     try {
@@ -679,7 +871,15 @@ class DownloadHubPanelView(
                     } catch (_: Throwable) {}
                 }
             }
-            card.addView(badge); card.addView(info); card.addView(shareBtn)
+            val delBtn = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(trashIcon(dp(17), Color.parseColor("#EF4444")))
+                background = FluidTransitions.borderlessBg(context)
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                AppTheme.attachBounce(this)
+                setOnClickListener { confirmDeleteFile(f) }
+            }
+            card.addView(badge); card.addView(info); card.addView(shareBtn); card.addView(delBtn)
             savedCol.addView(card)
         }
     }
@@ -706,8 +906,8 @@ class DownloadHubPanelView(
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(11), dp(10), dp(10), dp(10))
-                background = PremiumGlass.squircle(p.cardTop, p.cardBot, p.cardStroke, dp(17).toFloat(), dp(1), p.isDark)
-                PremiumGlass.apply3d(this, 4.5f, p.isDark)
+                background = NeumorphStyle.raised(dp(17).toFloat(), p.isDark)
+                PremiumGlass.apply3d(this, 4f, p.isDark)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(8)
                 }
@@ -747,11 +947,7 @@ class DownloadHubPanelView(
                 val pauseBtn = ImageView(context).apply {
                     scaleType = ImageView.ScaleType.CENTER
                     setImageDrawable(pauseIcon(dp(15), Color.parseColor("#F59E0B")))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(11).toFloat()
-                        setColor(Color.parseColor("#24F59E0B"))
-                        setStroke(dp(1), Color.parseColor("#55F59E0B"))
-                    }
+                    background = NeumorphStyle.oval(p.isDark)
                     layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(6) }
                     AppTheme.attachBounce(this)
                     setOnClickListener {
@@ -762,11 +958,7 @@ class DownloadHubPanelView(
                 val cancelBtn = ImageView(context).apply {
                     scaleType = ImageView.ScaleType.CENTER
                     setImageDrawable(AppIcons.close(dp(14), Color.parseColor("#EF4444")))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(11).toFloat()
-                        setColor(Color.parseColor("#22EF4444"))
-                        setStroke(dp(1), Color.parseColor("#55EF4444"))
-                    }
+                    background = NeumorphStyle.oval(p.isDark)
                     layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(6) }
                     AppTheme.attachBounce(this)
                     setOnClickListener {
@@ -779,11 +971,7 @@ class DownloadHubPanelView(
                 val resumeBtn = ImageView(context).apply {
                     scaleType = ImageView.ScaleType.CENTER
                     setImageDrawable(playIcon(dp(15), Color.parseColor("#10B981")))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(11).toFloat()
-                        setColor(Color.parseColor("#2410B981"))
-                        setStroke(dp(1), Color.parseColor("#5510B981"))
-                    }
+                    background = NeumorphStyle.oval(p.isDark)
                     layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(6) }
                     AppTheme.attachBounce(this)
                     setOnClickListener {
@@ -818,25 +1006,28 @@ class DownloadHubPanelView(
     fun applyTheme() {
         val p = AppTheme.of(context)
         setBackgroundColor(p.bg)
-        heroCard.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
-        PremiumGlass.apply3d(heroCard, 6f, p.isDark)
+        heroCard.background = NeumorphStyle.raised(dp(22).toFloat(), p.isDark)
+        PremiumGlass.apply3d(heroCard, 5f, p.isDark)
         titleTv.setTextColor(p.textPrimary)
-        freeSpacePill.setTextColor(p.textSecondary)
-        freeSpacePill.background = GradientDrawable().apply {
-            cornerRadius = dp(11).toFloat()
-            setColor(if (p.isDark) Color.parseColor("#1EFFFFFF") else Color.parseColor("#E6ECF8"))
-        }
+        freeSpacePill.setTextColor(NeumorphStyle.accentColor(p.isDark))
+        freeSpacePill.background = NeumorphStyle.inset(dp(11).toFloat(), p.isDark)
         subTv.setTextColor(p.textSecondary)
         folderHeaderTv.setTextColor(p.textSecondary)
         btnRescan.setImageDrawable(ExtraIcons.refresh(dp(18), p.textPrimary))
         urlInput.setTextColor(p.textPrimary)
         urlInput.setHintTextColor(p.textMuted)
         urlInput.background = NeumorphStyle.inset(dp(15).toFloat(), p.isDark)
+        folderSearchInput.setTextColor(p.textPrimary)
+        folderSearchInput.setHintTextColor(p.textMuted)
+        folderSearchInput.background = NeumorphStyle.inset(dp(14).toFloat(), p.isDark)
+        clipBanner.background = NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
+        clipBannerTitle.setTextColor(NeumorphStyle.accentColor(p.isDark))
+        clipBannerSub.setTextColor(p.textSecondary)
         btnPaste.update(
             ExtraIcons.copy(dp(14), p.textPrimary),
             "Paste",
             p.textPrimary,
-            PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+            NeumorphStyle.raised(dp(14).toFloat(), p.isDark)
         )
         btnFetch.update(
             UiIcons.download(dp(14), Color.WHITE),
@@ -844,7 +1035,7 @@ class DownloadHubPanelView(
             Color.WHITE,
             GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#FF4D6D"), Color.parseColor("#6366F1"))
+                intArrayOf(Color.parseColor("#5B63F6"), Color.parseColor("#8B5CF6"))
             ).apply { cornerRadius = dp(14).toFloat() }
         )
         refreshDownloads()

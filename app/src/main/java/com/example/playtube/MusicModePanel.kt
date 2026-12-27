@@ -1522,7 +1522,7 @@ object FavoritesSheet {
 
         fun rebuild() {
             val favs = MusicPrefs.getFavorites(ctx)
-            titleTv.text = "Favorites (${favs.size})"
+            val newTitleTxt = "Favorites (${favs.size})"; if (titleTv.text?.toString() != newTitleTxt) titleTv.text = newTitleTxt
             actionRow.visibility = if (favs.isNotEmpty()) View.VISIBLE else View.GONE
             listCol.removeAllViews()
             if (favs.isEmpty()) {
@@ -1804,6 +1804,7 @@ class MusicModeView(
     private lateinit var heartsOverlay: FloatingHeartsOverlay
     private lateinit var modeToastPill: TextView
     private var lastFavState: Boolean = false
+    private var showRemainingTime: Boolean = false
     private var lastPosMs: Long = 0L
     private var lastDurMs: Long = 0L
     private var lastShuffleState: Boolean = false
@@ -1943,6 +1944,75 @@ class MusicModeView(
             clipToOutline = true
             layoutParams = LayoutParams(dp(304), dp(304), Gravity.CENTER)
         }
+        // Swipe Left/Right on Cover Artwork to Skip Track + Double-Tap Left/Right to Seek -10s/+10s
+        run {
+            var downX = 0f; var downY = 0f; var draggingH = false
+            var lastTapMs = 0L; var lastTapX = 0f
+            val swipeThresh = dp(48).toFloat()
+            artFrame.isClickable = true
+            artFrame.setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downX = ev.rawX; downY = ev.rawY; draggingH = false
+                        v.animate().cancel()
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.rawX - downX
+                        val dy = ev.rawY - downY
+                        if (!draggingH && kotlin.math.abs(dx) > dp(14) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.35f) {
+                            draggingH = true
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        if (draggingH) {
+                            v.translationX = (dx * 0.42f).coerceIn(-dp(78).toFloat(), dp(78).toFloat())
+                            v.rotation = (v.translationX / dp(28).toFloat()).coerceIn(-4f, 4f)
+                            true
+                        } else false
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        val dx = ev.rawX - downX
+                        if (draggingH) {
+                            v.animate().translationX(0f).rotation(0f).setDuration(220L)
+                                .setInterpolator(android.view.animation.OvershootInterpolator(1.3f)).start()
+                            if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                                if (dx <= -swipeThresh) {
+                                    IconMicroAnim.skipNudge(btnNext, true)
+                                    onNext()
+                                } else if (dx >= swipeThresh) {
+                                    IconMicroAnim.skipNudge(btnPrev, false)
+                                    onPrev()
+                                }
+                            }
+                            draggingH = false
+                            true
+                        } else if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && kotlin.math.abs(dx) < dp(12)) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastTapMs < 300L && kotlin.math.abs(ev.x - lastTapX) < dp(70)) {
+                                lastTapMs = 0L
+                                val isRight = ev.x >= v.width * 0.5f
+                                val dur = lastDurMs.coerceAtLeast(1000L)
+                                val deltaMs = if (isRight) 10_000L else -10_000L
+                                val target = (lastPosMs + deltaMs).coerceIn(0L, dur)
+                                lastPosMs = target
+                                onSeekMs(target)
+                                showModeToast(if (isRight) "+10s »" else "« -10s")
+                            } else {
+                                lastTapMs = now
+                                lastTapX = ev.x
+                            }
+                            true
+                        } else {
+                            v.animate().translationX(0f).rotation(0f).setDuration(180L).start()
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            }
+        }
+
         artImg = SketchArtworkView(ctx).apply {
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
@@ -1988,7 +2058,13 @@ class MusicModeView(
         rightStage.addView(infoRow)
 
         posTv = TextView(ctx).apply { text = "0:00"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
-        durTv = TextView(ctx).apply { text = "0:00"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.END }
+        durTv = TextView(ctx).apply {
+            setOnClickListener {
+                showRemainingTime = !showRemainingTime
+                IconMicroAnim.softPop(this)
+                val rem = (lastDurMs - lastPosMs).coerceAtLeast(0L)
+                text = if (showRemainingTime && lastDurMs > 0L) "-${formatTime(rem)}" else formatTime(lastDurMs)
+            } text = "0:00"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.END }
 
         squigglySeek = ObsidianSquigglySeekBar(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36))
@@ -2400,11 +2476,11 @@ class MusicModeView(
     ) {
         val p = AppTheme.of(context)
         if (title.isNotBlank()) {
-            titleTv.text = title
+            val newTitleTxt = title; if (titleTv.text?.toString() != newTitleTxt) titleTv.text = newTitleTxt
             currentTitle = title
         }
         if (channel.isNotBlank()) {
-            artistTv.text = channel
+            val newSubTxt = channel; if (artistTv.text?.toString() != newSubTxt) artistTv.text = newSubTxt
             currentArtist = channel
         }
         if (!isLocalTrackMode && videoId.length == 11 && videoId != lastArtVid) {

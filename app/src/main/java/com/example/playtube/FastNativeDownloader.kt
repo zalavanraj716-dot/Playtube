@@ -65,17 +65,17 @@ object FastNativeDownloader {
             extraFields = mapOf("deviceMake" to "Oculus", "deviceModel" to "Quest 3", "osName" to "Android", "osVersion" to "12L", "androidSdkVersion" to 32)
         ),
         ClientProfile(
-            name = "IOS",
-            version = "19.45.4",
-            clientId = "5",
-            userAgent = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
-            extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.1.0.22B83")
-        ),
-        ClientProfile(
             name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
             version = "2.0",
             clientId = "85",
             userAgent = WEB_UA,
+            extraFields = mapOf("clientScreen" to "EMBED")
+        ),
+        ClientProfile(
+            name = "WEB_EMBEDDED_PLAYER",
+            version = "1.20261015.01.00",
+            clientId = "56",
+            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
             extraFields = mapOf("clientScreen" to "EMBED")
         ),
         ClientProfile(
@@ -84,6 +84,13 @@ object FastNativeDownloader {
             clientId = "3",
             userAgent = "com.google.android.youtube/19.44.38 (Linux; U; Android 14) gzip",
             extraFields = mapOf("osName" to "Android", "osVersion" to "14", "androidSdkVersion" to 34)
+        ),
+        ClientProfile(
+            name = "IOS",
+            version = "19.45.4",
+            clientId = "5",
+            userAgent = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
+            extraFields = mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.1.0.22B83")
         )
     )
 

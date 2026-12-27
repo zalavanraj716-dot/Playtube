@@ -835,6 +835,9 @@ class MainActivity : AppCompatActivity() {
             openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item)
         }
         feedRecycler = RecyclerView(this).apply {
+            setHasFixedSize(true)
+            setItemViewCacheSize(12)
+            recycledViewPool.setMaxRecycledViews(0, 16)
             RubberBandPhysics.attach(this)
             layoutManager = if (isLandscapeNow()) GridLayoutManager(this@MainActivity, 2) else LinearLayoutManager(this@MainActivity)
             adapter = videoAdapter
@@ -2841,6 +2844,9 @@ private fun openSearchOverlay() {
             openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item)
         }
         watchRelatedRecycler = RecyclerView(this).apply {
+            setHasFixedSize(true)
+            setItemViewCacheSize(12)
+            recycledViewPool.setMaxRecycledViews(0, 16)
             RubberBandPhysics.attach(this)
             layoutManager = LinearLayoutManager(this@MainActivity); adapter = watchRelatedAdapter
             clipToPadding = false; setPadding(0, dp(170), 0, dp(20))
