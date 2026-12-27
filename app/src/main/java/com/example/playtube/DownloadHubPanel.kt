@@ -251,6 +251,7 @@ class DownloadHubPanelView(
 
         listCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false; clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         col.addView(listCol)

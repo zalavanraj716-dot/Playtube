@@ -485,6 +485,7 @@ object YoutubeStreamExtractor {
         hintTitle: String = "",
         hintArtist: String = "",
         hintThumb: String = "",
+        fallbackStreamingJson: String? = null,
         onResult: (ResolvedMediaInfo) -> Unit
     ) {
         val appCtx = ctx.applicationContext
@@ -493,6 +494,31 @@ object YoutubeStreamExtractor {
         if (cached != null) {
             mainHandler.post { onResult(cached) }
             return
+        }
+        // Instant 0ms parse from live WebView streamingData if available (zero network delay!)
+        if (!fallbackStreamingJson.isNullOrBlank() && fallbackStreamingJson != "null") {
+            try {
+                val cleaned = fallbackStreamingJson.trim().let {
+                    if (it.startsWith("\"") && it.endsWith("\"")) JSONObject("{\"v\":$it}").optString("v") else it
+                }
+                if (cleaned.startsWith("{")) {
+                    val opts = parseStreamingDataFast(JSONObject(cleaned))
+                    if (opts.isNotEmpty()) {
+                        val yid = extractYouTubeId(cleanUrl)
+                        val info = ResolvedMediaInfo(
+                            cleanUrl,
+                            hintTitle.ifBlank { "YouTube Video" },
+                            hintArtist.ifBlank { "YouTube" },
+                            hintThumb.ifBlank { if (yid.length == 11) "https://i.ytimg.com/vi/$yid/hqdefault.jpg" else "" },
+                            opts
+                        )
+                        if (yid.length == 11) infoCache.put(yid, info)
+                        infoCache.put(cleanUrl, info)
+                        mainHandler.post { onResult(info) }
+                        return
+                    }
+                }
+            } catch (_: Throwable) {}
         }
         executor.execute {
             val ytId = extractYouTubeId(cleanUrl)
@@ -1152,7 +1178,7 @@ object DownloadSheet {
         if (videoId.length != 11) {
             Toast.makeText(ctx, "Open a video first to download", Toast.LENGTH_SHORT).show()
             onDismiss()
-            return
+            return null
         }
         val ytUrl = "https://www.youtube.com/watch?v=$videoId"
         showForUrl(
@@ -1162,6 +1188,7 @@ object DownloadSheet {
             hintTitle = title,
             hintArtist = artist,
             hintThumb = thumbUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
+            fallbackStreamingJson = fallbackStreamingJson,
             onAudioSaved = onAudioSaved,
             onDismiss = onDismiss
         )
@@ -1174,10 +1201,11 @@ object DownloadSheet {
         hintTitle: String = "",
         hintArtist: String = "",
         hintThumb: String = "",
+        fallbackStreamingJson: String? = null,
         onPlayInApp: ((String) -> Unit)? = null,
         onAudioSaved: () -> Unit = {},
         onDismiss: () -> Unit = {}
-    ) {
+    ): Dialog? {
         val cleanUrl = YoutubeStreamExtractor.extractFirstUrl(rawUrl)
         if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
             Toast.makeText(ctx, "Please paste a valid video or reel link", Toast.LENGTH_SHORT).show()
@@ -1376,7 +1404,7 @@ object DownloadSheet {
             return row
         }
 
-        YoutubeStreamExtractor.fetchMediaInfoAndOptions(ctx, cleanUrl, hintTitle, hintArtist, initThumb) { info ->
+        YoutubeStreamExtractor.fetchMediaInfoAndOptions(ctx, cleanUrl, hintTitle, hintArtist, initThumb, fallbackStreamingJson) { info ->
             if (!dialog.isShowing) return@fetchMediaInfoAndOptions
             titleTv.text = info.title
             artistTv.text = info.artist
@@ -1414,5 +1442,6 @@ object DownloadSheet {
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
         root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
+        return dialog
     }
 }

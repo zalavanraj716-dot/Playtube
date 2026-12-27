@@ -10,6 +10,7 @@ import android.widget.Toast
 
 // Transparent Floating Popup Activity: stays right on top of Instagram / YouTube / Chrome when sharing a link!
 class ShareDownloadActivity : Activity() {
+    private var activeDialog: android.app.Dialog? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -39,7 +40,8 @@ class ShareDownloadActivity : Activity() {
         }
         val subject = intent?.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().takeIf { !it.startsWith("http") }.orEmpty()
 
-        DownloadSheet.showForUrl(
+        try { activeDialog?.setOnDismissListener(null); activeDialog?.dismiss() } catch (_: Throwable) {}
+        activeDialog = DownloadSheet.showForUrl(
             ctx = this,
             rawUrl = url,
             hintTitle = subject,

@@ -3394,6 +3394,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closePlayer() {
+        resumeLocalAfterYtQueue = false
+        localNextQueue.clear()
         if (isNativeFullscreen) toggleNativeFullscreen(false, fromAutoRotate = false)
         if (customFullscreenView != null) exitLegacyCustomFullscreen()
 
@@ -3828,6 +3830,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openLocalMusicTab() {
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(rootContainer.windowToken, 0)
         downloadHubPanel.visibility = View.GONE
         swipeRefresh.visibility = View.GONE
         browseHeaderBox.visibility = View.GONE
@@ -3850,6 +3853,7 @@ class MainActivity : AppCompatActivity() {
                 PlayBridge.update("local_${song.id}", song.title, song.artist, playing, posMs, durMs)
                 runOnUiThread {
                     val p = AppTheme.of(this)
+                    localMusicPanel.setPlaybackPlaying(playing)
                     localMiniTitle.text = song.title
                     localMiniArtist.text = if (playing) "Playing • ${song.artist}" else "Paused • ${song.artist}"
                     localMiniProgress.scaleX = if (durMs > 0L) (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -3944,6 +3948,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openLocalMusicFullPanel() {
         val song = LocalAudioPlayer.currentSong() ?: return
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(rootContainer.windowToken, 0)
         playerWebView.visibility = View.GONE
         isLocalMiniHidden = false
         btnNowPlayingBg.visibility = View.GONE

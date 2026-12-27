@@ -911,7 +911,13 @@ object SoundEffectsEngine {
                     val target = gains[i.coerceAtMost(gains.lastIndex)].coerceIn(minLvl, maxLvl)
                     eq.setBandLevel(i.toShort(), target.toShort())
                 }
-                enforceHeadroom(ctx)
+                if (presetIdx == 0) {
+                    setBass(ctx, 0, saveToCustom = false)
+                } else if (presetIdx == 2) {
+                    setBass(ctx, (safeMaxBass(ctx) * 35) / 100, saveToCustom = false)
+                } else {
+                    enforceHeadroom(ctx)
+                }
             }
         } catch (_: Throwable) {}
     }
@@ -1695,6 +1701,7 @@ class MusicModeView(
     private var currentArtist = ""
     private var currentTrackKey = ""
     private var lastMorphPlaying: Boolean? = null
+    private var lastKnownPlaying: Boolean = false
 
     init {
         isClickable = true
@@ -1806,7 +1813,7 @@ class MusicModeView(
         // Unclipped 3D Artwork Card (slightly larger 304dp, ZERO square shadow clipping!)
         artWrap = FrameLayout(ctx).apply {
             clipChildren = false; clipToPadding = false
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(324)).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(340)).apply {
                 topMargin = dp(4); bottomMargin = dp(10)
             }
         }
@@ -2007,7 +2014,7 @@ class MusicModeView(
             bodyContainer.orientation = LinearLayout.VERTICAL
             leftStage.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             rightStage.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            artWrap.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(324)).apply { topMargin = dp(4); bottomMargin = dp(10) }
+            artWrap.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(340)).apply { topMargin = dp(4); bottomMargin = dp(10) }
             artFrame.layoutParams = LayoutParams(dp(304), dp(304), Gravity.CENTER)
             visualizer.layoutParams = LinearLayout.LayoutParams(dp(256), dp(24)).apply { bottomMargin = dp(12) }
         }
@@ -2140,7 +2147,7 @@ class MusicModeView(
         PremiumGlass.apply3d(btnNext, 6.5f, p.isDark)
 
         lastMorphPlaying = null
-        updatePlayPauseMorph(true)
+        updatePlayPauseMorph(lastKnownPlaying)
 
         val chipBg = PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
         chipSpeed.update(AppIcons.settings(dp(14), p.textPrimary), "Quality / Speed", p.textPrimary, chipBg)
@@ -2188,6 +2195,7 @@ class MusicModeView(
             if (isLyricsOpen) lyricsView.loadForTrack(currentTrackKey, currentTitle, currentArtist)
         }
 
+        lastKnownPlaying = playing
         val activeVisible = playing && visibility == VISIBLE
         meshBg.isPlaying = activeVisible
         visualizer.isPlaying = activeVisible

@@ -874,6 +874,7 @@ class LocalMusicAdapter(
 
     private val items = mutableListOf<LocalSong>()
     private var playingSongId: Long = -1L
+    private var isPlaybackActive: Boolean = false
     private var isDark: Boolean = true
     private var reorderEnabled: Boolean = true
 
@@ -885,6 +886,12 @@ class LocalMusicAdapter(
     }
 
     fun getItemAt(pos: Int): LocalSong? = items.getOrNull(pos)
+
+    fun setPlaybackActive(active: Boolean) {
+        if (isPlaybackActive == active) return
+        isPlaybackActive = active
+        if (playingSongId != -1L) notifyDataSetChanged()
+    }
 
     fun setPlayingId(id: Long) {
         if (playingSongId == id) return
@@ -1009,7 +1016,7 @@ class LocalMusicAdapter(
         LocalArtLoader.load(ctx, song, holder.artImg)
 
         holder.eqScrim.visibility = if (isActive) View.VISIBLE else View.GONE
-        holder.eqBars.active = isActive && LocalAudioPlayer.isPlaying()
+        holder.eqBars.active = isActive && isPlaybackActive
 
         holder.titleTv.text = song.title
         holder.titleTv.setTextColor(if (isActive) Color.parseColor("#FF4D6D") else p.textPrimary)
@@ -1080,6 +1087,7 @@ class LocalMusicPanelView(
     init {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false; clipToPadding = false
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
@@ -1234,6 +1242,7 @@ class LocalMusicPanelView(
 
         recycler = RecyclerView(ctx).apply {
             layoutManager = LinearLayoutManager(ctx)
+            clipChildren = false
             adapter = this@LocalMusicPanelView.adapter
             clipToPadding = false
             setPadding(0, dp(2), 0, dp(138))
@@ -1358,6 +1367,10 @@ class LocalMusicPanelView(
     }
 
     fun getSongs(): List<LocalSong> = masterSongs.toList()
+
+    fun setPlaybackPlaying(playing: Boolean) {
+        adapter.setPlaybackActive(playing)
+    }
 
     fun setPlayingSongId(id: Long) {
         activePlayingId = id
