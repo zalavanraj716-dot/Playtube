@@ -93,7 +93,11 @@ data class DownloadProgressState(
     val statusText: String,
     val active: Boolean,
     val done: Boolean,
-    val failed: Boolean
+    val failed: Boolean,
+    val fileUri: String = "",
+    val mimeType: String = "",
+    val paused: Boolean = false,
+    val jobSpec: DownloadJobSpec? = null
 )
 
 // Live Download Progress & History Bus (drives Circular Watch Button, Notification & Download Tab)
@@ -1023,7 +1027,10 @@ object MediaDownloadManager {
             shortText: String,
             bigText: String,
             done: Boolean,
-            failed: Boolean
+            failed: Boolean,
+            savedUri: String = "",
+            savedMime: String = opt.mimeType,
+            paused: Boolean = false
         ) {
             val remMb = (totMb - dlMb).coerceAtLeast(0.0)
             val icon = when {
@@ -1058,9 +1065,13 @@ object MediaDownloadManager {
                     speedText = speed,
                     etaText = eta,
                     statusText = shortText,
-                    active = !done && !failed,
+                    active = !done && !failed && !paused,
                     done = done,
-                    failed = failed
+                    failed = failed,
+                    fileUri = savedUri,
+                    mimeType = savedMime,
+                    paused = paused,
+                    jobSpec = jobSpec
                 )
             )
         }
