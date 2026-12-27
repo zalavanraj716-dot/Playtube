@@ -1522,7 +1522,7 @@ object FavoritesSheet {
 
         fun rebuild() {
             val favs = MusicPrefs.getFavorites(ctx)
-            setTextIfChanged(titleTv, "Favorites (${favs.size})")
+            val _t = "Favorites (${favs.size})"; if (titleTv.text?.toString() != _t) titleTv.text = _t
             actionRow.visibility = if (favs.isNotEmpty()) View.VISIBLE else View.GONE
             listCol.removeAllViews()
             if (favs.isEmpty()) {
@@ -2478,11 +2478,11 @@ class MusicModeView(
     ) {
         val p = AppTheme.of(context)
         if (title.isNotBlank()) {
-            setTextIfChanged(titleTv, title)
+            if (titleTv.text?.toString() != title) titleTv.text = title
             currentTitle = title
         }
         if (channel.isNotBlank()) {
-            setTextIfChanged(artistTv, channel)
+            if (artistTv.text?.toString() != channel) artistTv.text = channel
             currentArtist = channel
         }
         if (!isLocalTrackMode && videoId.length == 11 && videoId != lastArtVid) {
