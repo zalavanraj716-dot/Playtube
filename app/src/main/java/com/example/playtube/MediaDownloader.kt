@@ -1178,7 +1178,7 @@ object DownloadSheet {
         if (videoId.length != 11) {
             Toast.makeText(ctx, "Open a video first to download", Toast.LENGTH_SHORT).show()
             onDismiss()
-            return null
+            return
         }
         val ytUrl = "https://www.youtube.com/watch?v=$videoId"
         showForUrl(
@@ -1210,7 +1210,7 @@ object DownloadSheet {
         if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
             Toast.makeText(ctx, "Please paste a valid video or reel link", Toast.LENGTH_SHORT).show()
             onDismiss()
-            return
+            return null
         }
         val detectedVid = hintVideoId.ifBlank { YoutubeStreamExtractor.extractYouTubeId(cleanUrl) }
         val p = AppTheme.of(ctx)
