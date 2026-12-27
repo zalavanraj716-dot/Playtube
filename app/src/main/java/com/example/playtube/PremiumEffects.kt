@@ -17,6 +17,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.media.AudioAttributes
 import android.media.SoundPool
+import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.view.animation.LinearInterpolator
@@ -35,7 +36,7 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 object PremiumGlass {
-    // True Single-Hairline Liquid Frosted Glass (ZERO double borders in Dark or Light mode!)
+    // 3D Raised Tactile Liquid Glass (single crisp hairline + convex top-highlight + bottom depth shade, ZERO double lines!)
     fun rect(
         topColor: Int,
         botColor: Int,
@@ -46,19 +47,19 @@ object PremiumGlass {
     ): Drawable {
         val rimWidth = strokePx.coerceAtLeast(1)
         val refinedTop = if (isDark) {
-            blendColor(topColor, Color.parseColor("#E8181D30"), 0.32f)
+            blendColor(topColor, Color.parseColor("#F0262D47"), 0.42f)
         } else {
-            blendColor(topColor, Color.parseColor("#F5FFFFFF"), 0.38f)
+            blendColor(topColor, Color.parseColor("#FCFFFFFF"), 0.55f)
         }
         val refinedBot = if (isDark) {
-            blendColor(botColor, Color.parseColor("#DE0E1220"), 0.35f)
+            blendColor(botColor, Color.parseColor("#EA0E1222"), 0.44f)
         } else {
-            blendColor(botColor, Color.parseColor("#EAEFF4FF"), 0.38f)
+            blendColor(botColor, Color.parseColor("#F0E4ECFA"), 0.48f)
         }
         val refinedStroke = if (isDark) {
-            Color.parseColor("#2BFFFFFF")
+            Color.parseColor("#38FFFFFF")
         } else {
-            Color.parseColor("#261E2B4A")
+            Color.parseColor("#2E1D2B4C")
         }
 
         val base = GradientDrawable(
@@ -69,64 +70,34 @@ object PremiumGlass {
             setStroke(rimWidth, refinedStroke)
         }
 
-        // Smooth top-down frosted specular sheen (NO second stroke -> ZERO double lines!)
-        val sheenTop = if (isDark) Color.parseColor("#20FFFFFF") else Color.parseColor("#8CFFFFFF")
-        val sheenMid = if (isDark) Color.parseColor("#06FFFFFF") else Color.parseColor("#18FFFFFF")
-        val sheenBot = if (isDark) Color.parseColor("#0C8AB8FF") else Color.parseColor("#128AB4FF")
+        val innerRad = (radiusPx - rimWidth).coerceAtLeast(0f)
+        // Top-left bright convex highlight for genuine 3D raised feel
+        val sheenTop = if (isDark) Color.parseColor("#30FFFFFF") else Color.parseColor("#B8FFFFFF")
+        val sheenMid = if (isDark) Color.parseColor("#0AFFFFFF") else Color.parseColor("#26FFFFFF")
+        val sheenBot = if (isDark) Color.parseColor("#22000000") else Color.parseColor("#181D2B4C")
         val sheen = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(sheenTop, sheenMid, Color.TRANSPARENT, sheenBot)
         ).apply {
-            cornerRadius = (radiusPx - rimWidth).coerceAtLeast(0f)
+            cornerRadius = innerRad
         }
 
-        return LayerDrawable(arrayOf(base, sheen)).apply {
-            setLayerInset(1, rimWidth, rimWidth, rimWidth, rimWidth)
-        }
-    }
-
-    fun oval(
-        topColor: Int,
-        botColor: Int,
-        strokeColor: Int,
-        strokePx: Int,
-        isDark: Boolean
-    ): Drawable {
-        val rimWidth = strokePx.coerceAtLeast(1)
-        val refinedTop = if (isDark) {
-            blendColor(topColor, Color.parseColor("#E61C2236"), 0.30f)
-        } else {
-            blendColor(topColor, Color.parseColor("#F6FFFFFF"), 0.35f)
-        }
-        val refinedBot = if (isDark) {
-            blendColor(botColor, Color.parseColor("#DA101424"), 0.30f)
-        } else {
-            blendColor(botColor, Color.parseColor("#E8EEF3FF"), 0.35f)
-        }
-        val refinedStroke = if (isDark) {
-            Color.parseColor("#30FFFFFF")
-        } else {
-            Color.parseColor("#281E2B4A")
-        }
-        val base = GradientDrawable(
+        // Subtle vertical top-bevel light & bottom-edge depth
+        val bevel = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(refinedTop, refinedBot)
-        ).apply {
-            shape = GradientDrawable.OVAL
-            setStroke(rimWidth, refinedStroke)
-        }
-        val sheen = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
             intArrayOf(
-                if (isDark) Color.parseColor("#26FFFFFF") else Color.parseColor("#88FFFFFF"),
+                if (isDark) Color.parseColor("#26FFFFFF") else Color.parseColor("#90FFFFFF"),
                 Color.TRANSPARENT,
-                if (isDark) Color.parseColor("#128AB8FF") else Color.parseColor("#148AB4FF")
+                Color.TRANSPARENT,
+                if (isDark) Color.parseColor("#36000000") else Color.parseColor("#1C1A2540")
             )
         ).apply {
-            shape = GradientDrawable.OVAL
+            cornerRadius = innerRad
         }
-        return LayerDrawable(arrayOf(base, sheen)).apply {
+
+        return LayerDrawable(arrayOf(base, sheen, bevel)).apply {
             setLayerInset(1, rimWidth, rimWidth, rimWidth, rimWidth)
+            setLayerInset(2, rimWidth, rimWidth, rimWidth, rimWidth)
         }
     }
 
@@ -138,6 +109,61 @@ object PremiumGlass {
         strokePx: Int,
         isDark: Boolean
     ): Drawable = rect(topColor, botColor, strokeColor, radiusPx, strokePx, isDark)
+
+    fun oval(
+        topColor: Int,
+        botColor: Int,
+        strokeColor: Int,
+        strokePx: Int,
+        isDark: Boolean
+    ): Drawable {
+        val rimWidth = strokePx.coerceAtLeast(1)
+        val refinedTop = if (isDark) {
+            blendColor(topColor, Color.parseColor("#EE29314D"), 0.42f)
+        } else {
+            blendColor(topColor, Color.parseColor("#FCFFFFFF"), 0.55f)
+        }
+        val refinedBot = if (isDark) {
+            blendColor(botColor, Color.parseColor("#E6101526"), 0.44f)
+        } else {
+            blendColor(botColor, Color.parseColor("#EEE3EBFA"), 0.48f)
+        }
+        val refinedStroke = if (isDark) {
+            Color.parseColor("#3EFFFFFF")
+        } else {
+            Color.parseColor("#301D2B4C")
+        }
+        val base = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(refinedTop, refinedBot)
+        ).apply {
+            shape = GradientDrawable.OVAL
+            setStroke(rimWidth, refinedStroke)
+        }
+        val sheen = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                if (isDark) Color.parseColor("#34FFFFFF") else Color.parseColor("#B5FFFFFF"),
+                Color.TRANSPARENT,
+                if (isDark) Color.parseColor("#2A000000") else Color.parseColor("#1A1A2540")
+            )
+        ).apply {
+            shape = GradientDrawable.OVAL
+        }
+        return LayerDrawable(arrayOf(base, sheen)).apply {
+            setLayerInset(1, rimWidth, rimWidth, rimWidth, rimWidth)
+        }
+    }
+
+    // Adds soft 360-degree 3D raised shadow around any button, icon, card, or thumbnail
+    fun apply3d(view: View, elevDp: Float = 6f, isDark: Boolean = true) {
+        val d = view.resources.displayMetrics.density
+        view.elevation = elevDp * d
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            view.outlineAmbientShadowColor = if (isDark) Color.parseColor("#99000000") else Color.parseColor("#44141E3A")
+            view.outlineSpotShadowColor = if (isDark) Color.parseColor("#CC000000") else Color.parseColor("#62141E3A")
+        }
+    }
 
     private fun blendColor(c1: Int, c2: Int, ratio: Float): Int {
         val inv = 1f - ratio

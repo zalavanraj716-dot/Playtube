@@ -627,6 +627,8 @@ object LocalAudioPlayer {
     @Volatile private var isPreparing: Boolean = false
     @Volatile private var desiredPlaying: Boolean = false
     @Volatile private var pausedByFocusLoss: Boolean = false
+    @Volatile private var stereoBalance: Float = 0f
+    @Volatile private var isDucked: Boolean = false
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -647,10 +649,10 @@ object LocalAudioPlayer {
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                try { player?.setVolume(0.25f, 0.25f) } catch (_: Throwable) {}
+                isDucked = true; applyCurrentVolume()
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
-                try { player?.setVolume(1.0f, 1.0f) } catch (_: Throwable) {}
+                isDucked = false; applyCurrentVolume()
                 if (pausedByFocusLoss) {
                     pausedByFocusLoss = false
                     resume()
@@ -727,6 +729,18 @@ object LocalAudioPlayer {
         if (d > 0L) d else (activeSong?.durationMs ?: 0L)
     } catch (_: Throwable) { activeSong?.durationMs ?: 0L }
 
+    fun applyBalance(balance: Float) {
+        stereoBalance = balance.coerceIn(-1f, 1f)
+        applyCurrentVolume()
+    }
+
+    private fun applyCurrentVolume() {
+        val duckMul = if (isDucked) 0.25f else 1.0f
+        val left = (if (stereoBalance > 0f) (1f - stereoBalance) else 1f).coerceIn(0.04f, 1f) * duckMul
+        val right = (if (stereoBalance < 0f) (1f + stereoBalance) else 1f).coerceIn(0.04f, 1f) * duckMul
+        try { player?.setVolume(left, right) } catch (_: Throwable) {}
+    }
+
     fun setLooping(loop: Boolean) {
         looping = loop
         try { player?.isLooping = loop } catch (_: Throwable) {}
@@ -758,7 +772,7 @@ object LocalAudioPlayer {
                 if (player !== p) return@setOnPreparedListener
                 isPreparing = false
                 try {
-                    p.setVolume(1.0f, 1.0f)
+                    applyCurrentVolume()
                     if (desiredPlaying) p.start()
                     emitNow()
                     mainHandler.removeCallbacks(ticker)
@@ -806,7 +820,7 @@ object LocalAudioPlayer {
         if (!isPreparing) {
             try {
                 player?.let {
-                    it.setVolume(1.0f, 1.0f)
+                    applyCurrentVolume()
                     if (!it.isPlaying) it.start()
                 }
             } catch (_: Throwable) {}
@@ -853,6 +867,7 @@ object LocalAudioPlayer {
 
 class LocalMusicAdapter(
     private val onSongClick: (LocalSong) -> Unit,
+    private val onSongOptions: (song: LocalSong, pos: Int, total: Int) -> Unit,
     private val onMoveItem: (fromPos: Int, toPos: Int) -> Unit,
     private val onStartDrag: (RecyclerView.ViewHolder) -> Unit
 ) : RecyclerView.Adapter<LocalMusicAdapter.SongVH>() {
@@ -907,8 +922,7 @@ class LocalMusicAdapter(
         val eqBars: MiniEqBarsView,
         val titleTv: TextView,
         val subTv: TextView,
-        val btnUp: ImageView,
-        val btnDown: ImageView,
+        val btnMore: ImageView,
         val dragHandle: ImageView
     ) : RecyclerView.ViewHolder(card)
 
@@ -960,23 +974,18 @@ class LocalMusicAdapter(
         }
         infoCol.addView(titleTv); infoCol.addView(subTv)
 
-        val btnUp = ImageView(ctx).apply {
+        val btnMore = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(34))
-            AppTheme.attachBounce(this)
-        }
-        val btnDown = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(34))
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(36))
             AppTheme.attachBounce(this)
         }
         val dragHandle = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(38))
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(38))
         }
 
-        card.addView(artBox); card.addView(infoCol); card.addView(btnUp); card.addView(btnDown); card.addView(dragHandle)
-        return SongVH(card, artBox, artImg, eqScrim, eqBars, titleTv, subTv, btnUp, btnDown, dragHandle)
+        card.addView(artBox); card.addView(infoCol); card.addView(btnMore); card.addView(dragHandle)
+        return SongVH(card, artBox, artImg, eqScrim, eqBars, titleTv, subTv, btnMore, dragHandle)
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -1009,26 +1018,20 @@ class LocalMusicAdapter(
         holder.subTv.text = "${song.artist}  •  ${formatDur(song.durationMs)}$badge"
         holder.subTv.setTextColor(p.textSecondary)
 
+        PremiumGlass.apply3d(holder.card, if (isActive) 7f else 4.5f, p.isDark)
+        PremiumGlass.apply3d(holder.artBox, 5f, p.isDark)
         val showReorder = reorderEnabled && items.size > 1
-        holder.btnUp.visibility = if (showReorder) View.VISIBLE else View.GONE
-        holder.btnDown.visibility = if (showReorder) View.VISIBLE else View.GONE
         holder.dragHandle.visibility = if (showReorder) View.VISIBLE else View.GONE
-
-        holder.btnUp.setImageDrawable(UiIcons.arrowUp(dp(13), if (position == 0) p.textMuted else p.textSecondary))
-        holder.btnDown.setImageDrawable(UiIcons.arrowDown(dp(13), if (position == items.lastIndex) p.textMuted else p.textSecondary))
+        holder.btnMore.setImageDrawable(UiIcons.moreVert(dp(17), p.textSecondary))
         holder.dragHandle.setImageDrawable(UiIcons.dragHandle(dp(15), p.textSecondary))
 
         holder.card.setOnClickListener {
             val idx = holder.bindingAdapterPosition
             items.getOrNull(idx)?.let { onSongClick(it) }
         }
-        holder.btnUp.setOnClickListener {
+        holder.btnMore.setOnClickListener {
             val idx = holder.bindingAdapterPosition
-            if (idx > 0) swapItems(idx, idx - 1)
-        }
-        holder.btnDown.setOnClickListener {
-            val idx = holder.bindingAdapterPosition
-            if (idx in 0 until items.lastIndex) swapItems(idx, idx + 1)
+            items.getOrNull(idx)?.let { onSongOptions(it, idx, items.size) }
         }
         holder.dragHandle.setOnTouchListener { _, ev ->
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -1045,7 +1048,8 @@ class LocalMusicPanelView(
     private val onSongSelected: (song: LocalSong, orderedList: List<LocalSong>) -> Unit,
     private val onShuffleAll: (orderedList: List<LocalSong>) -> Unit,
     private val onOrderChanged: (orderedList: List<LocalSong>) -> Unit,
-    private val onRequestPermission: () -> Unit
+    private val onRequestPermission: () -> Unit,
+    private val onPlayNextSong: (LocalSong) -> Unit = {}
 ) : FrameLayout(ctx) {
 
     private fun dp(v: Int) = AppTheme.dp(context, v)
@@ -1197,6 +1201,7 @@ class LocalMusicPanelView(
         lateinit var helperRef: ItemTouchHelper
         adapter = LocalMusicAdapter(
             onSongClick = { song -> onSongSelected(song, currentDisplayList()) },
+            onSongOptions = { song, pos, total -> showLocalSongOptions(song, pos, total) },
             onMoveItem = { from, to ->
                 if (filterText.isBlank() && activeSortMode == "Custom" && from in masterSongs.indices && to in masterSongs.indices) {
                     Collections.swap(masterSongs, from, to)
@@ -1220,7 +1225,7 @@ class LocalMusicPanelView(
                 val swiped = adapter.getItemAt(pos)
                 if (swiped != null) {
                     queueSongNextInOrder(swiped)
-                    Toast.makeText(context, "Playing next: ${swiped.title}", Toast.LENGTH_SHORT).show()
+                    onPlayNextSong(swiped)
                 }
                 applyFilter()
             }
@@ -1256,6 +1261,74 @@ class LocalMusicPanelView(
         col.addView(contentBox)
         addView(col)
         applyTheme()
+    }
+
+    private fun showLocalSongOptions(song: LocalSong, pos: Int, total: Int) {
+        val p = AppTheme.of(context)
+        val dialog = Dialog(context)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
+        }
+        root.addView(TextView(context).apply {
+            text = song.title; textSize = 13.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(2) }
+        })
+        root.addView(TextView(context).apply {
+            text = song.artist; textSize = 11f; setTextColor(p.textSecondary)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        })
+        fun addRow(ic: android.graphics.drawable.Drawable, label: String, onClick: () -> Unit) {
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+                PremiumGlass.apply3d(this, 4f, p.isDark)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                AppTheme.attachBounce(this)
+                setOnClickListener { dialog.dismiss(); onClick() }
+            }
+            row.addView(ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER; setImageDrawable(ic)
+                layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) }
+            })
+            row.addView(TextView(context).apply {
+                text = label; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            })
+            root.addView(row)
+        }
+        addRow(UiIcons.skipNext(dp(16), p.textPrimary), "Play Next") {
+            queueSongNextInOrder(song)
+            onPlayNextSong(song)
+            applyFilter()
+        }
+        val canReorder = filterText.isBlank() && activeSortMode == "Custom"
+        if (canReorder && pos > 0) {
+            addRow(UiIcons.arrowUp(dp(16), p.textPrimary), "Move Up") { adapter.swapItems(pos, pos - 1) }
+        }
+        if (canReorder && pos in 0 until total - 1) {
+            addRow(UiIcons.arrowDown(dp(16), p.textPrimary), "Move Down") { adapter.swapItems(pos, pos + 1) }
+        }
+        addRow(AppIcons.share(dp(16), p.textPrimary), "Share Audio") {
+            try {
+                val si = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "audio/*"
+                    putExtra(android.content.Intent.EXTRA_STREAM, song.contentUri)
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, song.title)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(android.content.Intent.createChooser(si, "Share ${song.title}"))
+            } catch (_: Throwable) {}
+        }
+        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
+        dialog.setContentView(root)
+        UiIcons.applyDialogPosition(context, dialog.window)
+        dialog.show()
+        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 
     private fun queueSongNextInOrder(song: LocalSong) {
@@ -1349,9 +1422,12 @@ class LocalMusicPanelView(
         heroCard.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
         titleTv.setTextColor(p.textPrimary)
         countTv.setTextColor(p.textSecondary)
+        PremiumGlass.apply3d(heroCard, 7f, p.isDark)
         btnFolders.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(12).toFloat(), dp(1), p.isDark)
+        PremiumGlass.apply3d(btnFolders, 5f, p.isDark)
         btnFolders.setImageDrawable(UiIcons.folder(dp(18), p.textPrimary))
         btnRefresh.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(12).toFloat(), dp(1), p.isDark)
+        PremiumGlass.apply3d(btnRefresh, 5f, p.isDark)
         btnRefresh.setImageDrawable(ExtraIcons.refresh(dp(18), p.textPrimary))
 
         btnPlayAllPill.update(

@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.text.TextUtils
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -197,6 +198,206 @@ object YtDlpEngine {
 
 object YoutubeStreamExtractor {
     private val executor = Executors.newCachedThreadPool()
+    private val prefetchExecutor = Executors.newSingleThreadExecutor()
+    private val infoCache = LruCache<String, ResolvedMediaInfo>(24)
+    private val prefetchInFlight = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    fun getCachedInfo(urlOrId: String): ResolvedMediaInfo? {
+        val vid = extractYouTubeId(urlOrId).ifBlank { urlOrId }
+        return infoCache.get(vid) ?: infoCache.get(urlOrId)
+    }
+
+    // Ultra-lightweight background prefetch: parses WebView streamingData (0 KB!) or ~15KB Innertube JSON
+    fun prefetchYouTubeFormats(
+        ctx: Context,
+        videoId: String,
+        hintTitle: String,
+        hintArtist: String,
+        hintThumb: String,
+        webStreamingJson: String? = null
+    ) {
+        if (videoId.length != 11) return
+        if (infoCache.get(videoId) != null) return
+        if (!prefetchInFlight.add(videoId)) return
+
+        prefetchExecutor.execute {
+            try {
+                val url = "https://www.youtube.com/watch?v=$videoId"
+                val thumb = hintThumb.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
+                var resolved: ResolvedMediaInfo? = null
+
+                // Tier A: Parse live WebView streamingData directly (0 KB extra network!)
+                if (!webStreamingJson.isNullOrBlank() && webStreamingJson != "null") {
+                    try {
+                        val cleaned = webStreamingJson.trim().let {
+                            if (it.startsWith("\"") && it.endsWith("\"")) JSONObject("{\"v\":$it}").optString("v") else it
+                        }
+                        if (cleaned.startsWith("{")) {
+                            val opts = parseStreamingDataFast(JSONObject(cleaned))
+                            if (opts.isNotEmpty()) {
+                                resolved = ResolvedMediaInfo(
+                                    url,
+                                    hintTitle.ifBlank { "YouTube Video" },
+                                    hintArtist.ifBlank { "YouTube" },
+                                    thumb,
+                                    opts
+                                )
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                }
+
+                // Tier B: Tiny ~15KB Innertube player JSON (only metadata, zero video bytes!)
+                if (resolved == null) {
+                    resolved = fetchFastYouTubeMetadata(videoId, hintTitle, hintArtist, thumb)
+                }
+
+                if (resolved != null) {
+                    infoCache.put(videoId, resolved)
+                    infoCache.put(url, resolved)
+                }
+            } finally {
+                prefetchInFlight.remove(videoId)
+            }
+        }
+    }
+
+    private fun fetchFastYouTubeMetadata(
+        videoId: String,
+        hintTitle: String,
+        hintArtist: String,
+        hintThumb: String
+    ): ResolvedMediaInfo? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val c = (URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 5000
+                readTimeout = 5000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("User-Agent", "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L) gzip")
+                setRequestProperty("X-YouTube-Client-Name", "28")
+                setRequestProperty("X-YouTube-Client-Version", "1.61.48")
+            }
+            conn = c
+            val body = JSONObject().apply {
+                put("videoId", videoId)
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                put(
+                    "context",
+                    JSONObject().put(
+                        "client",
+                        JSONObject()
+                            .put("clientName", "ANDROID_VR")
+                            .put("clientVersion", "1.61.48")
+                            .put("hl", "en")
+                            .put("gl", "IN")
+                    )
+                )
+            }
+            c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (c.responseCode !in 200..299) return null
+            val root = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+            val sd = root.optJSONObject("streamingData") ?: return null
+            val vd = root.optJSONObject("videoDetails")
+            val title = vd?.optString("title")?.trim().orEmpty().ifBlank { hintTitle.ifBlank { "YouTube Video" } }
+            val artist = vd?.optString("author")?.trim().orEmpty().ifBlank { hintArtist.ifBlank { "YouTube" } }
+            val durSec = vd?.optString("lengthSeconds")?.toDoubleOrNull() ?: 0.0
+            val opts = parseStreamingDataFast(sd, durSec)
+            if (opts.isEmpty()) return null
+            ResolvedMediaInfo("https://www.youtube.com/watch?v=$videoId", title, artist, hintThumb, opts)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun parseStreamingDataFast(sd: JSONObject, durationSec: Double = 0.0): List<DownloadOption> {
+        val adaptive = sd.optJSONArray("adaptiveFormats") ?: JSONArray()
+        val formats = sd.optJSONArray("formats") ?: JSONArray()
+
+        var bestAudioKbps = 0
+        var bestAudioBytes = 0L
+        var bestDurSec = durationSec
+
+        data class VMeta(val height: Int, val fps: Int, val bytes: Long)
+        val vidMap = LinkedHashMap<Int, VMeta>()
+
+        fun scanArr(arr: JSONArray) {
+            for (i in 0 until arr.length()) {
+                val f = arr.optJSONObject(i) ?: continue
+                val mime = f.optString("mimeType").lowercase(Locale.US)
+                val len = f.optString("contentLength").toLongOrNull() ?: 0L
+                val approxDurMs = f.optString("approxDurationMs").toLongOrNull() ?: 0L
+                if (bestDurSec <= 0.0 && approxDurMs > 0L) bestDurSec = approxDurMs / 1000.0
+                val br = f.optInt("averageBitrate", f.optInt("bitrate", 0))
+                if (mime.startsWith("audio/")) {
+                    val kbps = (br / 1000).coerceAtLeast(32)
+                    if (kbps > bestAudioKbps) {
+                        bestAudioKbps = kbps
+                        if (len > 0L) bestAudioBytes = len
+                    }
+                } else if (mime.startsWith("video/")) {
+                    val h = f.optInt("height", 0)
+                    if (h !in 240..2160) continue
+                    val fps = f.optInt("fps", 30)
+                    val prev = vidMap[h]
+                    val estLen = if (len > 0L) len else if (bestDurSec > 0.0 && br > 0) ((br / 8.0) * bestDurSec).toLong() else 0L
+                    if (prev == null || estLen > prev.bytes) {
+                        vidMap[h] = VMeta(h, fps, estLen)
+                    }
+                }
+            }
+        }
+        scanArr(adaptive)
+        scanArr(formats)
+        if (vidMap.isEmpty() && bestAudioKbps == 0) return emptyList()
+
+        val topKbps = bestAudioKbps.coerceAtLeast(128)
+        val aBytes = if (bestAudioBytes > 0L) bestAudioBytes else if (bestDurSec > 0.0) ((topKbps * 1000.0 / 8.0) * bestDurSec).toLong() else 0L
+        val mp3320 = if (bestDurSec > 0.0) ((320_000.0 / 8.0) * bestDurSec).toLong() else 0L
+        val mp3192 = if (bestDurSec > 0.0) ((192_000.0 / 8.0) * bestDurSec).toLong() else 0L
+
+        val audioList = listOf(
+            DownloadOption("Best Quality M4A ($topKbps kbps)", "Native AAC Audio • Music/PlayTube", true, "bestaudio[ext=m4a]/bestaudio/best", "m4a", "0", "audio/mp4", "m4a", aBytes, 0),
+            DownloadOption("Ultra HQ MP3 (320 kbps)", "FFmpeg MP3 • Music/PlayTube", true, "bestaudio/best", "mp3", "320K", "audio/mpeg", "mp3", mp3320, 0),
+            DownloadOption("Standard MP3 (192 kbps)", "Balanced MP3 • Music/PlayTube", true, "bestaudio/best", "mp3", "192K", "audio/mpeg", "mp3", mp3192, 0)
+        )
+
+        val videoList = mutableListOf<DownloadOption>()
+        val used = HashSet<Int>()
+        for (targetH in listOf(2160, 1440, 1080, 720, 480, 360, 240)) {
+            val match = vidMap.values.firstOrNull { abs(it.height - targetH) <= 55 && it.height !in used } ?: continue
+            used.add(match.height)
+            val h = match.height
+            val qLbl = when {
+                h >= 2100 -> "4K (2160p)"
+                h >= 1400 -> "2K (1440p)"
+                h >= 1020 -> if (match.fps >= 50) "1080p60 Full HD" else "1080p Full HD"
+                h >= 680 -> if (match.fps >= 50) "720p60 HD" else "720p HD"
+                else -> "${h}p"
+            }
+            val tot = if (match.bytes > 0L) match.bytes + aBytes else 0L
+            videoList.add(
+                DownloadOption(
+                    label = "$qLbl MP4",
+                    subLabel = "yt-dlp + FFmpeg • Movies/PlayTube",
+                    isAudio = false,
+                    formatSelector = "bestvideo[height<=$h][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<=$h]+bestaudio/best[height<=$h]/best",
+                    audioCodec = null,
+                    audioQuality = null,
+                    mimeType = "video/mp4",
+                    ext = "mp4",
+                    approxBytes = tot,
+                    height = h
+                )
+            )
+        }
+        return if (videoList.isNotEmpty()) audioList + videoList else emptyList()
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val urlRegex = Regex("https?://[^\\s\"'<>]+")
 
@@ -288,7 +489,22 @@ object YoutubeStreamExtractor {
     ) {
         val appCtx = ctx.applicationContext
         val cleanUrl = extractFirstUrl(targetUrl)
+        val cached = getCachedInfo(cleanUrl)
+        if (cached != null) {
+            mainHandler.post { onResult(cached) }
+            return
+        }
         executor.execute {
+            val ytId = extractYouTubeId(cleanUrl)
+            if (ytId.length == 11) {
+                val fast = fetchFastYouTubeMetadata(ytId, hintTitle, hintArtist, hintThumb.ifBlank { "https://i.ytimg.com/vi/$ytId/hqdefault.jpg" })
+                if (fast != null) {
+                    infoCache.put(ytId, fast)
+                    infoCache.put(cleanUrl, fast)
+                    mainHandler.post { onResult(fast) }
+                    return@execute
+                }
+            }
             if (!YtDlpEngine.ensureInitialized(appCtx)) {
                 mainHandler.post {
                     onResult(ResolvedMediaInfo(cleanUrl, hintTitle.ifBlank { "Media" }, hintArtist, hintThumb, defaultPresetOptions()))
@@ -303,6 +519,7 @@ object YoutubeStreamExtractor {
                     info = queryInfoWithYtDlp(cleanUrl, hintTitle, hintArtist, hintThumb)
                 }
             }
+            if (info != null) { infoCache.put(cleanUrl, info); val yid = extractYouTubeId(cleanUrl); if (yid.length == 11) infoCache.put(yid, info) }
             val finalInfo = info ?: ResolvedMediaInfo(
                 cleanUrl,
                 hintTitle.ifBlank { "Shared Video" },
@@ -1107,6 +1324,7 @@ object DownloadSheet {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(11), dp(8), dp(11), dp(8))
                 background = PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+                PremiumGlass.apply3d(this, 4.5f, p.isDark)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
                 AppTheme.attachBounce(this)
                 setOnClickListener {

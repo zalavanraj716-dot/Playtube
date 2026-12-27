@@ -234,6 +234,11 @@ class MainActivity : AppCompatActivity() {
     private var localCurrentIdx = -1
     private val capturedStreamUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
     private var nativeSleepRunnable: Runnable? = null
+    private val localNextQueue = kotlin.collections.ArrayDeque<LocalSong>()
+    private var resumeLocalAfterYtQueue = false
+    private var savedLocalResumeIdx = -1
+    private var savedLocalWasMusicMode = true
+    private var prefetchRunnable: Runnable? = null
     private var isPopupDocked = false
     private var popupDockedLeft = false
     private var isInPipMode = false
@@ -977,7 +982,12 @@ class MainActivity : AppCompatActivity() {
                 localPlaylist.addAll(list)
                 if (curId != null) localCurrentIdx = localPlaylist.indexOfFirst { it.id == curId }
             },
-            onRequestPermission = { requestLocalAudioPermission() }
+            onRequestPermission = { requestLocalAudioPermission() },
+            onPlayNextSong = { song ->
+                localNextQueue.removeAll { it.id == song.id }
+                localNextQueue.addFirst(song)
+                Toast.makeText(this@MainActivity, "Playing next: ${song.title}", Toast.LENGTH_SHORT).show()
+            }
         ).apply {
             visibility = View.GONE
             elevation = dp(9).toFloat()
@@ -1241,6 +1251,13 @@ class MainActivity : AppCompatActivity() {
         btnWatchMinimize.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnWatchMinimize.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
         btnWatchDownload.applyTheme()
+        PremiumGlass.apply3d(btnWatchDownload, 5.5f, p.isDark)
+        PremiumGlass.apply3d(btnWatchMusic, 5.5f, p.isDark)
+        PremiumGlass.apply3d(btnWatchShare, 5.5f, p.isDark)
+        PremiumGlass.apply3d(btnWatchMinimize, 5.5f, p.isDark)
+        PremiumGlass.apply3d(btnFavorites, 5.5f, p.isDark)
+        PremiumGlass.apply3d(btnSearch, 5.5f, p.isDark)
+        PremiumGlass.apply3d(btnSettings, 5.5f, p.isDark)
         btnWatchMusic.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnWatchMusic.setImageDrawable(UiIcons.musicNote(dp(17), p.textPrimary))
         btnWatchShare.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
@@ -2276,6 +2293,7 @@ class MainActivity : AppCompatActivity() {
                                 if (!avatarUrl.startsWith("http")) watchAvatarImg.setImageDrawable(null)
                                 FeedPersonalizer.recordWatch(this@MainActivity, title.ifBlank { currentWatchTitle }, channel)
                                 loadWatchRelated(videoId, currentWatchTitle)
+                                scheduleDownloadPrefetch(videoId, title.ifBlank { currentWatchTitle }, channel, "")
                             }
                         }
                         if (isMusicMode) refreshMusicAndActionUi()
@@ -3159,6 +3177,7 @@ class MainActivity : AppCompatActivity() {
             watchDescView.visibility = View.GONE
             setWatchHeaderVisible(true, animate = false)
             updateWatchDownloadRing()
+            scheduleDownloadPrefetch(targetVid, item?.title.orEmpty(), item?.channel.orEmpty(), item?.thumbUrl.orEmpty())
             watchChannelView.text = item?.meta?.ifBlank { item.channel } ?: "YouTube"
             watchAvatarLetter.text = item?.channel?.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
             ThumbLoader.load(item?.channelThumbUrl.orEmpty(), watchAvatarImg)
@@ -3959,6 +3978,22 @@ class MainActivity : AppCompatActivity() {
             LocalAudioPlayer.pause()
             return
         }
+        if (localNextQueue.isNotEmpty()) {
+            val nextLoc = localNextQueue.removeFirst()
+            playLocalSong(nextLoc, localPlaylist.toList(), openFullPanel = isMusicMode)
+            return
+        }
+        if (playQueue.isNotEmpty()) {
+            val ytNext = playQueue.removeAt(0)
+            updateQueueBadge()
+            resumeLocalAfterYtQueue = true
+            savedLocalWasMusicMode = isMusicMode
+            savedLocalResumeIdx = if (localPlaylist.isNotEmpty()) (localCurrentIdx + 1) % localPlaylist.size else 0
+            val openInMusic = isMusicMode
+            openVideoInPlayer("https://m.youtube.com/watch?v=${ytNext.id}", ytNext)
+            if (openInMusic) setMusicMode(true)
+            return
+        }
         if (localPlaylist.isEmpty()) localPlaylist.addAll(localMusicPanel.getSongs())
         if (localPlaylist.isEmpty()) return
         if (isShuffleEnabled && localPlaylist.size > 1) {
@@ -3989,6 +4024,22 @@ class MainActivity : AppCompatActivity() {
             "PLAY" -> LocalAudioPlayer.resume(this)
             "PAUSE" -> LocalAudioPlayer.pause()
             "NEXT" -> {
+                if (localNextQueue.isNotEmpty()) {
+                    val nextLoc = localNextQueue.removeFirst()
+                    playLocalSong(nextLoc, localPlaylist.toList(), openFullPanel = isMusicMode)
+                    return
+                }
+                if (playQueue.isNotEmpty()) {
+                    val ytNext = playQueue.removeAt(0)
+                    updateQueueBadge()
+                    resumeLocalAfterYtQueue = true
+                    savedLocalWasMusicMode = isMusicMode
+                    savedLocalResumeIdx = if (localPlaylist.isNotEmpty()) (localCurrentIdx + 1) % localPlaylist.size else 0
+                    val openInMusic = isMusicMode
+                    openVideoInPlayer("https://m.youtube.com/watch?v=${ytNext.id}", ytNext)
+                    if (openInMusic) setMusicMode(true)
+                    return
+                }
                 if (localPlaylist.isEmpty()) localPlaylist.addAll(localMusicPanel.getSongs())
                 if (localPlaylist.isNotEmpty()) {
                     val nextIdx = if (isShuffleEnabled && localPlaylist.size > 1) {
@@ -4014,6 +4065,29 @@ class MainActivity : AppCompatActivity() {
             "FWD" -> LocalAudioPlayer.seekTo(LocalAudioPlayer.positionMs() + 10_000L)
             "REW" -> LocalAudioPlayer.seekTo((LocalAudioPlayer.positionMs() - 10_000L).coerceAtLeast(0L))
         }
+    }
+
+    private fun scheduleDownloadPrefetch(videoId: String, title: String, artist: String, thumbUrl: String) {
+        if (videoId.length != 11) return
+        if (YoutubeStreamExtractor.getCachedInfo(videoId) != null) return
+        prefetchRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            if (!isPlayerVisible || isFinishing || isDestroyed) return@Runnable
+            playerWebView.evaluateJavascript(
+                "(function(){try{var p=document.querySelector('#movie_player,.html5-video-player');var pr=(p&&typeof p.getPlayerResponse==='function')?p.getPlayerResponse():null;var sd=(pr&&pr.streamingData)||(window.ytInitialPlayerResponse&&window.ytInitialPlayerResponse.streamingData)||null;return JSON.stringify(sd);}catch(e){return 'null';}})()"
+            ) { streamingJson ->
+                YoutubeStreamExtractor.prefetchYouTubeFormats(
+                    ctx = this@MainActivity,
+                    videoId = videoId,
+                    hintTitle = title.ifBlank { currentWatchTitle },
+                    hintArtist = artist.ifBlank { PlayBridge.artist },
+                    hintThumb = thumbUrl,
+                    webStreamingJson = streamingJson
+                )
+            }
+        }
+        prefetchRunnable = r
+        mainHandler.postDelayed(r, 1250L)
     }
 
     private fun openDownloadSheetForCurrent() {

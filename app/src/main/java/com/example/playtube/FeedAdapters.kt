@@ -116,6 +116,7 @@ class VideoFeedAdapter(
                 }
             }
             clipToOutline = true
+            PremiumGlass.apply3d(this, 6f, AppTheme.of(context).isDark)
         }
         val thumb = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP

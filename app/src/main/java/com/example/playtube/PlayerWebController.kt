@@ -952,157 +952,218 @@ object VideoSettingsSheet {
     }
 }
 
+data class AudioRouteOption(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val kind: String, // "speaker", "bt", "tv", "wired"
+    val isActive: Boolean,
+    val deviceInfo: android.media.AudioDeviceInfo? = null,
+    val mediaRoute: android.media.MediaRouter.RouteInfo? = null
+)
+
 object AudioOutputSheet {
-    data class OutputOption(
-        val label: String,
-        val subtitle: String,
-        val isSpeaker: Boolean,
-        val device: AudioDeviceInfo?
-    )
-
-    fun icon(sizePx: Int, color: Int): Drawable = object : Drawable() {
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            style = Paint.Style.FILL
-        }
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            style = Paint.Style.STROKE
-            strokeWidth = (sizePx * 0.095f).coerceAtLeast(1.8f)
-            strokeCap = Paint.Cap.ROUND
-        }
-        override fun getIntrinsicWidth(): Int = sizePx
-        override fun getIntrinsicHeight(): Int = sizePx
-        override fun draw(canvas: Canvas) {
-            val b = bounds
-            val w = b.width().toFloat().coerceAtLeast(1f)
-            val h = b.height().toFloat().coerceAtLeast(1f)
-            val ox = b.left.toFloat()
-            val oy = b.top.toFloat()
-            val path = Path().apply {
-                moveTo(ox + w * 0.14f, oy + h * 0.37f)
-                lineTo(ox + w * 0.32f, oy + h * 0.37f)
-                lineTo(ox + w * 0.54f, oy + h * 0.18f)
-                lineTo(ox + w * 0.54f, oy + h * 0.82f)
-                lineTo(ox + w * 0.32f, oy + h * 0.63f)
-                lineTo(ox + w * 0.14f, oy + h * 0.63f)
-                close()
+    fun icon(sizePx: Int, color: Int): android.graphics.drawable.Drawable =
+        object : android.graphics.drawable.Drawable() {
+            override fun getIntrinsicWidth(): Int = sizePx
+            override fun getIntrinsicHeight(): Int = sizePx
+            override fun draw(c: android.graphics.Canvas) {
+                val b = bounds
+                val s = minOf(b.width(), b.height()).toFloat().coerceAtLeast(1f)
+                val ox = b.left + (b.width() - s) / 2f
+                val oy = b.top + (b.height() - s) / 2f
+                val fp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = color; style = android.graphics.Paint.Style.FILL
+                }
+                val sp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = color; style = android.graphics.Paint.Style.STROKE
+                    strokeWidth = (s * 0.095f).coerceAtLeast(1.8f); strokeCap = android.graphics.Paint.Cap.ROUND
+                }
+                val path = android.graphics.Path().apply {
+                    moveTo(ox + s * 0.14f, oy + s * 0.38f)
+                    lineTo(ox + s * 0.30f, oy + s * 0.38f)
+                    lineTo(ox + s * 0.50f, oy + s * 0.20f)
+                    lineTo(ox + s * 0.50f, oy + s * 0.80f)
+                    lineTo(ox + s * 0.30f, oy + s * 0.62f)
+                    lineTo(ox + s * 0.14f, oy + s * 0.62f)
+                    close()
+                }
+                c.drawPath(path, fp)
+                c.drawArc(android.graphics.RectF(ox + s * 0.44f, oy + s * 0.30f, ox + s * 0.72f, oy + s * 0.70f), -50f, 100f, false, sp)
+                c.drawArc(android.graphics.RectF(ox + s * 0.50f, oy + s * 0.18f, ox + s * 0.88f, oy + s * 0.82f), -50f, 100f, false, sp)
             }
-            canvas.drawPath(path, fillPaint)
-            val r1 = RectF(ox + w * 0.44f, oy + h * 0.30f, ox + w * 0.72f, oy + h * 0.70f)
-            canvas.drawArc(r1, -48f, 96f, false, strokePaint)
-            val r2 = RectF(ox + w * 0.48f, oy + h * 0.16f, ox + w * 0.88f, oy + h * 0.84f)
-            canvas.drawArc(r2, -52f, 104f, false, strokePaint)
+            override fun setAlpha(alpha: Int) {}
+            override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
         }
-        override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; strokePaint.alpha = alpha }
-        override fun setColorFilter(cf: ColorFilter?) { fillPaint.colorFilter = cf; strokePaint.colorFilter = cf }
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    }
-
-    private fun isBluetoothType(t: Int): Boolean {
-        if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return true
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (t == AudioDeviceInfo.TYPE_BLE_HEADSET || t == AudioDeviceInfo.TYPE_BLE_SPEAKER) return true
-        }
-        return false
-    }
-
-    private fun isWiredOrUsbType(t: Int): Boolean {
-        if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_USB_DEVICE) return true
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && t == AudioDeviceInfo.TYPE_USB_HEADSET) return true
-        return false
-    }
 
     @Suppress("DEPRECATION")
-    fun resetToDefault(ctx: Context) {
-        try {
-            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                am.clearCommunicationDevice()
-            }
-            am.isSpeakerphoneOn = false
-            am.mode = AudioManager.MODE_NORMAL
-        } catch (_: Exception) {}
-    }
+    fun collectOutputs(ctx: Context): List<AudioRouteOption> {
+        val out = mutableListOf<AudioRouteOption>()
+        val seenTitles = HashSet<String>()
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
 
-    @Suppress("DEPRECATION")
-    private fun routeToOption(ctx: Context, opt: OutputOption, hasExternal: Boolean) {
-        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        try {
-            if (opt.isSpeaker) {
-                if (hasExternal) {
-                    am.mode = AudioManager.MODE_IN_COMMUNICATION
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val spk = am.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                        if (spk != null) am.setCommunicationDevice(spk)
-                    }
-                    am.isSpeakerphoneOn = true
-                } else {
-                    resetToDefault(ctx)
-                }
-            } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    am.clearCommunicationDevice()
-                }
-                am.isSpeakerphoneOn = false
-                am.mode = AudioManager.MODE_NORMAL
-            }
-            Toast.makeText(ctx, "Audio: ${opt.label}", Toast.LENGTH_SHORT).show()
-        } catch (_: Exception) {
-            Toast.makeText(ctx, "Unable to switch audio directly", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun openSystemMediaOutput(ctx: Context) {
-        val intents = listOf(
-            Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG").putExtra("package_name", ctx.packageName),
-            Intent("com.samsung.android.mdx.quickboard.action.OPEN_MEDIA_OUTPUT"),
-            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-        )
-        for (i in intents) {
-            try {
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ctx.startActivity(i)
-                return
-            } catch (_: Exception) {}
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    fun show(ctx: Context, onDismiss: () -> Unit = {}) {
-        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val options = mutableListOf<OutputOption>()
-        val seenKeys = HashSet<String>()
-
-        var speakerDev: AudioDeviceInfo? = null
-        devices.forEach { d ->
-            if (d.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER && speakerDev == null) {
-                speakerDev = d
-            } else if (isBluetoothType(d.type)) {
-                val name = d.productName?.toString()?.trim().orEmpty().ifBlank { "Bluetooth Audio" }
-                val key = "bt:" + name.lowercase(Locale.US)
-                if (seenKeys.add(key)) {
-                    options.add(OutputOption(name, "Bluetooth Device", false, d))
-                }
-            } else if (isWiredOrUsbType(d.type)) {
-                val name = d.productName?.toString()?.trim().orEmpty().ifBlank { "Wired Headphones" }
-                val key = "wd:" + name.lowercase(Locale.US)
-                if (seenKeys.add(key)) {
-                    options.add(OutputOption(name, "Wired / USB Audio", false, d))
-                }
-            }
-        }
-        val hasExternal = options.isNotEmpty()
-        options.add(OutputOption("Phone Speaker", "Built-in Speaker", true, speakerDev))
-
-        val forcedSpeaker = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            am.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        val forcedSpeaker = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            am.communicationDevice?.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         } else {
             am.isSpeakerphoneOn
         }
 
+        // 1. Scan MediaRouter routes (captures Screen Cast, Smart View, Wireless TV, Miracast, Chromecast & BT!)
+        var selectedRouteId = ""
+        try {
+            val mr = ctx.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? android.media.MediaRouter
+            if (mr != null) {
+                val selAudio = mr.getSelectedRoute(android.media.MediaRouter.ROUTE_TYPE_LIVE_AUDIO)
+                val selVideo = mr.getSelectedRoute(android.media.MediaRouter.ROUTE_TYPE_LIVE_VIDEO)
+                selectedRouteId = selAudio?.name?.toString().orEmpty()
+                val count = mr.routeCount
+                for (i in 0 until count) {
+                    val r = mr.getRouteAt(i) ?: continue
+                    val name = r.name?.toString()?.trim().orEmpty()
+                    if (name.isBlank()) continue
+                    val low = name.lowercase(java.util.Locale.US)
+                    val isPhoneDefault = (r == mr.defaultRoute) || low == "phone" || low == "speaker" || low == "this phone"
+                    if (isPhoneDefault) continue
+                    val isVideoCast = (r.supportedTypes and android.media.MediaRouter.ROUTE_TYPE_LIVE_VIDEO) != 0 ||
+                        r.presentationDisplay != null ||
+                        low.contains("tv") || low.contains("cast") || low.contains("display") ||
+                        low.contains("daiwa") || low.contains("mirror") || low.contains("smart")
+                    val isSel = (!forcedSpeaker) && (r == selAudio || r == selVideo)
+                    val desc = r.description?.toString()?.trim().orEmpty().ifBlank {
+                        if (isVideoCast) "TV / Screen Cast" else "Wireless Audio"
+                    }
+                    if (seenTitles.add(low)) {
+                        out.add(
+                            AudioRouteOption(
+                                id = "mr_$i",
+                                title = name,
+                                subtitle = desc,
+                                kind = if (isVideoCast) "tv" else "bt",
+                                isActive = isSel,
+                                mediaRoute = r
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Throwable) {}
+
+        // 2. Scan AudioManager physical/Bluetooth/USB/HDMI/Cast-submix outputs
+        var speakerDevice: android.media.AudioDeviceInfo? = null
+        val extDevices = mutableListOf<AudioRouteOption>()
+        try {
+            val devices = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+            for (d in devices) {
+                val type = d.type
+                if (type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                    speakerDevice = d
+                    continue
+                }
+                val prodName = d.productName?.toString()?.trim().orEmpty()
+                val (label, sub, kind) = when {
+                    type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                            (type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET || type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)) ->
+                        Triple(prodName.ifBlank { "Bluetooth Audio" }, "Bluetooth Device", "bt")
+
+                    type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ->
+                        Triple(prodName.ifBlank { "Wired Headphones" }, "3.5mm Audio", "wired")
+
+                    type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
+                        (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) ->
+                        Triple(prodName.ifBlank { "USB Audio" }, "USB Output", "wired")
+
+                    type == android.media.AudioDeviceInfo.TYPE_HDMI ||
+                        type == android.media.AudioDeviceInfo.TYPE_HDMI_ARC ||
+                        type == android.media.AudioDeviceInfo.TYPE_REMOTE_SUBMIX ||
+                        (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && type == android.media.AudioDeviceInfo.TYPE_HDMI_EARC) ->
+                        Triple(prodName.ifBlank { "Connected TV / Cast" }, "TV / Screen Cast Output", "tv")
+
+                    else -> continue
+                }
+                val key = label.lowercase(java.util.Locale.US)
+                if (seenTitles.add(key)) {
+                    val activeNow = if (forcedSpeaker) false
+                    else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && am.communicationDevice != null) {
+                        am.communicationDevice?.id == d.id
+                    } else {
+                        out.none { it.isActive } && extDevices.isEmpty()
+                    }
+                    extDevices.add(AudioRouteOption("am_${d.id}", label, sub, kind, activeNow, deviceInfo = d))
+                }
+            }
+        } catch (_: Throwable) {}
+
+        out.addAll(extDevices)
+
+        // 3. Always include Phone Speaker cleanly
+        val anyExtActive = out.any { it.isActive }
+        out.add(
+            0,
+            AudioRouteOption(
+                id = "phone_speaker",
+                title = "Phone Speaker",
+                subtitle = "Built-in Speaker",
+                kind = "speaker",
+                isActive = forcedSpeaker || !anyExtActive,
+                deviceInfo = speakerDevice
+            )
+        )
+        return out
+    }
+
+    @Suppress("DEPRECATION")
+    fun selectOutput(ctx: Context, opt: AudioRouteOption): Boolean {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        return try {
+            if (opt.mediaRoute != null) {
+                val mr = ctx.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? android.media.MediaRouter
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    try { am.clearCommunicationDevice() } catch (_: Throwable) {}
+                } else {
+                    try { am.isSpeakerphoneOn = false } catch (_: Throwable) {}
+                }
+                val types = opt.mediaRoute.supportedTypes and
+                    (android.media.MediaRouter.ROUTE_TYPE_LIVE_AUDIO or android.media.MediaRouter.ROUTE_TYPE_LIVE_VIDEO)
+                mr?.selectRoute(if (types != 0) types else android.media.MediaRouter.ROUTE_TYPE_LIVE_AUDIO, opt.mediaRoute)
+                true
+            } else if (opt.kind == "speaker") {
+                try {
+                    val mr = ctx.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? android.media.MediaRouter
+                    mr?.defaultRoute?.let { mr.selectRoute(android.media.MediaRouter.ROUTE_TYPE_LIVE_AUDIO, it) }
+                } catch (_: Throwable) {}
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    val spk = opt.deviceInfo ?: am.availableCommunicationDevices.firstOrNull {
+                        it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    }
+                    if (spk != null) am.setCommunicationDevice(spk)
+                } else {
+                    am.isSpeakerphoneOn = true
+                }
+                true
+            } else {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    val dev = opt.deviceInfo
+                    if (dev != null && am.availableCommunicationDevices.any { it.id == dev.id }) {
+                        am.setCommunicationDevice(dev)
+                    } else {
+                        am.clearCommunicationDevice()
+                    }
+                } else {
+                    am.isSpeakerphoneOn = false
+                }
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun show(ctx: Context, onDismiss: () -> Unit = {}) {
         val p = AppTheme.of(ctx)
         fun dp(v: Int) = AppTheme.dp(ctx, v)
         val dialog = Dialog(ctx)
@@ -1110,95 +1171,122 @@ object AudioOutputSheet {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(14))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
+            clipChildren = false; clipToPadding = false
+            setPadding(dp(15), dp(14), dp(15), dp(16))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
         }
         val hdrRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
             addView(ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.CENTER
-                setImageDrawable(icon(dp(17), p.textPrimary))
-                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(7) }
+                setImageDrawable(icon(dp(18), p.textPrimary))
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) }
             })
             addView(TextView(ctx).apply {
-                text = "Audio Output"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                text = "Media Output"; textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(TextView(ctx).apply {
+                text = "Live Devices"; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
             })
         }
         root.addView(hdrRow)
 
-        options.forEach { opt ->
-            val active = if (opt.isSpeaker) (forcedSpeaker || !hasExternal) else (!forcedSpeaker)
-            val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(11), dp(8), dp(11), dp(8))
-                background = if (active) {
-                    GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
-                } else {
-                    PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+        val listCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false; clipToPadding = false
+        }
+
+        fun rebuild() {
+            listCol.removeAllViews()
+            val outputs = collectOutputs(ctx)
+            outputs.forEach { opt ->
+                val active = opt.isActive
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = if (active) {
+                        GradientDrawable().apply { cornerRadius = dp(15).toFloat(); setColor(p.chipSelBg) }
+                    } else {
+                        PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(15).toFloat(), dp(1), p.isDark)
+                    }
+                    PremiumGlass.apply3d(this, if (active) 7f else 4f, p.isDark)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                    AppTheme.attachBounce(this)
+                    setOnClickListener {
+                        selectOutput(ctx, opt)
+                        Toast.makeText(ctx, "Audio output: ${opt.title}", Toast.LENGTH_SHORT).show()
+                        rebuild()
+                    }
                 }
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
-                AppTheme.attachBounce(this)
-                setOnClickListener {
-                    routeToOption(ctx, opt, hasExternal)
-                    dialog.dismiss()
+                val fg = if (active) p.chipSelText else p.textPrimary
+                val subFg = if (active) p.chipSelText else p.textSecondary
+                val devIcon = when (opt.kind) {
+                    "tv" -> UiIcons.tvCast(dp(18), fg)
+                    "bt" -> UiIcons.bluetooth(dp(18), fg)
+                    else -> icon(dp(18), fg)
                 }
-            }
-            val txtCol = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            txtCol.addView(TextView(ctx).apply {
-                text = opt.label
-                textSize = 12.5f; setTypeface(null, Typeface.BOLD)
-                setTextColor(if (active) p.chipSelText else p.textPrimary)
-            })
-            txtCol.addView(TextView(ctx).apply {
-                text = opt.subtitle
-                textSize = 10.5f
-                setTextColor(if (active) p.chipSelText else p.textSecondary)
-            })
-            row.addView(ImageView(ctx).apply {
-                scaleType = ImageView.ScaleType.CENTER
-                val ic = if (opt.isSpeaker) icon(dp(16), if (active) p.chipSelText else p.textPrimary)
-                    else UiIcons.bluetooth(dp(16), if (active) p.chipSelText else p.textPrimary)
-                setImageDrawable(ic)
-                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) }
-            })
-            row.addView(txtCol)
-            if (active) {
                 row.addView(ImageView(ctx).apply {
                     scaleType = ImageView.ScaleType.CENTER
-                    setImageDrawable(UiIcons.check(dp(16), p.chipSelText))
-                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+                    setImageDrawable(devIcon)
+                    layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) }
                 })
+                val txtCol = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(TextView(ctx).apply {
+                        text = opt.title; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(fg)
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    })
+                    addView(TextView(ctx).apply {
+                        text = opt.subtitle; textSize = 10.5f; setTextColor(subFg)
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    })
+                }
+                row.addView(txtCol)
+                if (active) {
+                    row.addView(ImageView(ctx).apply {
+                        scaleType = ImageView.ScaleType.CENTER
+                        setImageDrawable(UiIcons.check(dp(17), fg))
+                        layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+                    })
+                }
+                listCol.addView(row)
             }
-            root.addView(row)
         }
+        rebuild()
+        root.addView(listCol)
 
-        val sysBtn = TextView(ctx).apply {
-            text = "System Media Output / Bluetooth"
-            textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-            setTextColor(p.textPrimary)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = PremiumGlass.rect(p.iconTop, p.iconBot, p.iconStroke, dp(14).toFloat(), dp(1), p.isDark)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
-            AppTheme.attachBounce(this)
-            setOnClickListener {
+        val castBtn = IconPillButton(ctx, "Cast / Smart View") {
+            try {
+                ctx.startActivity(Intent(android.provider.Settings.ACTION_CAST_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 dialog.dismiss()
-                openSystemMediaOutput(ctx)
+            } catch (_: Exception) {
+                Toast.makeText(ctx, "Connect TV from Quick Panel Smart View", Toast.LENGTH_SHORT).show()
             }
+        }.apply {
+            gravity = Gravity.CENTER
+            PremiumGlass.apply3d(this, 4f, p.isDark)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
+            update(
+                UiIcons.tvCast(dp(16), p.textPrimary),
+                "Cast to TV / Wireless Display",
+                p.textPrimary,
+                PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(14).toFloat(), dp(1), p.isDark)
+            )
         }
-        root.addView(sysBtn)
+        root.addView(castBtn)
 
         val scroll = ScrollView(ctx).apply {
+            clipChildren = false; clipToPadding = false
             addView(root)
-            scaleX = 0.90f; scaleY = 0.90f; alpha = 0f
+            scaleX = 0.92f; scaleY = 0.92f; alpha = 0f
         }
         dialog.setContentView(scroll)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
-        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).start()
+        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
