@@ -1965,7 +1965,7 @@ class MusicModeView(
         titleTv = TextView(ctx).apply {
             text = "PlayTube Music"; textSize = 19.5f; setTypeface(null, Typeface.BOLD)
             isSingleLine = true; ellipsize = TextUtils.TruncateAt.MARQUEE
-            marqueeRepeatLimit = -1; isSelected = true; setHorizontallyScrolling(true)
+            marqueeRepeatLimit = -1; isSelected = true; setHorizontallyScrolling(true); isHorizontalFadingEdgeEnabled = true; setFadingEdgeLength(dp(18))
         }
         artistTv = TextView(ctx).apply {
             text = "YouTube"; textSize = 13.5f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
@@ -1973,7 +1973,7 @@ class MusicModeView(
         }
         textCol.addView(titleTv); textCol.addView(artistTv)
         favBtn = LiquidHeartView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(8) }
             AppTheme.attachBounce(this); setOnClickListener {
                 IconMicroAnim.heartPop(this)
                 setLiked(!lastFavState, animate = true)

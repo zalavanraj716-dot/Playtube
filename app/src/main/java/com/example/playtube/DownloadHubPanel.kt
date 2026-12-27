@@ -65,8 +65,9 @@ class CircularDownloadButton(ctx: Context) : FrameLayout(ctx) {
 
     fun applyTheme() {
         val p = AppTheme.of(context)
-        background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(14).toFloat(), dp(1), p.isDark)
-        iconView.setImageDrawable(UiIcons.download(dp(18), p.textPrimary))
+        background = FluidTransitions.borderlessBg(context)
+        elevation = 0f
+        iconView.setImageDrawable(UiIcons.download(dp(20), p.textPrimary))
         ringView.isDarkTheme = p.isDark
         ringView.invalidate()
     }
@@ -429,6 +430,14 @@ class DownloadHubPanelView(
         override fun setAlpha(a: Int) {}
         override fun setColorFilter(cf: ColorFilter?) {}
         @Deprecated("Deprecated in Java") override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (changedView === this && visibility == View.VISIBLE) {
+            refreshDownloads()
+            scanSavedDownloadsAsync()
+        }
     }
 
     override fun onAttachedToWindow() {

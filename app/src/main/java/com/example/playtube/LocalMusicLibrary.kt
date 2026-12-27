@@ -1291,6 +1291,7 @@ class LocalMusicPanelView(
         emptyBox.addView(emptyMsgTv); emptyBox.addView(btnGrantPerm)
 
         subTabBar = LinearLayout(ctx).apply {
+            visibility = View.GONE
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply {
@@ -1314,6 +1315,7 @@ class LocalMusicPanelView(
         contentBox.addView(subTabBar)
 
         quickActionRow = LinearLayout(ctx).apply {
+            visibility = View.GONE
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), 0, dp(12), dp(8))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)

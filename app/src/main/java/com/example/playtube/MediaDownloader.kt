@@ -407,7 +407,7 @@ object YoutubeStreamExtractor {
             videoList.add(
                 DownloadOption(
                     label = "$qLbl MP4",
-                    subLabel = "yt-dlp + FFmpeg • Movies/PlayTube",
+                    subLabel = "Turbo IDM • Movies/PlayTube",
                     isAudio = false,
                     formatSelector = "bestvideo[height<=$h][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<=$h]+bestaudio/best[height<=$h]/best",
                     audioCodec = null,
@@ -773,7 +773,7 @@ object YoutubeStreamExtractor {
             videoList.add(
                 DownloadOption(
                     label = "$qLbl MP4",
-                    subLabel = "yt-dlp + FFmpeg • Movies/PlayTube",
+                    subLabel = "Turbo IDM • Movies/PlayTube",
                     isAudio = false,
                     formatSelector = "bestvideo[height<=$h][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<=$h]+bestaudio/best[height<=$h]/best",
                     audioCodec = null,
@@ -1003,6 +1003,7 @@ object MediaDownloadManager {
         thumbUrl: String,
         opt: DownloadOption,
         mediaUrl: String = "",
+        capturedWebUrls: List<String> = emptyList(),
         onFinished: (success: Boolean, isAudio: Boolean) -> Unit = { _, _ -> }
     ) {
         val appCtx = ctx.applicationContext
@@ -1210,7 +1211,7 @@ object MediaDownloadManager {
                                 val spdPart = if (knownSpeed.isNotBlank()) " • $knownSpeed" else ""
                                 val etaPart = if (etaStr.isNotBlank()) " • $etaStr left" else ""
                                 shortLine = "$p% • ${formatMb(dlMb)} / ${formatMb(knownTotalMb)} (${formatMb(remMb)} left)"
-                                fullLine = "Downloaded: ${formatMb(dlMb)} / ${formatMb(knownTotalMb)}\nRemaining: ${formatMb(remMb)} (${100 - p}%)$spdPart$etaPart"
+                                fullLine = "Downloaded: ${formatMb(dlMb)} / ${formatMb(knownTotalMb)}\n${p}% complete • ${formatMb(remMb)} left$spdPart$etaPart"
                             } else {
                                 val etaPart = if (etaStr.isNotBlank()) " • $etaStr left" else ""
                                 shortLine = "$p% downloaded • ${100 - p}% left$etaPart"
@@ -1259,7 +1260,8 @@ object MediaDownloadManager {
                             opt = opt,
                             jobDir = jobDir,
                             cancelFlag = myCancelFlag,
-                            pauseFlag = myPauseFlag
+                            pauseFlag = myPauseFlag,
+                            capturedWebUrls = capturedWebUrls
                         ) { p, dlB, totB, spdBps, etaSec, stage ->
                             lastKnownPct = p
                             val dlMb = dlB / (1024.0 * 1024.0)
@@ -1554,6 +1556,7 @@ object DownloadSheet {
             hintArtist = artist,
             hintThumb = thumbUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
             fallbackStreamingJson = fallbackStreamingJson,
+            capturedWebUrls = capturedWebUrls,
             onAudioSaved = onAudioSaved,
             onDismiss = onDismiss
         )
@@ -1567,6 +1570,7 @@ object DownloadSheet {
         hintArtist: String = "",
         hintThumb: String = "",
         fallbackStreamingJson: String? = null,
+        capturedWebUrls: List<String> = emptyList(),
         onPlayInApp: ((String) -> Unit)? = null,
         onAudioSaved: () -> Unit = {},
         onDismiss: () -> Unit = {}
@@ -1739,7 +1743,8 @@ object DownloadSheet {
                 artist = info.artist,
                 thumbUrl = info.thumbUrl,
                 opt = opt,
-                mediaUrl = info.url
+                mediaUrl = info.url,
+                capturedWebUrls = capturedWebUrls
             ) { ok, isAud ->
                 if (ok && isAud) onAudioSaved()
             }

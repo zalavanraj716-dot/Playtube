@@ -519,8 +519,8 @@ object IdmTurboDownloader {
         try {
             val c = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 10000
-                readTimeout = 10000
+                connectTimeout = 5000
+                readTimeout = 6000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", userAgent)
                 setRequestProperty("Accept", "*/*")
@@ -565,8 +565,8 @@ object IdmTurboDownloader {
         val hasExistingPart = partFile.exists() && partFile.length() > 8192L && supportsRanges
 
         // Step 2: Parallel 8-Thread Segmented IDM Download into isolated .ptseg (renamed to dest ONLY on 100% completion!)
-        if (!hasExistingPart && supportsRanges && totalSize >= 512L * 1024L) {
-            val numThreads = threads.coerceIn(2, 8)
+        if (!hasExistingPart && supportsRanges && totalSize >= 3L * 1024L * 1024L) {
+            val numThreads = threads.coerceIn(2, 4)
             try { segFile.delete() } catch (_: Throwable) {}
             try { RandomAccessFile(segFile, "rw").use { it.setLength(totalSize) } } catch (_: Throwable) {}
 
@@ -584,13 +584,13 @@ object IdmTurboDownloader {
                     var segOk = false
                     var lastErr = "Segment error"
                     var pos = startByte
-                    for (attempt in 0..3) {
+                    for (attempt in 0..1) {
                         if (failed.get() || isStopped()) { failed.set(true); return@submit }
                         var c: HttpURLConnection? = null
                         try {
                             val conn = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
-                                connectTimeout = 12000
-                                readTimeout = 18000
+                                connectTimeout = 5000
+                                readTimeout = 8500
                                 instanceFollowRedirects = true
                                 setRequestProperty("User-Agent", userAgent)
                                 setRequestProperty("Accept", "*/*")
@@ -621,6 +621,7 @@ object IdmTurboDownloader {
                                 }
                             } else {
                                 lastErr = "HTTP $code"
+                                if (code in listOf(401, 403, 404, 410)) { failed.set(true); break }
                             }
                         } catch (ex: Throwable) {
                             lastErr = ex.javaClass.simpleName
@@ -665,8 +666,8 @@ object IdmTurboDownloader {
                 existing = 0L
             }
             val c = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 20000
+                connectTimeout = 5000
+                readTimeout = 10000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", userAgent)
                 setRequestProperty("Accept", "*/*")

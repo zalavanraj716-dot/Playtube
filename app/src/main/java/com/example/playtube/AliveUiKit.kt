@@ -458,18 +458,12 @@ class ElasticLiquidNavContainer(ctx: Context) : LinearLayout(ctx) {
                 }
             }
 
-            val top = dpF(5f)
-            val bot = height - dpF(5f)
+            val top = dpF(6f)
+            val bot = height - dpF(6f)
             val rad = (bot - top) / 2f
             pillRect.set(curLeft, top, curRight, bot)
 
-            // Soft liquid aura underneath lens
-            glowPaint.color = if (isDarkTheme) Color.parseColor("#2A7C5CFF") else Color.parseColor("#225B7CFF")
-            canvas.drawRoundRect(
-                pillRect.left - dpF(2f), pillRect.top + dpF(1f),
-                pillRect.right + dpF(2f), pillRect.bottom + dpF(2f),
-                rad, rad, glowPaint
-            )
+            // Clean single-rim matte capsule (no double halo artifact)
 
             // Matte Neumorphic extruded active capsule
             lensPaint.shader = LinearGradient(

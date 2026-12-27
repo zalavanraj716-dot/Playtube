@@ -996,9 +996,15 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
 
     fun setArtwork(key: String, bmp: Bitmap?, animate: Boolean = true) {
         if (key == currentKey && bmp === targetBmp) return
-        // NEVER flash black by wiping targetBmp to null during song switches!
+        // If switching to a DIFFERENT song with no art yet, clear stale old song's poster cleanly!
         if (bmp == null) {
-            if (targetBmp == null) invalidate()
+            if (key != currentKey) {
+                currentKey = key
+                prevBmp = null
+                targetBmp = null
+                animating = false
+                invalidate()
+            }
             return
         }
         val shouldAnimate = animate && targetBmp != null && key != currentKey
@@ -1026,22 +1032,14 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
         if (abs(scaleBoost - 1f) > 0.001f) {
             canvas.scale(scaleBoost, scaleBoost, vw / 2f, vh / 2f)
         }
-        val aspect = bw / bh
-        if (aspect > 1.32f) {
-            val fitH = vw / aspect
-            val top = (vh - fitH) / 2f
-            drawRect.set(0f, top, vw, top + fitH)
-            canvas.drawBitmap(bmp, null, drawRect, bmpPaint)
-        } else {
-            val scale = max(vw / bw, vh / bh)
-            val cropW = (vw / scale).toInt().coerceIn(1, bmp.width)
-            val cropH = (vh / scale).toInt().coerceIn(1, bmp.height)
-            val left = (bmp.width - cropW) / 2
-            val top = (bmp.height - cropH) / 2
-            srcRect.set(left, top, left + cropW, top + cropH)
-            drawRect.set(0f, 0f, vw, vh)
-            canvas.drawBitmap(bmp, srcRect, drawRect, bmpPaint)
-        }
+        val scale = max(vw / bw, vh / bh)
+        val cropW = (vw / scale).toInt().coerceIn(1, bmp.width)
+        val cropH = (vh / scale).toInt().coerceIn(1, bmp.height)
+        val left = (bmp.width - cropW) / 2
+        val top = (bmp.height - cropH) / 2
+        srcRect.set(left, top, left + cropW, top + cropH)
+        drawRect.set(0f, 0f, vw, vh)
+        canvas.drawBitmap(bmp, srcRect, drawRect, bmpPaint)
         canvas.restore()
     }
 
