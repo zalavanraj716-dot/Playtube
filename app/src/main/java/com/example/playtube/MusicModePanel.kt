@@ -1522,7 +1522,7 @@ object FavoritesSheet {
 
         fun rebuild() {
             val favs = MusicPrefs.getFavorites(ctx)
-            val newTitleTxt = "Favorites (${favs.size})"; if (titleTv.text?.toString() != newTitleTxt) titleTv.text = newTitleTxt
+            setTextIfChanged(titleTv, "Favorites (${favs.size})")
             actionRow.visibility = if (favs.isNotEmpty()) View.VISIBLE else View.GONE
             listCol.removeAllViews()
             if (favs.isEmpty()) {
@@ -1978,10 +1978,8 @@ class MusicModeView(
                                 .setInterpolator(android.view.animation.OvershootInterpolator(1.3f)).start()
                             if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) {
                                 if (dx <= -swipeThresh) {
-                                    IconMicroAnim.skipNudge(btnNext, true)
                                     onNext()
                                 } else if (dx >= swipeThresh) {
-                                    IconMicroAnim.skipNudge(btnPrev, false)
                                     onPrev()
                                 }
                             }
@@ -2064,7 +2062,8 @@ class MusicModeView(
                 IconMicroAnim.softPop(this)
                 val rem = (lastDurMs - lastPosMs).coerceAtLeast(0L)
                 text = if (showRemainingTime && lastDurMs > 0L) "-${formatTime(rem)}" else formatTime(lastDurMs)
-            } text = "0:00"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.END }
+            }
+            text = "0:00"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.END }
 
         squigglySeek = ObsidianSquigglySeekBar(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36))
@@ -2232,6 +2231,10 @@ class MusicModeView(
 
         applyTheme()
         setLandscapeMode(UiIcons.isLandscape(ctx))
+    }
+
+    private fun setTextIfChanged(tv: TextView, txt: String) {
+        if (tv.text?.toString() != txt) tv.text = txt
     }
 
     private fun showModeToast(msg: String) {
@@ -2476,11 +2479,11 @@ class MusicModeView(
     ) {
         val p = AppTheme.of(context)
         if (title.isNotBlank()) {
-            val newTitleTxt = title; if (titleTv.text?.toString() != newTitleTxt) titleTv.text = newTitleTxt
+            setTextIfChanged(titleTv, title)
             currentTitle = title
         }
         if (channel.isNotBlank()) {
-            val newSubTxt = channel; if (artistTv.text?.toString() != newSubTxt) artistTv.text = newSubTxt
+            setTextIfChanged(artistTv, channel)
             currentArtist = channel
         }
         if (!isLocalTrackMode && videoId.length == 11 && videoId != lastArtVid) {
