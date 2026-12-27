@@ -36,7 +36,6 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 object PremiumGlass {
-    // 3D Raised Tactile Liquid Glass (single crisp hairline + convex top-highlight + bottom depth shade, ZERO double lines!)
     fun rect(
         topColor: Int,
         botColor: Int,
@@ -44,62 +43,7 @@ object PremiumGlass {
         radiusPx: Float,
         strokePx: Int,
         isDark: Boolean
-    ): Drawable {
-        val rimWidth = strokePx.coerceAtLeast(1)
-        val refinedTop = if (isDark) {
-            blendColor(topColor, Color.parseColor("#F0262D47"), 0.42f)
-        } else {
-            blendColor(topColor, Color.parseColor("#FCFFFFFF"), 0.55f)
-        }
-        val refinedBot = if (isDark) {
-            blendColor(botColor, Color.parseColor("#EA0E1222"), 0.44f)
-        } else {
-            blendColor(botColor, Color.parseColor("#F0E4ECFA"), 0.48f)
-        }
-        val refinedStroke = if (isDark) {
-            Color.parseColor("#2AFFFFFF")
-        } else {
-            Color.parseColor("#2018243E")
-        }
-
-        val base = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(refinedTop, refinedBot)
-        ).apply {
-            cornerRadius = radiusPx
-            setStroke(rimWidth, refinedStroke)
-        }
-
-        val innerRad = (radiusPx - rimWidth).coerceAtLeast(0f)
-        // Top-left bright convex highlight for genuine 3D raised feel
-        val sheenTop = if (isDark) Color.parseColor("#20FFFFFF") else Color.parseColor("#96FFFFFF")
-        val sheenMid = if (isDark) Color.parseColor("#0AFFFFFF") else Color.parseColor("#26FFFFFF")
-        val sheenBot = if (isDark) Color.parseColor("#22000000") else Color.parseColor("#181D2B4C")
-        val sheen = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(sheenTop, sheenMid, Color.TRANSPARENT, sheenBot)
-        ).apply {
-            cornerRadius = innerRad
-        }
-
-        // Subtle vertical top-bevel light & bottom-edge depth
-        val bevel = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(
-                if (isDark) Color.parseColor("#26FFFFFF") else Color.parseColor("#90FFFFFF"),
-                Color.TRANSPARENT,
-                Color.TRANSPARENT,
-                if (isDark) Color.parseColor("#36000000") else Color.parseColor("#1C1A2540")
-            )
-        ).apply {
-            cornerRadius = innerRad
-        }
-
-        return LayerDrawable(arrayOf(base, sheen, bevel)).apply {
-            setLayerInset(1, rimWidth, rimWidth, rimWidth, rimWidth)
-            setLayerInset(2, rimWidth, rimWidth, rimWidth, rimWidth)
-        }
-    }
+    ): Drawable = NeumorphStyle.raised(radiusPx, isDark)
 
     fun squircle(
         topColor: Int,
@@ -108,7 +52,9 @@ object PremiumGlass {
         radiusPx: Float,
         strokePx: Int,
         isDark: Boolean
-    ): Drawable = rect(topColor, botColor, strokeColor, radiusPx, strokePx, isDark)
+    ): Drawable = NeumorphStyle.raised(radiusPx, isDark)
+
+    fun inset(radiusPx: Float, isDark: Boolean): Drawable = NeumorphStyle.inset(radiusPx, isDark)
 
     fun oval(
         topColor: Int,
@@ -116,62 +62,15 @@ object PremiumGlass {
         strokeColor: Int,
         strokePx: Int,
         isDark: Boolean
-    ): Drawable {
-        val rimWidth = strokePx.coerceAtLeast(1)
-        val refinedTop = if (isDark) {
-            blendColor(topColor, Color.parseColor("#EE29314D"), 0.42f)
-        } else {
-            blendColor(topColor, Color.parseColor("#FCFFFFFF"), 0.55f)
-        }
-        val refinedBot = if (isDark) {
-            blendColor(botColor, Color.parseColor("#E6101526"), 0.44f)
-        } else {
-            blendColor(botColor, Color.parseColor("#EEE3EBFA"), 0.48f)
-        }
-        val refinedStroke = if (isDark) {
-            Color.parseColor("#3EFFFFFF")
-        } else {
-            Color.parseColor("#301D2B4C")
-        }
-        val base = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(refinedTop, refinedBot)
-        ).apply {
-            shape = GradientDrawable.OVAL
-            setStroke(rimWidth, refinedStroke)
-        }
-        val sheen = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(
-                if (isDark) Color.parseColor("#34FFFFFF") else Color.parseColor("#B5FFFFFF"),
-                Color.TRANSPARENT,
-                if (isDark) Color.parseColor("#2A000000") else Color.parseColor("#1A1A2540")
-            )
-        ).apply {
-            shape = GradientDrawable.OVAL
-        }
-        return LayerDrawable(arrayOf(base, sheen)).apply {
-            setLayerInset(1, rimWidth, rimWidth, rimWidth, rimWidth)
-        }
-    }
+    ): Drawable = NeumorphStyle.oval(isDark)
 
-    // Adds soft 360-degree 3D raised shadow around any button, icon, card, or thumbnail
-    fun apply3d(view: View, elevDp: Float = 6f, isDark: Boolean = true) {
+    fun apply3d(view: View, elevDp: Float = 5f, isDark: Boolean = true) {
         val d = view.resources.displayMetrics.density
-        view.elevation = elevDp * d
+        view.elevation = (elevDp * 0.72f) * d
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            view.outlineAmbientShadowColor = if (isDark) Color.parseColor("#99000000") else Color.parseColor("#44141E3A")
-            view.outlineSpotShadowColor = if (isDark) Color.parseColor("#CC000000") else Color.parseColor("#62141E3A")
+            view.outlineAmbientShadowColor = if (isDark) Color.parseColor("#66000000") else Color.parseColor("#2A8899B4")
+            view.outlineSpotShadowColor = if (isDark) Color.parseColor("#8A000000") else Color.parseColor("#447A8CA8")
         }
-    }
-
-    private fun blendColor(c1: Int, c2: Int, ratio: Float): Int {
-        val inv = 1f - ratio
-        val a = (Color.alpha(c1) * inv + Color.alpha(c2) * ratio).toInt().coerceIn(0, 255)
-        val r = (Color.red(c1) * inv + Color.red(c2) * ratio).toInt().coerceIn(0, 255)
-        val g = (Color.green(c1) * inv + Color.green(c2) * ratio).toInt().coerceIn(0, 255)
-        val b = (Color.blue(c1) * inv + Color.blue(c2) * ratio).toInt().coerceIn(0, 255)
-        return Color.argb(a, r, g, b)
     }
 }
 

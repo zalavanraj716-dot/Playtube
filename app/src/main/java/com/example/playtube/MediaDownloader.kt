@@ -1163,6 +1163,11 @@ object MediaDownloadManager {
                             addOption("-x")
                             addOption("--audio-format", opt.audioCodec ?: "m4a")
                             addOption("--audio-quality", opt.audioQuality ?: "0")
+                            if (useFastMobileClient) {
+                                addOption("--embed-thumbnail")
+                                addOption("--convert-thumbnails", "jpg")
+                                addOption("--embed-metadata")
+                            }
                             addOption("--postprocessor-args", "ffmpeg:-threads 4")
                         } else {
                             addOption("--merge-output-format", "mp4")
@@ -1666,11 +1671,7 @@ object DownloadSheet {
         val metaCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(9), dp(7), dp(10), dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(if (p.isDark) Color.parseColor("#1D2336") else Color.parseColor("#EDF2FB"))
-                setStroke(dp(1), p.cardStroke)
-            }
+            background = NeumorphStyle.inset(dp(15).toFloat(), p.isDark)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
         }
         val thumb = ImageView(ctx).apply {

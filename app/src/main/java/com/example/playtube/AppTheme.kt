@@ -37,7 +37,7 @@ data class GlassPalette(
 object AppTheme {
     val dark = GlassPalette(
         isDark = true,
-        bg = Color.parseColor("#0A0A0F"),
+        bg = Color.parseColor("#1D222C"),
         barTop = Color.parseColor("#E3242432"),
         barBot = Color.parseColor("#D6151520"),
         barStroke = Color.parseColor("#36FFFFFF"),

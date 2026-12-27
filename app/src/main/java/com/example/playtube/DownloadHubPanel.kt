@@ -204,7 +204,8 @@ private data class SavedDownloadFile(
 class DownloadHubPanelView(
     ctx: Context,
     private val onAudioSaved: () -> Unit,
-    private val onPlayYouTubeUrl: (String) -> Unit
+    private val onPlayYouTubeUrl: (String) -> Unit,
+    private val onPlayLocalAudio: (uri: Uri, title: String) -> Unit = { _, _ -> }
 ) : FrameLayout(ctx) {
 
     private fun dp(v: Int) = AppTheme.dp(context, v)
@@ -239,6 +240,7 @@ class DownloadHubPanelView(
 
     init {
         val scroll = ScrollView(ctx).apply {
+            RubberBandPhysics.attach(this)
             isVerticalScrollBarEnabled = false
             clipChildren = false; clipToPadding = false
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -604,14 +606,18 @@ class DownloadHubPanelView(
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) }
                 AppTheme.attachBounce(this)
                 setOnClickListener {
-                    try {
-                        val openIntent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(f.uri, f.mimeType)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (f.category == "audio") {
+                        onPlayLocalAudio(f.uri, f.name.substringBeforeLast('.'))
+                    } else {
+                        try {
+                            val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(f.uri, f.mimeType)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(Intent.createChooser(openIntent, "Open ${f.name}"))
+                        } catch (_: Throwable) {
+                            Toast.makeText(context, "Saved in ${f.folderLabel}", Toast.LENGTH_SHORT).show()
                         }
-                        context.startActivity(Intent.createChooser(openIntent, "Open ${f.name}"))
-                    } catch (_: Throwable) {
-                        Toast.makeText(context, "Saved in ${f.folderLabel}", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -816,7 +822,7 @@ class DownloadHubPanelView(
         btnRescan.setImageDrawable(ExtraIcons.refresh(dp(18), p.textPrimary))
         urlInput.setTextColor(p.textPrimary)
         urlInput.setHintTextColor(p.textMuted)
-        urlInput.background = PremiumGlass.squircle(p.inputBg, p.inputBg, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+        urlInput.background = NeumorphStyle.inset(dp(15).toFloat(), p.isDark)
         btnPaste.update(
             ExtraIcons.copy(dp(14), p.textPrimary),
             "Paste",

@@ -471,18 +471,16 @@ class ElasticLiquidNavContainer(ctx: Context) : LinearLayout(ctx) {
                 rad, rad, glowPaint
             )
 
-            // Glossy frosted liquid glass lens body
+            // Matte Neumorphic extruded active capsule
             lensPaint.shader = LinearGradient(
-                pillRect.left, pillRect.top, pillRect.left, pillRect.bottom,
-                if (isDarkTheme) intArrayOf(Color.parseColor("#44FFFFFF"), Color.parseColor("#18B9C8FF"))
-                else intArrayOf(Color.parseColor("#E6FFFFFF"), Color.parseColor("#CCE0EAFE")),
+                pillRect.left, pillRect.top, pillRect.right, pillRect.bottom,
+                if (isDarkTheme) intArrayOf(Color.parseColor("#2A3140"), Color.parseColor("#1C212C"))
+                else intArrayOf(Color.parseColor("#F5F8FC"), Color.parseColor("#DCE4F0")),
                 null,
                 Shader.TileMode.CLAMP
             )
             canvas.drawRoundRect(pillRect, rad, rad, lensPaint)
-
-            // Crisp specular rim
-            rimPaint.color = if (isDarkTheme) Color.parseColor("#58FFFFFF") else Color.parseColor("#90FFFFFF")
+            rimPaint.color = if (isDarkTheme) Color.parseColor("#26FFFFFF") else Color.parseColor("#CCFFFFFF")
             canvas.drawRoundRect(pillRect, rad, rad, rimPaint)
         }
         super.dispatchDraw(canvas)

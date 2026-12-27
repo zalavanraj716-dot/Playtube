@@ -22,6 +22,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.os.Build
 import android.os.SystemClock
@@ -258,6 +260,7 @@ object UiIcons {
     fun applyDialogPosition(ctx: Context, window: Window?) {
         window ?: return
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        NeumorphStyle.applyPopupBlur(ctx, window)
         window.setLayout(compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
         if (isLandscape(ctx)) {
             window.setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
@@ -878,6 +881,8 @@ object SoundEffectsEngine {
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
+    private var presetReverb: PresetReverb? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
 
     private const val CUSTOM_IDX = 1
     private val presets = listOf(
@@ -944,7 +949,24 @@ object SoundEffectsEngine {
                 virtualizer = Virtualizer(0, 0).apply {
                     val on = MusicPrefs.isSurroundEnabled(ctx)
                     enabled = on
-                    if (strengthSupported) setStrength(if (on) 550 else 0)
+                    if (strengthSupported) setStrength(if (on) 880 else 0)
+                }
+            } catch (_: Throwable) {}
+        }
+        if (presetReverb == null) {
+            try {
+                presetReverb = PresetReverb(0, 0).apply {
+                    preset = PresetReverb.PRESET_MEDIUMHALL
+                    enabled = MusicPrefs.isSurroundEnabled(ctx)
+                }
+            } catch (_: Throwable) {}
+        }
+        if (loudnessEnhancer == null) {
+            try {
+                loudnessEnhancer = LoudnessEnhancer(0).apply {
+                    val on = MusicPrefs.isSurroundEnabled(ctx)
+                    setTargetGain(if (on) 180 else 0)
+                    enabled = on
                 }
             } catch (_: Throwable) {}
         }
@@ -1033,7 +1055,15 @@ object SoundEffectsEngine {
             @Suppress("DEPRECATION")
             virtualizer?.let { vz ->
                 vz.enabled = on
-                if (vz.strengthSupported) vz.setStrength(if (on) 550 else 0)
+                if (vz.strengthSupported) vz.setStrength(if (on) 880 else 0)
+            }
+            presetReverb?.let { rv ->
+                rv.preset = PresetReverb.PRESET_MEDIUMHALL
+                rv.enabled = on
+            }
+            loudnessEnhancer?.let { le ->
+                le.setTargetGain(if (on) 180 else 0)
+                le.enabled = on
             }
         } catch (_: Throwable) {}
     }
@@ -1062,9 +1092,13 @@ object SoundEffectsEngine {
         try { equalizer?.release() } catch (_: Throwable) {}
         try { bassBoost?.release() } catch (_: Throwable) {}
         try { virtualizer?.release() } catch (_: Throwable) {}
+        try { presetReverb?.release() } catch (_: Throwable) {}
+        try { loudnessEnhancer?.release() } catch (_: Throwable) {}
         equalizer = null
         bassBoost = null
         virtualizer = null
+        presetReverb = null
+        loudnessEnhancer = null
     }
 
     fun showEqualizerSheet(ctx: Context, onDismiss: () -> Unit = {}) {
@@ -1331,13 +1365,13 @@ object SoundEffectsEngine {
             val fg = if (on) p.chipSelText else p.textPrimary
             val bg = if (on) GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
             else PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
-            dolbyBtn.update(AudioOutputSheet.icon(dp(15), fg), if (on) "Dolby: ON" else "Dolby: OFF", fg, bg)
+            dolbyBtn.update(AudioOutputSheet.icon(dp(15), fg), if (on) "Dolby Theater: ON" else "Dolby Theater: OFF", fg, bg)
         }
         dolbyBtn.setOnClickListener {
             val next = !MusicPrefs.isSurroundEnabled(ctx)
             setSurround(ctx, next)
             refreshDolbyBtn()
-            Toast.makeText(ctx, if (next) "Dolby 3D Surround ON" else "Dolby 3D Surround OFF", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, if (next) "Dolby Theater Acoustics ON" else "Dolby Theater OFF", Toast.LENGTH_SHORT).show()
         }
         refreshDolbyBtn()
 

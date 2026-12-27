@@ -706,6 +706,7 @@ object PlayerJsBuilder {
                     'html.pt-player-only video, html.pt-player-only .html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; transform: none !important; object-fit: contain !important; opacity: 1 !important; }' +
                     '/* pt-kill-topbar */ ytm-mobile-topbar-renderer, .mobile-topbar-header, #header-bar, header.mobile-topbar-header, header[role="banner"], ytm-pivot-bar-renderer, .open-app-button, ytm-promo-banner-renderer, .ytm-autonav-bar, .mobile-topbar-header-content { display: none !important; visibility: hidden !important; height: 0 !important; max-height: 0 !important; opacity: 0 !important; pointer-events: none !important; }' +
                     'html:not(.pt-scrub-holding) ytm-storyboard-frame, html:not(.pt-scrub-holding) .ytm-storyboard-frame, html:not(.pt-scrub-holding) .ytm-scrubber-preview, html:not(.pt-scrub-holding) .scrubber-thumbnail-container, html:not(.pt-scrub-holding) .ytm-progress-bar-storyboard, html:not(.pt-scrub-holding) .ytp-tooltip.ytp-preview, html:not(.pt-scrub-holding) #player-control-overlay .thumbnail-preview, html:not(.pt-scrub-holding) #player-control-overlay [class*="storyboard" i], html:not(.pt-scrub-holding) #player-control-overlay [class*="scrubber-preview" i] { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }' +
+                    '/* pt-hide-web-controls */ #player-control-overlay, .player-controls-content, ytm-custom-control, .ytm-custom-control, .player-controls-top, .player-controls-bottom, .player-controls-middle, .ytp-chrome-top, .ytp-chrome-bottom, .ytp-bezel-text-wrapper, .ytm-player-controls-background { display: none !important; opacity: 0 !important; pointer-events: none !important; }' +
                     'html.pt-actually-playing .spinner, html.pt-actually-playing .ytp-spinner, html.pt-actually-playing .ytm-spinner, html.pt-actually-playing #player-control-overlay .spinner, html.pt-actually-playing .player-loading-overlay { display: none !important; opacity: 0 !important; visibility: hidden !important; }' +
                     'html.pt-zoom-fill #player-container-id, html.pt-zoom-fill #movie_player, html.pt-zoom-fill .html5-video-player, html.pt-zoom-fill .html5-video-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; }' +
                     'html.pt-zoom-fill video, html.pt-zoom-fill .html5-main-video { position: fixed !important; top: 0 !important; left: 0 !important; margin: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: cover !important; max-width: none !important; max-height: none !important; transform: none !important; }' +
@@ -1240,23 +1241,26 @@ object AudioOutputSheet {
                     val mr = ctx.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? android.media.MediaRouter
                     mr?.defaultRoute?.let { mr.selectRoute(android.media.MediaRouter.ROUTE_TYPE_LIVE_AUDIO, it) }
                 } catch (_: Throwable) {}
+                val spk = opt.deviceInfo ?: am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+                    it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                }
+                LocalAudioPlayer.setPreferredOutputDevice(spk)
+                // MODE_IN_COMMUNICATION forces Android audio HAL to route media out of Phone Speaker even when earphones are plugged in!
+                try { am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION } catch (_: Throwable) {}
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    val spk = opt.deviceInfo ?: am.availableCommunicationDevices.firstOrNull {
+                    val commSpk = am.availableCommunicationDevices.firstOrNull {
                         it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                    }
-                    if (spk != null) am.setCommunicationDevice(spk)
+                    } ?: spk
+                    if (commSpk != null) am.setCommunicationDevice(commSpk)
                 } else {
                     am.isSpeakerphoneOn = true
                 }
                 true
             } else {
+                LocalAudioPlayer.setPreferredOutputDevice(opt.deviceInfo)
+                try { am.mode = android.media.AudioManager.MODE_NORMAL } catch (_: Throwable) {}
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    val dev = opt.deviceInfo
-                    if (dev != null && am.availableCommunicationDevices.any { it.id == dev.id }) {
-                        am.setCommunicationDevice(dev)
-                    } else {
-                        am.clearCommunicationDevice()
-                    }
+                    am.clearCommunicationDevice()
                 } else {
                     am.isSpeakerphoneOn = false
                 }
@@ -1271,6 +1275,8 @@ object AudioOutputSheet {
     fun resetToDefault(ctx: Context) {
         try {
             val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            LocalAudioPlayer.setPreferredOutputDevice(null)
+            try { am.mode = android.media.AudioManager.MODE_NORMAL } catch (_: Throwable) {}
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                 am.clearCommunicationDevice()
             } else {

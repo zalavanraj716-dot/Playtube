@@ -968,7 +968,7 @@ class ObsidianLyricsView(
 }
 
 
-// Zero-Lag 60 FPS Liquid Aurora Sweep + 3D Prism Bloom Artwork Transition (100% reliable on EVERY song!)
+// Zero-Black-Flash Silky Matte Cross-Dissolve + Gentle Scale Float Artwork View
 class SketchArtworkView(ctx: Context) : View(ctx) {
     var isDarkTheme: Boolean = true
         set(value) {
@@ -984,33 +984,26 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
     private var targetBmp: Bitmap? = null
     private var animStartMs: Long = 0L
     private var animating: Boolean = false
-    private val animDurationMs = 760f
+    private val animDurationMs = 520f
 
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 3.2f * density
-    }
+    private var beamShader: LinearGradient? = null
+    private val beamMatrix = Matrix()
     private val drawRect = RectF()
-    private val clipPath = Path()
     private val srcRect = android.graphics.Rect()
-    private val placeholderNote = UiIcons.musicNote((64f * density).toInt(), Color.parseColor("#88FFFFFF"))
+    private val placeholderNote = UiIcons.musicNote((64f * density).toInt(), Color.parseColor("#667C8CA8"))
 
     fun setArtwork(key: String, bmp: Bitmap?, animate: Boolean = true) {
         if (key == currentKey && bmp === targetBmp) return
-        val shouldAnimate = animate && bmp != null && key != currentKey
-        val old = targetBmp
-        currentKey = key
-
+        // NEVER flash black by wiping targetBmp to null during song switches!
         if (bmp == null) {
-            prevBmp = null
-            targetBmp = null
-            animating = false
-            invalidate()
+            if (targetBmp == null) invalidate()
             return
         }
-
+        val shouldAnimate = animate && targetBmp != null && key != currentKey
+        val old = targetBmp
+        currentKey = key
         prevBmp = if (shouldAnimate) old else null
         targetBmp = bmp
         if (shouldAnimate) {
@@ -1030,7 +1023,7 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
         bmpPaint.alpha = alpha.coerceIn(0, 255)
 
         canvas.save()
-        if (abs(scaleBoost - 1f) > 0.002f) {
+        if (abs(scaleBoost - 1f) > 0.001f) {
             canvas.scale(scaleBoost, scaleBoost, vw / 2f, vh / 2f)
         }
         val aspect = bw / bh
@@ -1056,7 +1049,8 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        canvas.drawColor(if (isDarkTheme) Color.parseColor("#141724") else Color.parseColor("#ECEFF8"))
+        // Always paint theme-matched matte canvas (NEVER black flash!)
+        canvas.drawColor(NeumorphStyle.cardColor(isDarkTheme))
         val cur = targetBmp
         if (cur == null || cur.isRecycled) {
             val s = (64f * density).toInt()
@@ -1073,37 +1067,29 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
         val t = ((SystemClock.uptimeMillis() - animStartMs) / animDurationMs).coerceIn(0f, 1f)
         val ease = 1f - (1f - t) * (1f - t) * (1f - t)
 
-        // 1. Outgoing artwork gently recedes with soft fade
+        // 1. Outgoing artwork stays solid underneath and smoothly eases back (zero gap = zero flash!)
         val old = prevBmp
         if (old != null && !old.isRecycled) {
-            drawSmartFitted(canvas, old, ((1f - ease) * 255f).toInt(), 1f - 0.08f * ease)
+            drawSmartFitted(canvas, old, 255, 1f - 0.05f * ease)
         }
 
-        // 2. Expanding circular liquid-ripple iris reveal of new cover + 3D bloom zoom
-        val maxR = kotlin.math.hypot(w.toDouble(), h.toDouble()).toFloat() * 0.78f
-        val curR = maxR * ease
-        canvas.save()
-        clipPath.reset()
-        clipPath.addCircle(w / 2f, h / 2f, curR, Path.Direction.CW)
-        canvas.clipPath(clipPath)
-        drawSmartFitted(canvas, cur, (ease * 255f).toInt().coerceAtLeast(45), 1.12f - 0.12f * ease)
-        canvas.restore()
+        // 2. Incoming artwork cross-dissolves in with gentle 3D float bloom
+        drawSmartFitted(canvas, cur, (ease * 255f).toInt(), 1.07f - 0.07f * ease)
 
-        // 3. Luminous liquid-glass aurora ripple edge ring along the expanding reveal!
-        if (t < 0.94f) {
-            val edgeAlpha = ((1f - t) * 230f).toInt().coerceIn(0, 255)
-            ringPaint.color = Color.argb(edgeAlpha, 128, 212, 255)
-            ringPaint.strokeWidth = (5.5f * (1f - t) + 1.5f) * density
-            canvas.drawCircle(w / 2f, h / 2f, curR, ringPaint)
-
-            // Diagonal glass specular shimmer glint sweeping across cover
-            val sheenX = -w * 0.4f + (w * 1.8f) * ease
-            beamPaint.shader = LinearGradient(
-                sheenX - w * 0.25f, 0f, sheenX + w * 0.25f, h * 0.6f,
-                intArrayOf(Color.TRANSPARENT, Color.argb((edgeAlpha * 0.55f).toInt(), 255, 255, 255), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
+        // 3. Soft diagonal matte-silk light sweep
+        if (t < 0.92f) {
+            if (beamShader == null) {
+                beamShader = LinearGradient(
+                    -w * 0.25f, 0f, w * 0.25f, h * 0.5f,
+                    intArrayOf(Color.TRANSPARENT, Color.argb(90, 255, 255, 255), Color.TRANSPARENT),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                beamPaint.shader = beamShader
+            }
+            beamMatrix.setTranslate(-w * 0.35f + (w * 1.7f) * ease, 0f)
+            beamShader?.setLocalMatrix(beamMatrix)
+            beamPaint.alpha = ((1f - t) * 180f).toInt().coerceIn(0, 255)
             canvas.drawRect(0f, 0f, w, h, beamPaint)
         }
 

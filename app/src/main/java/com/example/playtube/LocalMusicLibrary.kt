@@ -629,6 +629,7 @@ object LocalAudioPlayer {
     @Volatile private var pausedByFocusLoss: Boolean = false
     @Volatile private var stereoBalance: Float = 0f
     @Volatile private var isDucked: Boolean = false
+    @Volatile private var preferredOutputDevice: android.media.AudioDeviceInfo? = null
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -729,6 +730,13 @@ object LocalAudioPlayer {
         if (d > 0L) d else (activeSong?.durationMs ?: 0L)
     } catch (_: Throwable) { activeSong?.durationMs ?: 0L }
 
+    fun setPreferredOutputDevice(dev: android.media.AudioDeviceInfo?) {
+        preferredOutputDevice = dev
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            try { player?.setPreferredDevice(dev) } catch (_: Throwable) {}
+        }
+    }
+
     fun applyBalance(balance: Float) {
         stereoBalance = balance.coerceIn(-1f, 1f)
         applyCurrentVolume()
@@ -772,6 +780,7 @@ object LocalAudioPlayer {
                 if (player !== p) return@setOnPreparedListener
                 isPreparing = false
                 try {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && preferredOutputDevice != null) { try { player?.setPreferredDevice(preferredOutputDevice) } catch (_: Throwable) {} }
                     applyCurrentVolume()
                     if (desiredPlaying) p.start()
                     emitNow()
@@ -1243,6 +1252,7 @@ class LocalMusicPanelView(
         touchHelper = helperRef
 
         recycler = RecyclerView(ctx).apply {
+            RubberBandPhysics.attach(this)
             layoutManager = LinearLayoutManager(ctx)
             clipChildren = false
             adapter = this@LocalMusicPanelView.adapter
@@ -1531,5 +1541,22 @@ class LocalMusicPanelView(
             GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(p.chipSelBg) }
         )
         adapter.setDark(p.isDark)
+    }
+}
+
+
+object ExternalSongFactory {
+    fun fromUri(ctx: Context, uri: android.net.Uri, hintTitle: String = ""): LocalSong {
+        var rawName = hintTitle
+        if (rawName.isBlank()) {
+            try {
+                ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) rawName = c.getString(0).orEmpty()
+                }
+            } catch (_: Throwable) {}
+        }
+        if (rawName.isBlank()) rawName = uri.lastPathSegment?.substringAfterLast('/') ?: "Audio Track"
+        val cleanTitle = rawName.substringBeforeLast('.').ifBlank { rawName }
+        return LocalSong(id = uri.toString().hashCode().toLong(), title = cleanTitle, artist = "PlayTube Audio", album = "PlayTube", durationMs = 0L, contentUri = uri, albumArtUri = null, dateAdded = 0L, folderPath = "", displayName = rawName)
     }
 }

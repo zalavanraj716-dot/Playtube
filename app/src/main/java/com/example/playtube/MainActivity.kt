@@ -131,6 +131,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navDownloadIcon: ImageView
     private lateinit var navDownloadLabel: TextView
     private lateinit var downloadHubPanel: DownloadHubPanelView
+    private lateinit var nativeVideoControls: NativeVideoControlsOverlay
     private lateinit var skeletonFeedView: SkeletonFeedView
     private val watchDlProgressListener: () -> Unit = { updateWatchDownloadRing() }
     private lateinit var localMusicPanel: LocalMusicPanelView
@@ -617,6 +618,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        val dUri = intent?.data
+        val dType = intent?.type.orEmpty()
+        if (intent?.action == Intent.ACTION_VIEW && dUri != null &&
+            (dType.startsWith("audio/") || dUri.toString().lowercase(java.util.Locale.US).let { u ->
+                u.endsWith(".mp3") || u.endsWith(".m4a") || u.endsWith(".wav") || u.endsWith(".flac") || u.endsWith(".opus") || u.endsWith(".aac")
+            })) {
+            playExternalAudioUri(dUri)
+            return
+        }
         val target = YoutubeLinkHelper.extractTarget(intent) ?: return
         if (target.startsWith("SEARCH:")) {
             val q = target.removePrefix("SEARCH:").trim()
@@ -824,6 +834,7 @@ class MainActivity : AppCompatActivity() {
             openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item)
         }
         feedRecycler = RecyclerView(this).apply {
+            RubberBandPhysics.attach(this)
             layoutManager = if (isLandscapeNow()) GridLayoutManager(this@MainActivity, 2) else LinearLayoutManager(this@MainActivity)
             adapter = videoAdapter
             clipToPadding = false
@@ -1028,6 +1039,9 @@ class MainActivity : AppCompatActivity() {
                 showHomeTabUi()
                 updateNavTabs("home")
                 openVideoInPlayer(ytUrl)
+            },
+            onPlayLocalAudio = { uri, title ->
+                playExternalAudioUri(uri, title)
             }
         ).apply {
             visibility = View.GONE
@@ -2254,7 +2268,11 @@ private fun openSearchOverlay() {
             if (isPlayingLocalAudio) {
                 val song = LocalAudioPlayer.currentSong()
                 if (song != null) {
-                    musicModeView.updateState(
+                                if (::nativeVideoControls.isInitialized) {
+                nativeVideoControls.visibility = if (isPlayerVisible && !isPopupMode && !isMusicMode) View.VISIBLE else View.GONE
+                if (nativeVideoControls.visibility == View.VISIBLE) nativeVideoControls.updatePlayback(LocalAudioPlayer.isPlaying(), LocalAudioPlayer.positionMs(), LocalAudioPlayer.durationMs())
+            }
+            musicModeView.updateState(
                         videoId = "local_${song.id}",
                         title = song.title,
                         channel = song.artist,
@@ -2623,6 +2641,29 @@ private fun openSearchOverlay() {
             }
         }
         playerContainer.addView(playerWebView)
+        nativeVideoControls = NativeVideoControlsOverlay(
+            ctx = this,
+            onPlayPause = { val playingNow = if (isPlayingLocalAudio) LocalAudioPlayer.isPlaying() else PlayBridge.isPlaying; executeMediaCommand(if (playingNow) "PAUSE" else "PLAY", 0L) },
+            onNext = { executeMediaCommand("NEXT", 0L) },
+            onPrev = { executeMediaCommand("PREV", 0L) },
+            onSeekMs = { ms -> executeMediaCommand("SEEK", ms) },
+            onSeekDeltaSec = { sec ->
+                playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration))v.currentTime=Math.max(0,Math.min(v.duration,v.currentTime+(" + sec + ")));})()", null)
+            },
+            onToggleCaptions = {
+                playerWebView.evaluateJavascript("(function(){var b=document.querySelector('.ytm-closed-captioning-button, .ytp-subtitles-button, button[aria-label*=\"Captions\" i]');if(b){b.click();}else{var v=document.querySelector('video');if(v&&v.textTracks&&v.textTracks.length){var t=v.textTracks[0];t.mode=(t.mode==='showing')?'disabled':'showing';}}})()", null)
+            },
+            onOpenAudioOutput = { AudioOutputSheet.show(this) },
+            onOpenSettings = { playerWebView.evaluateJavascript("window.__ptOpenNativeSettings&&window.__ptOpenNativeSettings();", null) },
+            onToggleFullscreen = {
+                val isLand = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                requestedOrientation = if (isLand) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        ).apply {
+            elevation = dp(4).toFloat()
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        playerContainer.addView(nativeVideoControls)
 
         playerPulseLoader = VideoPulseLoaderView(this).apply {
             visibility = View.GONE
@@ -2780,6 +2821,7 @@ private fun openSearchOverlay() {
             openVideoInPlayer("https://m.youtube.com/watch?v=${item.id}", item)
         }
         watchRelatedRecycler = RecyclerView(this).apply {
+            RubberBandPhysics.attach(this)
             layoutManager = LinearLayoutManager(this@MainActivity); adapter = watchRelatedAdapter
             clipToPadding = false; setPadding(0, dp(170), 0, dp(20))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -3985,6 +4027,13 @@ private fun openSearchOverlay() {
                 localMusicPanel.reloadSongs()
             }
         }
+    }
+
+    private fun playExternalAudioUri(uri: android.net.Uri, hintTitle: String = "") {
+        val song = ExternalSongFactory.fromUri(this, uri, hintTitle)
+        val curList = localMusicPanel.getSongs().toMutableList()
+        if (curList.none { it.contentUri == uri }) curList.add(0, song)
+        playLocalSong(song, curList, openFullPanel = true)
     }
 
     private fun openLocalMusicTab() {
