@@ -521,6 +521,46 @@ object YoutubeStreamExtractor {
             } catch (_: Throwable) {}
         }
         executor.execute {
+            // Fast check for direct APK / ZIP / PDF / MP4 / MP3 URLs -> 8-Thread IDM Turbo!
+            val directProbe = IdmTurboDownloader.probeDirectFile(cleanUrl)
+            if (directProbe != null) {
+                val directOpt = DownloadOption(
+                    label = "Turbo IDM Download (${directProbe.ext.uppercase(Locale.US)})",
+                    subLabel = "8-Thread Direct • ${if (directProbe.isAudio) "Music" else if (directProbe.isVideo) "Movies" else "Downloads"}/PlayTube",
+                    isAudio = directProbe.isAudio,
+                    formatSelector = "__DIRECT_IDM__",
+                    audioCodec = null,
+                    audioQuality = null,
+                    mimeType = directProbe.mimeType,
+                    ext = directProbe.ext,
+                    approxBytes = directProbe.contentLength,
+                    height = if (directProbe.isVideo) 1080 else 0
+                )
+                val info = ResolvedMediaInfo(
+                    directProbe.url,
+                    directProbe.fileName,
+                    UriHostHelper.hostLabel(cleanUrl),
+                    "",
+                    listOf(directOpt)
+                )
+                infoCache.put(cleanUrl, info)
+                mainHandler.post { onResult(info) }
+                return@execute
+            }
+
+            // Fast Instagram / Social preset so popup opens fast even if Python DNS hits [Errno 7]
+            if (cleanUrl.lowercase(Locale.US).contains("instagram.com/")) {
+                val igTitle = hintTitle.ifBlank { "Instagram Reel / Video" }
+                val igOpts = listOf(
+                    DownloadOption("Best Quality Audio (MP3)", "Turbo IDM / FFmpeg • Music/PlayTube", true, "bestaudio/best", "mp3", "320K", "audio/mpeg", "mp3", 0L, 0),
+                    DownloadOption("Original HD Video (MP4)", "8-Thread IDM Turbo • Movies/PlayTube", false, "bestvideo+bestaudio/best", null, null, "video/mp4", "mp4", 0L, 1080),
+                    DownloadOption("Standard Video (720p MP4)", "Fast Saver • Movies/PlayTube", false, "best[height<=720]/best", null, null, "video/mp4", "mp4", 0L, 720)
+                )
+                val info = ResolvedMediaInfo(cleanUrl, igTitle, "Instagram", hintThumb, igOpts)
+                mainHandler.post { onResult(info) }
+                return@execute
+            }
+
             val ytId = extractYouTubeId(cleanUrl)
             if (ytId.length == 11) {
                 val fast = fetchFastYouTubeMetadata(ytId, hintTitle, hintArtist, hintThumb.ifBlank { "https://i.ytimg.com/vi/$ytId/hqdefault.jpg" })
@@ -569,6 +609,8 @@ object YoutubeStreamExtractor {
                 addOption("--no-playlist")
                 addOption("--no-warnings")
                 addOption("--skip-download")
+                addOption("--force-ipv4")
+                addOption("--no-check-certificates")
                 addOption("--socket-timeout", "12")
             }
             val res = YoutubeDL.getInstance().execute(req)
@@ -922,20 +964,62 @@ object MediaDownloadManager {
                     throw IllegalStateException(errMsg)
                 }
 
-                fun runYtDlpDownload(): File? {
+                fun formatSpeedBps(bps: Long): String {
+                    if (bps <= 0L) return ""
+                    val mb = bps / (1024.0 * 1024.0)
+                    return if (mb >= 1.0) String.format(Locale.US, "%.1f MB/s", mb)
+                    else String.format(Locale.US, "%d KB/s", (bps / 1024L).coerceAtLeast(1L))
+                }
+
+                fun runDirectIdmDownload(directUrl: String, targetExt: String): File? {
+                    val destFile = File(jobDir, "media.$targetExt")
+                    try { destFile.delete() } catch (_: Exception) {}
+                    val err = IdmTurboDownloader.downloadTurbo(directUrl, destFile, threads = 8) { p, dlB, totB, spdBps, etaSec ->
+                        val dlMb = dlB / (1024.0 * 1024.0)
+                        val totMb = totB / (1024.0 * 1024.0)
+                        if (totMb > 0.0) finalTotalMb = totMb
+                        val remMb = (totMb - dlMb).coerceAtLeast(0.0)
+                        val spdStr = formatSpeedBps(spdBps)
+                        val etaStr = formatEta(etaSec)
+                        val spdPart = if (spdStr.isNotBlank()) " • $spdStr" else ""
+                        val etaPart = if (etaStr.isNotBlank()) " • $etaStr left" else ""
+                        val shortLine = if (totMb > 0.0) "$p% • ${formatMb(dlMb)} / ${formatMb(totMb)} (${formatMb(remMb)} left)" else "$p% downloaded$spdPart"
+                        val fullLine = if (totMb > 0.0) "IDM 8-Thread: ${formatMb(dlMb)} / ${formatMb(totMb)}\nRemaining: ${formatMb(remMb)}$spdPart$etaPart" else "IDM 8-Thread downloading...$spdPart"
+                        pushState(p, dlMb, totMb, spdStr, etaStr, shortLine, fullLine, done = false, failed = false)
+                    }
+                    return if (err == null && destFile.exists() && destFile.length() > 256L) destFile else {
+                        errMsg = err ?: "IDM download error"
+                        null
+                    }
+                }
+
+                fun runYtDlpDownload(useFastMobileClient: Boolean = true): File? {
                     jobDir.listFiles()?.forEach { try { it.delete() } catch (_: Exception) {} }
                     val req = YoutubeDLRequest(resolvedUrl).apply {
                         addOption("--no-playlist")
                         addOption("--no-mtime")
                         addOption("--no-part")
+                        addOption("--no-warnings")
+                        addOption("--force-ipv4")
+                        addOption("--no-check-certificates")
                         addOption("--add-metadata")
+                        addOption("--concurrent-fragments", "12")
+                        addOption("--http-chunk-size", "10485760")
+                        addOption("--retries", "3")
+                        addOption("--fragment-retries", "3")
+                        addOption("--socket-timeout", "12")
+                        if (useFastMobileClient && YoutubeStreamExtractor.isYouTubeUrl(resolvedUrl)) {
+                            addOption("--extractor-args", "youtube:player_client=android_vr,ios,web")
+                        }
                         addOption("-f", opt.formatSelector)
                         if (opt.isAudio) {
                             addOption("-x")
                             addOption("--audio-format", opt.audioCodec ?: "m4a")
                             addOption("--audio-quality", opt.audioQuality ?: "0")
+                            addOption("--postprocessor-args", "ffmpeg:-threads 4")
                         } else {
                             addOption("--merge-output-format", "mp4")
+                            addOption("--postprocessor-args", "ffmpeg:-threads 4")
                         }
                         addOption("-o", File(jobDir, "media.%(ext)s").absolutePath)
                     }
@@ -957,7 +1041,7 @@ object MediaDownloadManager {
 
                         val p = progress.toInt().coerceIn(0, 99)
                         val now = System.currentTimeMillis()
-                        if ((p != lastPct && now - lastEmitMs >= 320L) || p >= 98) {
+                        if ((p != lastPct && now - lastEmitMs >= 260L) || p >= 98) {
                             lastPct = p
                             lastEmitMs = now
                             val dlMb = if (knownTotalMb > 0.0) (knownTotalMb * p) / 100.0 else 0.0
@@ -988,17 +1072,53 @@ object MediaDownloadManager {
                         ?.maxByOrNull { it.length() }
                 }
 
-                var outFile = try {
-                    runYtDlpDownload()
-                } catch (firstErr: Throwable) {
-                    errMsg = firstErr.message?.lines()?.lastOrNull { it.isNotBlank() }?.take(70) ?: "yt-dlp error"
-                    pushState(-1, 0.0, finalTotalMb, "", "", "Updating engine & retrying...", "Updating yt-dlp engine & retrying...", done = false, failed = false)
-                    if (YtDlpEngine.maybeAutoUpdate(appCtx, force = true)) {
-                        runYtDlpDownload()
-                    } else null
+                var outFile: File? = null
+                val isDirectFile = (opt.formatSelector == "__DIRECT_IDM__")
+                val isInstagramOrSocial = !YoutubeStreamExtractor.isYouTubeUrl(resolvedUrl)
+
+                if (isDirectFile) {
+                    outFile = runDirectIdmDownload(resolvedUrl, opt.ext)
+                } else if (isInstagramOrSocial) {
+                    // Priority 1 for Instagram/FB/TikTok/X: Native Android JVM Resolver + 8-Thread IDM (ZERO [Errno 7]!)
+                    pushState(0, 0.0, finalTotalMb, "", "", "Connecting IDM Turbo...", "Resolving media with native Android DNS...", done = false, failed = false)
+                    val resolvedPair = IdmTurboDownloader.resolveSocialDirectUrl(resolvedUrl, opt.isAudio, opt.height)
+                    if (resolvedPair != null) {
+                        outFile = runDirectIdmDownload(resolvedPair.first, opt.ext)
+                    }
+                    // Priority 2 fallback: yt-dlp with --force-ipv4
+                    if (outFile == null) {
+                        outFile = try { runYtDlpDownload(useFastMobileClient = false) } catch (e: Throwable) {
+                            errMsg = e.message?.lines()?.lastOrNull { it.isNotBlank() }?.take(70) ?: "Instagram link blocked"
+                            null
+                        }
+                    }
+                } else {
+                    // YouTube: Fast android_vr/ios 12-fragment yt-dlp -> backup yt-dlp -> Native Cobalt + 8-Thread IDM!
+                    outFile = try {
+                        runYtDlpDownload(useFastMobileClient = true)
+                    } catch (firstErr: Throwable) {
+                        errMsg = firstErr.message?.lines()?.lastOrNull { it.isNotBlank() }?.take(70) ?: "yt-dlp error"
+                        var backup: File? = null
+                        try {
+                            pushState(0, 0.0, finalTotalMb, "", "", "Trying IDM Turbo route...", "Switching to IDM 8-thread route...", done = false, failed = false)
+                            val cobaltRes = IdmTurboDownloader.resolveSocialDirectUrl(resolvedUrl, opt.isAudio, opt.height)
+                            if (cobaltRes != null) backup = runDirectIdmDownload(cobaltRes.first, opt.ext)
+                        } catch (_: Throwable) {}
+                        if (backup == null) {
+                            try {
+                                backup = runYtDlpDownload(useFastMobileClient = false)
+                            } catch (_: Throwable) {
+                                pushState(0, 0.0, finalTotalMb, "", "", "Updating engine & retrying...", "Updating yt-dlp engine & retrying...", done = false, failed = false)
+                                if (YtDlpEngine.maybeAutoUpdate(appCtx, force = true)) {
+                                    backup = try { runYtDlpDownload(useFastMobileClient = true) } catch (_: Throwable) { null }
+                                }
+                            }
+                        }
+                        backup
+                    }
                 }
 
-                if (outFile == null || !outFile.exists() || outFile.length() < 1024L) {
+                if (outFile == null || !outFile.exists() || outFile.length() < 256L) {
                     throw IllegalStateException(errMsg)
                 }
 
@@ -1015,7 +1135,10 @@ object MediaDownloadManager {
                 val fileName = "${safeTitle}_${if (opt.isAudio) "audio" else "${opt.height}p"}.$actualExt"
 
                 pushState(99, actualSizeMb, actualSizeMb, "", "", "Saving ${formatMb(actualSizeMb)} to storage...", "Saving to device storage...", done = false, failed = false)
-                ok = saveToDeviceStorage(appCtx, outFile, fileName, safeTitle, cleanArtist, actualMime, opt.isAudio)
+                val isGenericFile = (opt.formatSelector == "__DIRECT_IDM__" && !opt.isAudio && !opt.mimeType.startsWith("video/"))
+                val finalMime = if (isGenericFile) opt.mimeType else actualMime
+                val finalName = if (isGenericFile) (if (safeTitle.endsWith(".$actualExt", true)) safeTitle else "$safeTitle.$actualExt") else fileName
+                ok = saveToDeviceStorage(appCtx, outFile, finalName, safeTitle, cleanArtist, finalMime, opt.isAudio, forceDownloads = isGenericFile)
                 if (!ok) errMsg = "Storage save failed"
                 else if (opt.isAudio) {
                     saveCoverArtForSong(appCtx, safeTitle, videoId, thumbUrl)
@@ -1030,7 +1153,7 @@ object MediaDownloadManager {
             }
 
             if (ok) {
-                val locText = if (opt.isAudio) "Saved to Music/PlayTube" else "Saved to Movies/PlayTube"
+                val locText = when { opt.formatSelector == "__DIRECT_IDM__" && !opt.isAudio && !opt.mimeType.startsWith("video/") -> "Saved to Downloads/PlayTube"; opt.isAudio -> "Saved to Music/PlayTube"; else -> "Saved to Movies/PlayTube" }
                 val szStr = if (finalTotalMb > 0.0) " (${formatMb(finalTotalMb)})" else ""
                 pushState(100, finalTotalMb, finalTotalMb, "", "", "$locText$szStr", "100% Complete • $locText$szStr", done = true, failed = false)
                 mainHandler.post {
@@ -1095,7 +1218,8 @@ object MediaDownloadManager {
         title: String,
         artist: String,
         mimeType: String,
-        isAudio: Boolean
+        isAudio: Boolean,
+        forceDownloads: Boolean = false
     ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = ctx.contentResolver
@@ -1110,11 +1234,11 @@ object MediaDownloadManager {
                     put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                     put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
-                    if (isAudio) {
+                    if (isAudio && !forceDownloads) {
                         put(MediaStore.Audio.Media.TITLE, title)
                         put(MediaStore.Audio.Media.ARTIST, artist)
                         put(MediaStore.Audio.Media.IS_MUSIC, 1)
-                    } else {
+                    } else if (!forceDownloads) {
                         put(MediaStore.Video.Media.TITLE, title)
                     }
                 }

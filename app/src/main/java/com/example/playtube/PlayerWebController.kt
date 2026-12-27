@@ -205,7 +205,108 @@ object PlayerJsBuilder {
             window.__ptLastResyncAt = 0;
 
             // Resync YouTube UI if video is actively playing while YouTube got stuck showing Spinner or Play icon
+            window.__ptInitSeekbarFix = function() {
+                if (window.__ptSeekbarFixBound) return;
+                window.__ptSeekbarFixBound = true;
+                var scrub = null;
+                var holdTimer = null;
+
+                function findBar(el) {
+                    if (!el || !el.closest) return null;
+                    return el.closest('ytm-progress-bar, .ytm-progress-bar, .progress-bar-line, .ytm-progress-bar-line, .ytp-progress-bar-container, #player-control-overlay [role="slider"], .player-controls-bottom [role="slider"]');
+                }
+
+                function getDurationSec(v, p) {
+                    try {
+                        if (p && typeof p.getDuration === 'function') {
+                            var d = p.getDuration();
+                            if (d && isFinite(d) && d > 0) return d;
+                        }
+                    } catch(e) {}
+                    return (v && isFinite(v.duration) && v.duration > 0) ? v.duration : 0;
+                }
+
+                function commitSeek(frac) {
+                    var v = document.querySelector('video');
+                    var p = document.querySelector('#movie_player, .html5-video-player');
+                    var dur = getDurationSec(v, p);
+                    if (!dur || dur <= 0) return;
+                    var target = Math.max(0, Math.min(dur - 0.2, frac * dur));
+                    try { if (p && typeof p.seekTo === 'function') p.seekTo(target, true); } catch(e) {}
+                    try { if (v) v.currentTime = target; } catch(e) {}
+                    setTimeout(function() {
+                        try {
+                            var v2 = document.querySelector('video');
+                            if (v2 && isFinite(v2.currentTime) && Math.abs(v2.currentTime - target) > 2.0) v2.currentTime = target;
+                            if (window.__ptShouldKeepPlaying && !window.__ptExplicitPause && v2 && v2.paused && !v2.ended) {
+                                window.__ptSafePlay && window.__ptSafePlay();
+                            }
+                        } catch(e) {}
+                    }, 85);
+                }
+
+                function releasePreview(bar) {
+                    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+                    document.documentElement.classList.remove('pt-scrub-holding');
+                    try {
+                        if (bar) {
+                            bar.classList.remove('scrubbing', 'dragging', 'active');
+                            if (typeof bar.blur === 'function') bar.blur();
+                        }
+                        var p = document.querySelector('#movie_player, .html5-video-player');
+                        if (p) p.classList.remove('scrubbing', 'ytp-scrubbing');
+                    } catch(e) {}
+                }
+
+                document.addEventListener('touchstart', function(e) {
+                    if (!e.touches || e.touches.length !== 1) return;
+                    var bar = findBar(e.target);
+                    if (!bar) { releasePreview(null); return; }
+                    var line = bar.querySelector('.progress-bar-line, .ytm-progress-bar-line, .ytp-progress-bar') || bar;
+                    var rect = line.getBoundingClientRect();
+                    if (!rect || rect.width < 20) rect = bar.getBoundingClientRect();
+                    var tx = e.touches[0].clientX;
+                    scrub = { bar: bar, rect: rect, startX: tx, lastX: tx, startAt: Date.now(), moved: false, holding: false };
+                    if (holdTimer) clearTimeout(holdTimer);
+                    holdTimer = setTimeout(function() {
+                        if (scrub) { scrub.holding = true; document.documentElement.classList.add('pt-scrub-holding'); }
+                    }, 210);
+                }, true);
+
+                document.addEventListener('touchmove', function(e) {
+                    if (!scrub || !e.touches || e.touches.length === 0) return;
+                    var tx = e.touches[0].clientX;
+                    scrub.lastX = tx;
+                    if (Math.abs(tx - scrub.startX) > 6) {
+                        scrub.moved = true; scrub.holding = true;
+                        document.documentElement.classList.add('pt-scrub-holding');
+                    }
+                }, true);
+
+                function finishScrub(e) {
+                    if (!scrub) return;
+                    var s = scrub; scrub = null;
+                    if (e && e.changedTouches && e.changedTouches.length > 0) s.lastX = e.changedTouches[0].clientX;
+                    var frac = Math.max(0, Math.min(1, (s.lastX - s.rect.left) / Math.max(s.rect.width, 1)));
+                    var isQuickTap = (!s.moved && !s.holding && (Date.now() - s.startAt < 240));
+                    releasePreview(s.bar);
+                    if (isQuickTap) {
+                        try { e.preventDefault(); e.stopPropagation(); } catch(err) {}
+                        commitSeek(frac);
+                    } else {
+                        setTimeout(function() { commitSeek(frac); releasePreview(s.bar); }, 45);
+                    }
+                }
+
+                document.addEventListener('touchend', finishScrub, true);
+                document.addEventListener('touchcancel', function() {
+                    if (scrub) { var b = scrub.bar; scrub = null; releasePreview(b); }
+                }, true);
+            };
+            window.__ptInitSeekbarFix();
+
             window.__ptResyncUi = function(hideOverlay) {
+                try { var tb = document.querySelector('ytm-mobile-topbar-renderer, .mobile-topbar-header, #header-bar'); if (tb) tb.style.display = 'none'; } catch(e) {}
                 var v = document.querySelector('video');
                 if (!v) {
                     document.documentElement.classList.remove('pt-actually-playing');
@@ -603,6 +704,8 @@ object PlayerJsBuilder {
                     'html.pt-player-only #player-control-container, html.pt-player-only #player-control-overlay { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; z-index: 25 !important; }' +
                     'html.pt-player-only button[aria-label*="Previous" i], html.pt-player-only .ytp-prev-button, html.pt-player-only .player-controls-middle button { opacity: 1 !important; pointer-events: auto !important; }' +
                     'html.pt-player-only video, html.pt-player-only .html5-main-video { position: absolute !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; transform: none !important; object-fit: contain !important; opacity: 1 !important; }' +
+                    '/* pt-kill-topbar */ ytm-mobile-topbar-renderer, .mobile-topbar-header, #header-bar, header.mobile-topbar-header, header[role="banner"], ytm-pivot-bar-renderer, .open-app-button, ytm-promo-banner-renderer, .ytm-autonav-bar, .mobile-topbar-header-content { display: none !important; visibility: hidden !important; height: 0 !important; max-height: 0 !important; opacity: 0 !important; pointer-events: none !important; }' +
+                    'html:not(.pt-scrub-holding) ytm-storyboard-frame, html:not(.pt-scrub-holding) .ytm-storyboard-frame, html:not(.pt-scrub-holding) .ytm-scrubber-preview, html:not(.pt-scrub-holding) .scrubber-thumbnail-container, html:not(.pt-scrub-holding) .ytm-progress-bar-storyboard, html:not(.pt-scrub-holding) .ytp-tooltip.ytp-preview, html:not(.pt-scrub-holding) #player-control-overlay .thumbnail-preview, html:not(.pt-scrub-holding) #player-control-overlay [class*="storyboard" i], html:not(.pt-scrub-holding) #player-control-overlay [class*="scrubber-preview" i] { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }' +
                     'html.pt-actually-playing .spinner, html.pt-actually-playing .ytp-spinner, html.pt-actually-playing .ytm-spinner, html.pt-actually-playing #player-control-overlay .spinner, html.pt-actually-playing .player-loading-overlay { display: none !important; opacity: 0 !important; visibility: hidden !important; }' +
                     'html.pt-zoom-fill #player-container-id, html.pt-zoom-fill #movie_player, html.pt-zoom-fill .html5-video-player, html.pt-zoom-fill .html5-video-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; }' +
                     'html.pt-zoom-fill video, html.pt-zoom-fill .html5-main-video { position: fixed !important; top: 0 !important; left: 0 !important; margin: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: cover !important; max-width: none !important; max-height: none !important; transform: none !important; }' +

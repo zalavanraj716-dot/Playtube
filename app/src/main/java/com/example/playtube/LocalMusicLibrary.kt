@@ -1056,7 +1056,8 @@ class LocalMusicPanelView(
     private val onShuffleAll: (orderedList: List<LocalSong>) -> Unit,
     private val onOrderChanged: (orderedList: List<LocalSong>) -> Unit,
     private val onRequestPermission: () -> Unit,
-    private val onPlayNextSong: (LocalSong) -> Unit = {}
+    private val onPlayNextSong: (LocalSong) -> Unit = {},
+    private val onDeleteSong: (LocalSong) -> Unit = {}
 ) : FrameLayout(ctx) {
 
     private fun dp(v: Int) = AppTheme.dp(context, v)
@@ -1333,6 +1334,65 @@ class LocalMusicPanelView(
                 context.startActivity(android.content.Intent.createChooser(si, "Share ${song.title}"))
             } catch (_: Throwable) {}
         }
+        val delRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.parseColor("#22EF4444"))
+                setStroke(dp(1), Color.parseColor("#66EF4444"))
+            }
+            PremiumGlass.apply3d(this, 4f, p.isDark)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                dialog.dismiss()
+                val confirm = Dialog(context)
+                confirm.requestWindowFeature(Window.FEATURE_NO_TITLE)
+                val cr = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(16), dp(15), dp(16), dp(16))
+                    background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
+                }
+                cr.addView(TextView(context).apply {
+                    text = "Delete Song?"; textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                })
+                cr.addView(TextView(context).apply {
+                    text = "Delete \"${song.title}\" permanently from your phone?"
+                    textSize = 12.5f; setTextColor(p.textSecondary)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14) }
+                })
+                val bRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                val bCancel = TextView(context).apply {
+                    text = "Cancel"; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                    gravity = Gravity.CENTER; setPadding(dp(12), dp(9), dp(12), dp(9))
+                    background = PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                    AppTheme.attachBounce(this); setOnClickListener { confirm.dismiss() }
+                }
+                val bDel = TextView(context).apply {
+                    text = "Delete"; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER; setPadding(dp(12), dp(9), dp(12), dp(9))
+                    background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(Color.parseColor("#EF4444")) }
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    AppTheme.attachBounce(this); setOnClickListener { confirm.dismiss(); onDeleteSong(song) }
+                }
+                bRow.addView(bCancel); bRow.addView(bDel); cr.addView(bRow)
+                confirm.setContentView(cr)
+                UiIcons.applyDialogPosition(context, confirm.window)
+                confirm.show()
+            }
+        }
+        delRow.addView(ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(AppIcons.close(dp(16), Color.parseColor("#EF4444")))
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) }
+        })
+        delRow.addView(TextView(context).apply {
+            text = "Delete Song"; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#EF4444"))
+        })
+        root.addView(delRow)
         root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(context, dialog.window)

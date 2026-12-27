@@ -103,12 +103,17 @@ class CircularDownloadButton(ctx: Context) : FrameLayout(ctx) {
             trackPaint.color = if (isDarkTheme) Color.parseColor("#35FFFFFF") else Color.parseColor("#2A1E2B4A")
             canvas.drawArc(rect, 0f, 360f, false, trackPaint)
 
-            val sweepAngle = (360f * progress / 100f).coerceAtLeast(10f)
-            canvas.drawArc(rect, -90f, sweepAngle, false, arcPaint)
-
+            if (progress <= 0) {
+                val spinAngle = ((android.os.SystemClock.uptimeMillis() % 1100L) / 1100f) * 360f
+                canvas.drawArc(rect, spinAngle - 90f, 95f, false, arcPaint)
+                if (visibility == VISIBLE) postInvalidateOnAnimation()
+            } else {
+                val sweepAngle = (360f * progress / 100f).coerceAtLeast(12f)
+                canvas.drawArc(rect, -90f, sweepAngle, false, arcPaint)
+            }
             textPaint.color = if (isDarkTheme) Color.WHITE else Color.parseColor("#12182B")
             val textY = h / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText("$progress%", w / 2f, textY, textPaint)
+            canvas.drawText(if (progress <= 0) "..." else "$progress%", w / 2f, textY, textPaint)
         }
     }
 }
@@ -196,7 +201,7 @@ class DownloadHubPanelView(
             textSize = 18.5f; setTypeface(null, Typeface.BOLD)
         }
         subTv = TextView(ctx).apply {
-            text = "Paste YouTube, Instagram, Facebook or any link — or Share directly from any app!"
+            text = "Paste YouTube, Instagram, APK or any direct link — 8-Thread IDM Turbo Saver!"
             textSize = 11.5f
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(3); bottomMargin = dp(12)

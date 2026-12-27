@@ -109,6 +109,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var topBar: LinearLayout
     private lateinit var topTitle: TextView
     private lateinit var btnNowPlayingBg: ImageView
+    private lateinit var btnExitSearch: ImageView
     private lateinit var btnFavorites: ImageView
     private lateinit var btnSearch: ImageView
     private lateinit var btnSettings: ImageView
@@ -239,6 +240,8 @@ class MainActivity : AppCompatActivity() {
     private var savedLocalResumeIdx = -1
     private var savedLocalWasMusicMode = true
     private var prefetchRunnable: Runnable? = null
+    private val REQ_DELETE_LOCAL_SONG = 4412
+    private var pendingDeleteSong: LocalSong? = null
     private var isPopupDocked = false
     private var popupDockedLeft = false
     private var isInPipMode = false
@@ -331,6 +334,8 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(50).toFloat()
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
+        waterRippleOverlay.elevation = dp(96).toFloat()
+        waterRippleOverlay.translationZ = dp(96).toFloat()
         rootContainer.addView(waterRippleOverlay)
 
         setupBackNavigation()
@@ -940,7 +945,19 @@ class MainActivity : AppCompatActivity() {
             AppTheme.attachBounce(this)
             setOnClickListener { if (isPlayingLocalAudio) openLocalMusicFullPanel() else restoreFromHiddenBgAudio() }
         }
-        topBar.addView(logoImg); topBar.addView(topTitle); topBar.addView(btnNowPlayingBg); topBar.addView(btnFavorites); topBar.addView(btnSearch); topBar.addView(btnSettings)
+        topBar.addView(logoImg); topBar.addView(topTitle); topBar.addView(btnNowPlayingBg);         btnExitSearch = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                currentSearchQuery = ""
+                visibility = View.GONE
+                loadChip("All")
+            }
+        }
+        topBar.addView(btnExitSearch)
+        topBar.addView(btnFavorites); topBar.addView(btnSearch); topBar.addView(btnSettings)
         topBar.setOnClickListener { openSearchOverlay() }
         logoImg.setOnClickListener { openSearchOverlay() }
         browseHeaderBox.addView(topBar)
@@ -987,7 +1004,8 @@ class MainActivity : AppCompatActivity() {
                 localNextQueue.removeAll { it.id == song.id }
                 localNextQueue.addFirst(song)
                 Toast.makeText(this@MainActivity, "Playing next: ${song.title}", Toast.LENGTH_SHORT).show()
-            }
+            },
+            onDeleteSong = { song -> deleteLocalSongFromPhone(song) }
         ).apply {
             visibility = View.GONE
             elevation = dp(9).toFloat()
@@ -1202,6 +1220,9 @@ class MainActivity : AppCompatActivity() {
         topTitle.setTextColor(p.textPrimary)
         btnNowPlayingBg.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#FF3B5C"), Color.parseColor("#6366F1"))).apply { shape = GradientDrawable.OVAL; setStroke(dp(1), Color.parseColor("#88FFFFFF")) }
         btnNowPlayingBg.setImageDrawable(UiIcons.musicNote(dp(18), Color.WHITE))
+        btnExitSearch.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(11).toFloat(), dp(1), p.isDark)
+        btnExitSearch.setImageDrawable(AppIcons.close(dp(15), p.textPrimary))
+        PremiumGlass.apply3d(btnExitSearch, 5f, p.isDark)
         btnFavorites.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
         btnFavorites.setImageDrawable(UiIcons.heart(dp(18), Color.parseColor("#FF3B5C"), true))
         btnSearch.background = PremiumGlass.squircle(p.iconTop, p.iconBot, p.iconStroke, dp(13).toFloat(), dp(1), p.isDark)
@@ -1525,7 +1546,62 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openSearchOverlay() {
+        private fun renderSavedSearchHistory() {
+        val p = AppTheme.of(this)
+        searchSuggestionsBox.removeAllViews()
+        val saved = SearchHistoryStore.getAll(this)
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(8))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        hdr.addView(TextView(this).apply {
+            text = if (SearchHistoryStore.isEnabled(this@MainActivity)) "Recent Searches (Swipe to delete)" else "Search History is OFF (Settings)"
+            textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        if (saved.isNotEmpty()) {
+            hdr.addView(TextView(this).apply {
+                text = "Clear All"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#FF4D6D"))
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                AppTheme.attachBounce(this)
+                setOnClickListener {
+                    SearchHistoryStore.clear(this@MainActivity)
+                    renderSavedSearchHistory()
+                }
+            })
+        }
+        searchSuggestionsBox.addView(hdr)
+        if (saved.isEmpty()) {
+            searchSuggestionsBox.addView(TextView(this).apply {
+                text = if (SearchHistoryStore.isEnabled(this@MainActivity)) "Your recent searches will appear here." else "Enable Save Search History in Settings to keep searches."
+                textSize = 12.5f; setTextColor(p.textMuted); gravity = Gravity.CENTER
+                setPadding(dp(12), dp(22), dp(12), dp(22))
+            })
+            return
+        }
+        saved.forEach { q ->
+            val row = SwipeToDeleteSearchRow(
+                ctx = this,
+                query = q,
+                onTap = { picked ->
+                    closeSearchOverlay()
+                    runNativeSearch(picked)
+                },
+                onFill = { picked ->
+                    searchInput.setText(picked)
+                    searchInput.setSelection(picked.length)
+                },
+                onDeleted = { removed ->
+                    SearchHistoryStore.remove(this@MainActivity, removed)
+                }
+            )
+            searchSuggestionsBox.addView(row)
+        }
+    }
+
+private fun openSearchOverlay() {
+        renderSavedSearchHistory()
         searchOverlay.animate().cancel()
         searchOverlay.alpha = 0f; searchOverlay.translationY = dp(42).toFloat(); searchOverlay.scaleX = 0.94f; searchOverlay.scaleY = 0.94f
         searchOverlay.visibility = View.VISIBLE; searchOverlay.bringToFront()
@@ -1583,7 +1659,7 @@ class MainActivity : AppCompatActivity() {
 
         fun appendFresh(items: List<VideoItem>, newCont: String?, newEp: String) {
             if (reqId != feedRequestId) return
-            val fresh = items.filter { it.id.length == 11 && loadedFeedIds.add(it.id) }
+            val fresh = BlockedContentStore.filter(this, items).filter { it.id.length == 11 && loadedFeedIds.add(it.id) }
             nextContinuation = newCont
             nextEndpoint = newEp
             isLoadingMore = false
@@ -1599,7 +1675,7 @@ class MainActivity : AppCompatActivity() {
         if (!token.isNullOrBlank()) {
             NativeYouTubeApi.fetchNextPage(nextEndpoint, token) { page ->
                 if (reqId != feedRequestId) return@fetchNextPage
-                val fresh = page.items.filter { it.id.length == 11 && loadedFeedIds.add(it.id) }
+                val fresh = BlockedContentStore.filter(this, page.items).filter { it.id.length == 11 && loadedFeedIds.add(it.id) }
                 nextContinuation = page.continuation
                 isLoadingMore = false
                 if (fresh.isNotEmpty()) {
@@ -1625,7 +1701,7 @@ class MainActivity : AppCompatActivity() {
         loadMoreStartedAtMs = SystemClock.uptimeMillis()
         NativeYouTubeApi.search(q) { page ->
             if (reqId != feedRequestId) return@search
-            val fresh = page.items.filter { it.id.length == 11 && loadedFeedIds.add(it.id) }
+            val fresh = BlockedContentStore.filter(this, page.items).filter { it.id.length == 11 && loadedFeedIds.add(it.id) }
             nextContinuation = page.continuation
             nextEndpoint = page.endpoint
             isLoadingMore = false
@@ -1634,6 +1710,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadChip(name: String, forceRefresh: Boolean = false) {
+        if (::btnExitSearch.isInitialized) btnExitSearch.visibility = View.GONE
         activeChip = name; topTitle.text = "PlayTube"; updateChipStyles(animate = true)
         if (!forceRefresh) videoAdapter.submit(emptyList())
         setFeedLoading(true)
@@ -1644,7 +1721,7 @@ class MainActivity : AppCompatActivity() {
             FeedPersonalizer.fetchPersonalizedHome(this, forceRefresh) { items, cont, ep ->
                 if (reqId == feedRequestId) {
                     loadedFeedIds.clear(); items.forEach { loadedFeedIds.add(it.id) }
-                    videoAdapter.submit(items); feedRecycler.scrollToPosition(0)
+                    videoAdapter.submit(BlockedContentStore.filter(this, items)); feedRecycler.scrollToPosition(0)
                     setFeedLoading(false)
                     nextContinuation = cont; nextEndpoint = ep
                     statusLabel.text = if (items.isEmpty()) "Could not load feed. Tap to retry." else ""
@@ -1654,10 +1731,10 @@ class MainActivity : AppCompatActivity() {
         } else {
             NativeYouTubeApi.search(name) { page ->
                 if (reqId == feedRequestId) {
-                    val noShorts = page.items.filter { !it.title.contains("#short", true) }
+                    val noShorts = BlockedContentStore.filter(this, page.items).filter { !it.title.contains("#short", true) }
                 val items = if (forceRefresh && noShorts.size > 4) noShorts.shuffled() else noShorts
                     loadedFeedIds.clear(); items.forEach { loadedFeedIds.add(it.id) }
-                    videoAdapter.submit(items); feedRecycler.scrollToPosition(0)
+                    videoAdapter.submit(BlockedContentStore.filter(this, items)); feedRecycler.scrollToPosition(0)
                     setFeedLoading(false)
                     nextContinuation = page.continuation; nextEndpoint = page.endpoint
                     statusLabel.text = if (items.isEmpty()) "No videos loaded. Tap to retry." else ""
@@ -1697,6 +1774,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runNativeSearch(query: String) {
+        SearchHistoryStore.add(this, query)
+        if (::btnExitSearch.isInitialized) btnExitSearch.visibility = View.VISIBLE
         topTitle.text = query; updateChipStyles(animate = false)
         videoAdapter.submit(emptyList())
         setFeedLoading(true)
@@ -1707,7 +1786,7 @@ class MainActivity : AppCompatActivity() {
             if (reqId == feedRequestId) {
                 val ranked = rankSearchResults(query, page.items)
                 loadedFeedIds.clear(); ranked.forEach { loadedFeedIds.add(it.id) }
-                videoAdapter.submit(ranked); feedRecycler.scrollToPosition(0)
+                videoAdapter.submit(BlockedContentStore.filter(this, ranked)); feedRecycler.scrollToPosition(0)
                 setFeedLoading(false)
                 nextContinuation = page.continuation; nextEndpoint = page.endpoint
                 statusLabel.text = if (page.items.isEmpty()) "No results found." else ""
@@ -1721,7 +1800,7 @@ class MainActivity : AppCompatActivity() {
         val rid = ++relatedReqId
         NativeYouTubeApi.fetchRelated(videoId, titleHint) { page ->
             if (rid != relatedReqId || !isPlayerVisible) return@fetchRelated
-            val clean = page.items.filter { it.id != videoId }
+            val clean = BlockedContentStore.filter(this, page.items).filter { it.id != videoId }
             if (clean.size >= 3) {
                 currentRelatedItems.clear()
                 currentRelatedItems.addAll(clean)
@@ -3278,8 +3357,14 @@ class MainActivity : AppCompatActivity() {
         isPopupMode = true
         isPopupDocked = false
         popupDockTab.visibility = View.GONE
-        showHomeTabUi()
-        updateNavTabs("home")
+        when (activeTab) {
+            "music" -> openLocalMusicTab()
+            "download" -> openDownloadTab()
+            else -> {
+                showHomeTabUi()
+                updateNavTabs("home")
+            }
+        }
         updateWatchPanelLayout(hidePanel = true)
 
         btnPopupPlayPause.setImageDrawable(if (wasPlaying) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
@@ -3417,8 +3502,14 @@ class MainActivity : AppCompatActivity() {
         musicModeView.visibility = View.GONE
         setFsLockUiVisible(false)
         hidePulseLoader()
-        showHomeTabUi()
-        updateNavTabs("home")
+        when (activeTab) {
+            "music" -> openLocalMusicTab()
+            "download" -> openDownloadTab()
+            else -> {
+                showHomeTabUi()
+                updateNavTabs("home")
+            }
+        }
         playerWebView.visibility = View.VISIBLE
         playerWebView.pivotX = 0f; playerWebView.pivotY = 0f
         playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
@@ -3806,6 +3897,7 @@ class MainActivity : AppCompatActivity() {
         downloadHubPanel.visibility = View.VISIBLE
         downloadHubPanel.bringToFront()
         downloadHubPanel.refreshDownloads()
+        if (isPlayerVisible && isPopupMode) { playerContainer.bringToFront() }
         if (localMiniBar.visibility == View.VISIBLE) {
             localMiniShadow.bringToFront()
             localMiniBar.bringToFront()
@@ -3829,6 +3921,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun deleteLocalSongFromPhone(song: LocalSong) {
+        if (isPlayingLocalAudio && LocalAudioPlayer.currentSong()?.id == song.id) {
+            LocalAudioPlayer.stop()
+            isPlayingLocalAudio = false
+            localMiniBar.visibility = View.GONE
+            localMiniShadow.visibility = View.GONE
+            if (isMusicMode) setMusicMode(false)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                pendingDeleteSong = song
+                val pi = android.provider.MediaStore.createDeleteRequest(contentResolver, listOf(song.contentUri))
+                startIntentSenderForResult(pi.intentSender, REQ_DELETE_LOCAL_SONG, null, 0, 0, 0)
+            } else {
+                val rows = contentResolver.delete(song.contentUri, null, null)
+                if (rows > 0) {
+                    Toast.makeText(this, "Deleted: ${song.title}", Toast.LENGTH_SHORT).show()
+                    localMusicPanel.reloadSongs()
+                } else {
+                    Toast.makeText(this, "Could not delete file", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (_: Throwable) {
+            Toast.makeText(this, "Permission needed to delete this file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_DELETE_LOCAL_SONG) {
+            val s = pendingDeleteSong
+            pendingDeleteSong = null
+            if (resultCode == RESULT_OK) {
+                Toast.makeText(this, "Deleted: ${s?.title ?: "Song"}", Toast.LENGTH_SHORT).show()
+                localMusicPanel.reloadSongs()
+            }
+        }
+    }
+
     private fun openLocalMusicTab() {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(rootContainer.windowToken, 0)
         downloadHubPanel.visibility = View.GONE
@@ -3836,6 +3969,7 @@ class MainActivity : AppCompatActivity() {
         browseHeaderBox.visibility = View.GONE
         localMusicPanel.visibility = View.VISIBLE
         localMusicPanel.bringToFront()
+        if (isPlayerVisible && isPopupMode) { playerContainer.bringToFront() }
         if (localMiniBar.visibility == View.VISIBLE) localMiniBar.bringToFront()
         bottomPill.bringToFront()
         waterRippleOverlay.bringToFront()

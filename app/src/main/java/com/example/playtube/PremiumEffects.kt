@@ -573,48 +573,46 @@ class VideoPulseLoaderView(ctx: Context) : View(ctx) {
     private fun dpF(v: Float) = v * density
     private var phase = 0f
 
-    private val auroraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val barTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2AFFFFFF") }
-    private val barFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val playPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.FILL
+    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
     }
-    private val playPath = Path()
-    private val barRect = RectF()
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val ovalRect = RectF()
     private val sweepMatrix = Matrix()
     private val glowMatrix = Matrix()
-    private val tripleColors = intArrayOf(
+
+    private val rippleColors = intArrayOf(
         Color.parseColor("#60D5FF"),
         Color.parseColor("#9B7BFF"),
-        Color.parseColor("#FF5C8A")
+        Color.parseColor("#FF5C8A"),
+        Color.parseColor("#38BDF8")
     )
-    private val sweepShader = SweepGradient(
+    private val vortexShader = SweepGradient(
         0f, 0f,
         intArrayOf(
             Color.parseColor("#00FFFFFF"),
-            Color.parseColor("#60D5FF"),
-            Color.parseColor("#8B5CF6"),
-            Color.parseColor("#FF5C8A"),
+            Color.parseColor("#CC60D5FF"),
+            Color.parseColor("#FF9B7BFF"),
+            Color.parseColor("#FFFF5C8A"),
             Color.parseColor("#00FFFFFF")
         ),
-        floatArrayOf(0f, 0.25f, 0.55f, 0.85f, 1f)
+        floatArrayOf(0f, 0.24f, 0.56f, 0.84f, 1f)
     )
-    private val ambientShader = RadialGradient(
+    private val centerGlow = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(Color.parseColor("#507C5CFF"), Color.parseColor("#2860D5FF"), Color.TRANSPARENT),
-        floatArrayOf(0f, 0.55f, 1f),
+        intArrayOf(Color.parseColor("#557C5CFF"), Color.parseColor("#2460D5FF"), Color.TRANSPARENT),
+        floatArrayOf(0f, 0.52f, 1f),
         Shader.TileMode.CLAMP
     )
 
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 1450L
+        duration = 1350L
         repeatCount = ValueAnimator.INFINITE
         interpolator = LinearInterpolator()
         addUpdateListener {
@@ -624,7 +622,7 @@ class VideoPulseLoaderView(ctx: Context) : View(ctx) {
     }
 
     init {
-        setBackgroundColor(Color.parseColor("#F4070912"))
+        setBackgroundColor(Color.parseColor("#F0080A14"))
         isClickable = false
         isFocusable = false
     }
@@ -653,71 +651,57 @@ class VideoPulseLoaderView(ctx: Context) : View(ctx) {
         val cy = height / 2f
         if (cx <= 0f || cy <= 0f) return
 
-        val breath = 1f + 0.055f * sin(phase * 2.0 * PI).toFloat()
-
-        // 1. Soft breathing aurora glow behind the triple ripple
-        val ambR = dpF(74f) * breath
-        glowMatrix.setScale(ambR, ambR)
+        // 1. Soft breathing liquid glow center
+        val pulse = 1f + 0.08f * sin(phase * 2.0 * PI).toFloat()
+        val glowR = dpF(66f) * pulse
+        glowMatrix.setScale(glowR, glowR)
         glowMatrix.postTranslate(cx, cy)
-        ambientShader.setLocalMatrix(glowMatrix)
-        glowPaint.shader = ambientShader
-        canvas.drawCircle(cx, cy, ambR, glowPaint)
+        centerGlow.setLocalMatrix(glowMatrix)
+        glowPaint.shader = centerGlow
+        canvas.drawCircle(cx, cy, glowR, glowPaint)
 
-        // 2. Triple-Ring Liquid Expanding Ripples (3 staggered concentric waves!)
-        for (i in 0 until 3) {
-            val p = (phase + i / 3f) % 1f
+        // 2. 4 Expanding Liquid Touch-Ripple Waves radiating outward smoothly
+        for (i in 0 until 4) {
+            val p = (phase + i * 0.25f) % 1f
             val inv = 1f - p
             val ease = 1f - inv * inv
-            val rad = dpF(24f) + dpF(42f) * ease
-            ringPaint.color = tripleColors[i]
-            ringPaint.strokeWidth = dpF(2.2f) * inv + dpF(0.45f)
-            ringPaint.alpha = (inv * inv * 210f).toInt().coerceIn(0, 255)
-            canvas.drawCircle(cx, cy, rad, ringPaint)
+            val r = dpF(10f) + dpF(54f) * ease
+            ringPaint.color = rippleColors[i]
+            ringPaint.strokeWidth = dpF(2.8f) * inv + dpF(0.6f)
+            ringPaint.alpha = (inv * inv * 225f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(cx, cy, r, ringPaint)
         }
 
-        // 3. Smooth rotating specular halo ring
-        val ringR = dpF(27f)
+        // 3. Outer clockwise rotating glossy vortex ripple arc
+        val rOut = dpF(32f)
         sweepMatrix.setRotate(phase * 360f)
         sweepMatrix.postTranslate(cx, cy)
-        sweepShader.setLocalMatrix(sweepMatrix)
-        auroraPaint.shader = sweepShader
-        auroraPaint.strokeWidth = dpF(3.0f)
-        canvas.drawCircle(cx, cy, ringR, auroraPaint)
+        vortexShader.setLocalMatrix(sweepMatrix)
+        arcPaint.shader = vortexShader
+        arcPaint.strokeWidth = dpF(4.0f)
+        ovalRect.set(cx - rOut, cy - rOut, cx + rOut, cy + rOut)
+        canvas.drawArc(ovalRect, phase * 360f, 255f, false, arcPaint)
 
-        // 4. Frosted liquid-glass center orb
-        val orbR = dpF(21f) * breath
-        orbPaint.color = Color.parseColor("#D6191D30")
-        canvas.drawCircle(cx, cy, orbR, orbPaint)
-        ringPaint.color = Color.parseColor("#88FFFFFF")
-        ringPaint.strokeWidth = dpF(1.1f)
-        ringPaint.alpha = 200
-        canvas.drawCircle(cx, cy, orbR, ringPaint)
+        // 4. Inner counter-rotating liquid ripple arc
+        val rIn = dpF(19f)
+        sweepMatrix.setRotate(-phase * 360f + 120f)
+        sweepMatrix.postTranslate(cx, cy)
+        vortexShader.setLocalMatrix(sweepMatrix)
+        arcPaint.strokeWidth = dpF(3.0f)
+        ovalRect.set(cx - rIn, cy - rIn, cx + rIn, cy + rIn)
+        canvas.drawArc(ovalRect, -phase * 360f, 210f, false, arcPaint)
 
-        // 5. Crisp Play triangle inside orb
-        val s = dpF(8.6f) * breath
-        playPath.reset()
-        playPath.moveTo(cx - s * 0.42f, cy - s * 0.72f)
-        playPath.lineTo(cx + s * 0.86f, cy)
-        playPath.lineTo(cx - s * 0.42f, cy + s * 0.72f)
-        playPath.close()
-        canvas.drawPath(playPath, playPaint)
-
-        // 6. Sleek glowing liquid loading pill below orb
-        val barW = dpF(92f)
-        val barH = dpF(3.2f)
-        val barL = cx - barW / 2f
-        val barT = cy + dpF(48f)
-        barRect.set(barL, barT, barL + barW, barT + barH)
-        canvas.drawRoundRect(barRect, barH, barH, barTrackPaint)
-
-        val segW = barW * 0.40f
-        val travel = barW + segW
-        val segL = (barL - segW + travel * phase).coerceIn(barL, barL + barW)
-        val segR = (barL + travel * phase).coerceIn(barL, barL + barW)
-        if (segR > segL + 1f) {
-            barFillPaint.color = Color.parseColor("#78D2FF")
-            barRect.set(segL, barT, segR, barT + barH)
-            canvas.drawRoundRect(barRect, barH, barH, barFillPaint)
+        // 5. Orbiting luminous water-droplet beads
+        for (k in 0 until 3) {
+            val ang = (phase * 2.0 * PI) + (k * (2.0 * PI / 3.0))
+            val dx = cx + kotlin.math.cos(ang).toFloat() * rOut
+            val dy = cy + sin(ang).toFloat() * rOut
+            dotPaint.color = rippleColors[k]
+            dotPaint.alpha = 235
+            canvas.drawCircle(dx, dy, dpF(3.6f), dotPaint)
+            dotPaint.color = Color.WHITE
+            dotPaint.alpha = 210
+            canvas.drawCircle(dx, dy, dpF(1.7f), dotPaint)
         }
     }
 }

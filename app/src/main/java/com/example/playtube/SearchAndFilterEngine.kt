@@ -1,0 +1,673 @@
+package com.example.playtube
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
+
+// 1. Blocked Videos, Channels & Adult/Unwanted Content Filter for Home / Up Next / Search
+object BlockedContentStore {
+    private const val PREF = "playtube_blocked_prefs"
+    private const val KEY_VIDS = "blocked_video_ids"
+    private const val KEY_CHANNELS = "blocked_channels"
+    private const val KEY_STRICT = "strict_clean_feed"
+
+    private val adultKeywords = listOf(
+        "sexy", "hot romance", "bhabhi", "suhagrat", "18+", "adult video", "bold scene",
+        "kissing scene", "bedroom scene", "item dance hot", "desibhabhi", "hot bhojpuri",
+        "ullu", "kooku", "altbalaji", "uncensored hot", "nude", "xxx", "porn"
+    )
+
+    private fun readSet(ctx: Context, key: String): HashSet<String> {
+        val raw = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(key, "[]") ?: "[]"
+        val out = HashSet<String>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i).trim()
+                if (s.isNotEmpty()) out.add(s)
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+
+    private fun saveSet(ctx: Context, key: String, set: Set<String>) {
+        val arr = JSONArray()
+        set.take(500).forEach { arr.put(it) }
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(key, arr.toString()).apply()
+    }
+
+    fun isStrictCleanEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_STRICT, true)
+
+    fun blockVideo(ctx: Context, item: VideoItem) {
+        val vids = readSet(ctx, KEY_VIDS)
+        if (item.id.length == 11) vids.add(item.id)
+        saveSet(ctx, KEY_VIDS, vids)
+    }
+
+    fun blockChannel(ctx: Context, channelName: String) {
+        val clean = channelName.trim().lowercase(Locale.US)
+        if (clean.length < 2) return
+        val chs = readSet(ctx, KEY_CHANNELS)
+        chs.add(clean)
+        saveSet(ctx, KEY_CHANNELS, chs)
+    }
+
+    fun blockedCount(ctx: Context): Int = readSet(ctx, KEY_VIDS).size + readSet(ctx, KEY_CHANNELS).size
+
+    fun clearAllBlocks(ctx: Context) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .remove(KEY_VIDS)
+            .remove(KEY_CHANNELS)
+            .apply()
+    }
+
+    fun isBlocked(ctx: Context, item: VideoItem): Boolean {
+        val vids = readSet(ctx, KEY_VIDS)
+        if (item.id in vids) return true
+        val ch = item.channel.trim().lowercase(Locale.US)
+        if (ch.isNotEmpty() && ch in readSet(ctx, KEY_CHANNELS)) return true
+        if (isStrictCleanEnabled(ctx)) {
+            val hay = "${item.title} ${item.channel}".lowercase(Locale.US)
+            if (adultKeywords.any { hay.contains(it) }) return true
+        }
+        return false
+    }
+
+    fun filter(ctx: Context, items: List<VideoItem>): List<VideoItem> {
+        val vids = readSet(ctx, KEY_VIDS)
+        val chs = readSet(ctx, KEY_CHANNELS)
+        val strict = isStrictCleanEnabled(ctx)
+        return items.filter { item ->
+            if (item.id in vids) return@filter false
+            val ch = item.channel.trim().lowercase(Locale.US)
+            if (ch.isNotEmpty() && ch in chs) return@filter false
+            if (strict) {
+                val hay = "${item.title} ${item.channel}".lowercase(Locale.US)
+                if (adultKeywords.any { hay.contains(it) }) return@filter false
+            }
+            true
+        }
+    }
+}
+
+// 2. Persistent Search History with Settings ON/OFF Toggle
+object SearchHistoryStore {
+    private const val PREF = "playtube_search_history_prefs"
+    private const val KEY_LIST = "saved_searches_json_v1"
+    private const val KEY_ENABLED = "save_search_history_enabled"
+
+    fun isEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
+
+    fun setEnabled(ctx: Context, enabled: Boolean) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+    fun getAll(ctx: Context): MutableList<String> {
+        val raw = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_LIST, "[]") ?: "[]"
+        val out = mutableListOf<String>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i).trim()
+                if (s.isNotEmpty()) out.add(s)
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+
+    private fun saveAll(ctx: Context, list: List<String>) {
+        val arr = JSONArray()
+        list.take(30).forEach { arr.put(it) }
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_LIST, arr.toString()).apply()
+    }
+
+    fun add(ctx: Context, query: String) {
+        if (!isEnabled(ctx)) return
+        val clean = query.trim()
+        if (clean.length < 2) return
+        val list = getAll(ctx)
+        list.removeAll { it.equals(clean, ignoreCase = true) }
+        list.add(0, clean)
+        saveAll(ctx, list)
+    }
+
+    fun remove(ctx: Context, query: String) {
+        val list = getAll(ctx)
+        if (list.removeAll { it.equals(query, ignoreCase = true) }) saveAll(ctx, list)
+    }
+
+    fun clear(ctx: Context) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().remove(KEY_LIST).apply()
+    }
+}
+
+// 3. Smooth Animated Swipe-to-Delete Row for Saved Searches
+class SwipeToDeleteSearchRow(
+    ctx: Context,
+    private val query: String,
+    private val onTap: (String) -> Unit,
+    private val onFill: (String) -> Unit,
+    private val onDeleted: (String) -> Unit
+) : FrameLayout(ctx) {
+
+    private fun dp(v: Int) = AppTheme.dp(context, v)
+    private val bgDelete: LinearLayout
+    private val fgCard: LinearLayout
+    private var downX = 0f
+    private var downY = 0f
+    private var swiping = false
+    private var dismissed = false
+
+    init {
+        clipChildren = false
+        clipToPadding = false
+        val p = AppTheme.of(ctx)
+
+        bgDelete = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), 0, dp(16), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(15).toFloat()
+                setColor(Color.parseColor("#E5EF4444"))
+            }
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            addView(TextView(ctx).apply {
+                text = "Delete"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(TextView(ctx).apply {
+                text = "Delete"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
+            })
+        }
+
+        fgCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(10), dp(10))
+            background = PremiumGlass.squircle(p.cardTop, p.cardBot, p.cardStroke, dp(15).toFloat(), dp(1), p.isDark)
+            PremiumGlass.apply3d(this, 4f, p.isDark)
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        fgCard.addView(ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(AppIcons.search(dp(16), p.textSecondary))
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) }
+        })
+        fgCard.addView(TextView(ctx).apply {
+            text = query; textSize = 13.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+        })
+        fgCard.addView(ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(UiIcons.arrowTopLeft(dp(16), p.textSecondary))
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+            AppTheme.attachBounce(this)
+            setOnClickListener { onFill(query) }
+        })
+
+        addView(bgDelete)
+        addView(fgCard)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(7)
+        }
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (dismissed) return true
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = ev.x; downY = ev.y; swiping = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.x - downX; val dy = ev.y - downY
+                if (abs(dx) > dp(10) && abs(dx) > abs(dy) * 1.3f) {
+                    swiping = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+            }
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (dismissed) return true
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = ev.x; downY = ev.y; swiping = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.x - downX
+                if (swiping || abs(dx) > dp(10)) {
+                    swiping = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    fgCard.translationX = dx
+                    fgCard.alpha = (1f - (abs(dx) / (width.coerceAtLeast(300) * 0.9f))).coerceIn(0.25f, 1f)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                val dx = fgCard.translationX
+                val threshold = width * 0.30f
+                if (swiping && abs(dx) > threshold) {
+                    dismissed = true
+                    val targetX = if (dx > 0f) width.toFloat() else -width.toFloat()
+                    fgCard.animate()
+                        .translationX(targetX)
+                        .alpha(0f)
+                        .setDuration(200L)
+                        .setInterpolator(DecelerateInterpolator(1.5f))
+                        .setListener(object : AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: Animator) {
+                                animate().alpha(0f).scaleY(0.05f).setDuration(150L)
+                                    .setListener(object : AnimatorListenerAdapter() {
+                                        override fun onAnimationEnd(a: Animator) {
+                                            (parent as? ViewGroup)?.removeView(this@SwipeToDeleteSearchRow)
+                                            onDeleted(query)
+                                        }
+                                    }).start()
+                            }
+                        }).start()
+                } else if (!swiping && ev.actionMasked == MotionEvent.ACTION_UP && abs(ev.x - downX) < dp(10)) {
+                    onTap(query)
+                } else {
+                    fgCard.animate().translationX(0f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.6f)).start()
+                }
+                swiping = false
+                return true
+            }
+        }
+        return super.onTouchEvent(ev)
+    }
+}
+
+// 4. IDM-Style 8-Thread Parallel Direct Downloader + Native JVM Instagram/Social Fallback (ZERO Python [Errno 7]!)
+data class DirectFileProbe(
+    val url: String,
+    val fileName: String,
+    val mimeType: String,
+    val ext: String,
+    val contentLength: Long,
+    val isAudio: Boolean,
+    val isVideo: Boolean
+)
+
+object IdmTurboDownloader {
+    private const val WEB_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    private val cobaltMirrors = listOf(
+        "https://cobalt-api.meowing.de",
+        "https://cobalt-backend.canine.tools",
+        "https://co.eepy.today",
+        "https://api.cobalt.tools"
+    )
+
+    // Detect if a shared/pasted URL is a direct downloadable file (APK, ZIP, PDF, MP4, MP3, Image, etc.)
+    fun probeDirectFile(urlStr: String): DirectFileProbe? {
+        val low = urlStr.lowercase(Locale.US)
+        if (low.contains("youtube.com/") || low.contains("youtu.be/") || low.contains("instagram.com/")) {
+            // Only treat as direct if it's clearly a CDN media/apk asset URL
+            if (!low.contains(".apk") && !low.contains("cdninstagram.com") && !low.contains("fbcdn.net")) return null
+        }
+        var conn: HttpURLConnection? = null
+        return try {
+            val c = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 6000
+                readTimeout = 6000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", WEB_UA)
+                setRequestProperty("Range", "bytes=0-0")
+            }
+            conn = c
+            val code = c.responseCode
+            if (code !in 200..299) return null
+            val ct = c.contentType.orEmpty().substringBefore(';').trim().lowercase(Locale.US)
+            if (ct.startsWith("text/html") || ct.startsWith("text/plain") || ct.contains("json") || ct.contains("xml")) {
+                return null
+            }
+            val cr = c.getHeaderField("Content-Range")
+            val total = cr?.substringAfter("/", "")?.trim()?.toLongOrNull() ?: c.contentLengthLong.coerceAtLeast(0L)
+            val disp = c.getHeaderField("Content-Disposition").orEmpty()
+            val dispName = Regex("filename\\*?=(?:UTF-8''|\"?)([^\";\\r\\n]+)", RegexOption.IGNORE_CASE)
+                .find(disp)?.groupValues?.getOrNull(1)?.trim('"', ' ')
+            val finalUrl = c.url?.toString() ?: urlStr
+            val pathName = Uri.parse(finalUrl).lastPathSegment?.substringBefore('?').orEmpty()
+            val rawName = dispName?.takeIf { it.isNotBlank() } ?: pathName.ifBlank { "PlayTube_File" }
+
+            val ext = rawName.substringAfterLast('.', "").lowercase(Locale.US).takeIf { it.length in 2..5 } ?: when {
+                ct.contains("android.package-archive") -> "apk"
+                ct.contains("video/mp4") -> "mp4"
+                ct.contains("video/webm") -> "webm"
+                ct.contains("audio/mpeg") -> "mp3"
+                ct.contains("audio/mp4") || ct.contains("audio/aac") -> "m4a"
+                ct.contains("application/pdf") -> "pdf"
+                ct.contains("application/zip") -> "zip"
+                ct.contains("image/jpeg") -> "jpg"
+                ct.contains("image/png") -> "png"
+                else -> "bin"
+            }
+            val finalName = if (rawName.contains('.')) rawName else "$rawName.$ext"
+            val isAudio = ct.startsWith("audio/") || ext in listOf("mp3", "m4a", "aac", "wav", "flac", "opus")
+            val isVideo = ct.startsWith("video/") || ext in listOf("mp4", "mkv", "webm", "mov")
+            DirectFileProbe(finalUrl, finalName, ct.ifBlank { "application/octet-stream" }, ext, total, isAudio, isVideo)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    // Native Android JVM Resolver for Instagram / Facebook / TikTok / X / YouTube (100% immune to Python [Errno 7]!)
+    fun resolveSocialDirectUrl(pageUrl: String, wantAudio: Boolean, qualityHeight: Int): Pair<String, String?>? {
+        // 1. Try Cobalt public APIs via Android's native system DNS
+        val qStr = when {
+            qualityHeight >= 2160 -> "2160"
+            qualityHeight >= 1080 -> "1080"
+            qualityHeight >= 720 -> "720"
+            qualityHeight >= 480 -> "480"
+            else -> "1080"
+        }
+        for (base in cobaltMirrors) {
+            var conn: HttpURLConnection? = null
+            try {
+                val c = (URL("$base/").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 5500
+                    readTimeout = 7000
+                    doOutput = true
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("User-Agent", WEB_UA)
+                }
+                conn = c
+                val body = JSONObject().apply {
+                    put("url", pageUrl)
+                    put("downloadMode", if (wantAudio) "audio" else "auto")
+                    if (wantAudio) {
+                        put("audioFormat", "mp3")
+                        put("audioBitrate", "320")
+                    } else {
+                        put("videoQuality", qStr)
+                    }
+                }
+                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                if (c.responseCode in 200..299) {
+                    val obj = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                    val direct = obj.optString("url").takeIf { it.startsWith("http") }
+                    if (direct != null) {
+                        val fn = obj.optString("filename").takeIf { it.isNotBlank() }
+                        return direct to fn
+                    }
+                    val picker = obj.optJSONArray("picker")
+                    if (picker != null && picker.length() > 0) {
+                        for (i in 0 until picker.length()) {
+                            val u = picker.optJSONObject(i)?.optString("url").orEmpty()
+                            if (u.startsWith("http")) return u to null
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+        // 2. Direct Android JVM Instagram Embed / Captioned HTML Scraper (zero Python DNS!)
+        if (pageUrl.lowercase(Locale.US).contains("instagram.com/")) {
+            val m = Regex("/(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)").find(pageUrl)
+            val code = m?.groupValues?.getOrNull(1).orEmpty()
+            if (code.isNotBlank()) {
+                val endpoints = listOf(
+                    "https://www.instagram.com/p/$code/embed/captioned/",
+                    "https://www.instagram.com/reel/$code/embed/captioned/"
+                )
+                for (ep in endpoints) {
+                    var conn: HttpURLConnection? = null
+                    try {
+                        val c = (URL(ep).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 6500
+                            readTimeout = 6500
+                            instanceFollowRedirects = true
+                            setRequestProperty("User-Agent", WEB_UA)
+                            setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                            setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+                        }
+                        conn = c
+                        if (c.responseCode in 200..299) {
+                            val html = c.inputStream.bufferedReader().use { it.readText() }
+                            val videoRegexes = listOf(
+                                Regex("\"video_url\"\\s*:\\s*\"(https:[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\""),
+                                Regex("content=\"(https://[^\"]+\\.mp4[^\"]*)\""),
+                                Regex("(https:\\\\/\\\\/[^\"'\\s]+\\.mp4[^\"'\\s\\\\]*)")
+                            )
+                            for (rx in videoRegexes) {
+                                val hit = rx.find(html)?.groupValues?.getOrNull(1) ?: continue
+                                val unescaped = hit
+                                    .replace("\\u0026", "&")
+                                    .replace("\\/", "/")
+                                    .replace("&amp;", "&")
+                                if (unescaped.startsWith("http")) {
+                                    return unescaped to "Instagram_$code.mp4"
+                                }
+                            }
+                        }
+                    } catch (_: Throwable) {
+                    } finally {
+                        conn?.disconnect()
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    // True IDM-Style Multi-Connection (Up to 8 Parallel Threads) High-Speed Downloader!
+    fun downloadTurbo(
+        urlStr: String,
+        dest: File,
+        userAgent: String = WEB_UA,
+        threads: Int = 8,
+        onProgress: (pct: Int, dlBytes: Long, totalBytes: Long, speedBps: Long, etaSec: Long) -> Unit
+    ): String? {
+        var totalSize = -1L
+        var supportsRanges = false
+        var finalUrl = urlStr
+
+        // Step 1: Probe size & Range support
+        var probeConn: HttpURLConnection? = null
+        try {
+            val c = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10000
+                readTimeout = 10000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Accept", "*/*")
+                setRequestProperty("Range", "bytes=0-0")
+            }
+            probeConn = c
+            val code = c.responseCode
+            finalUrl = c.url?.toString() ?: urlStr
+            if (code == 206) {
+                supportsRanges = true
+                val cr = c.getHeaderField("Content-Range")
+                totalSize = cr?.substringAfter("/", "")?.trim()?.toLongOrNull() ?: -1L
+            } else if (code in 200..299) {
+                totalSize = c.contentLengthLong
+            } else {
+                return "HTTP $code"
+            }
+        } catch (t: Throwable) {
+            return t.javaClass.simpleName
+        } finally {
+            probeConn?.disconnect()
+        }
+
+        val startTimeMs = System.currentTimeMillis()
+        val lastReportMs = AtomicLong(0L)
+
+        fun emitProgress(done: Long, total: Long, force: Boolean = false) {
+            val now = System.currentTimeMillis()
+            val prev = lastReportMs.get()
+            if (!force && now - prev < 280L) return
+            if (!force && !lastReportMs.compareAndSet(prev, now)) return
+            val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.15)
+            val speedBps = (done / elapsedSec).toLong()
+            val pct = if (total > 0L) ((done * 100L) / total).toInt().coerceIn(0, 99) else 0
+            val eta = if (total > 0L && speedBps > 0L) ((total - done).coerceAtLeast(0L) / speedBps) else 0L
+            onProgress(pct, done, total, speedBps, eta)
+        }
+
+        // Step 2: Parallel 8-Thread Segmented IDM Download when Range is supported & file >= 512 KB
+        if (supportsRanges && totalSize >= 512L * 1024L) {
+            val numThreads = threads.coerceIn(2, 8)
+            try {
+                RandomAccessFile(dest, "rw").use { it.setLength(totalSize) }
+            } catch (_: Throwable) {}
+
+            val pool = Executors.newFixedThreadPool(numThreads)
+            val downloaded = AtomicLong(0L)
+            val failed = AtomicBoolean(false)
+            val errHolder = arrayOfNulls<String>(1)
+            val partSize = totalSize / numThreads
+            val futures = mutableListOf<java.util.concurrent.Future<*>>()
+
+            for (tIdx in 0 until numThreads) {
+                val startByte = tIdx * partSize
+                val endByte = if (tIdx == numThreads - 1) totalSize - 1L else (startByte + partSize - 1L)
+                futures.add(pool.submit {
+                    var segOk = false
+                    var lastErr = "Segment error"
+                    var pos = startByte
+                    for (attempt in 0..2) {
+                        if (failed.get()) return@submit
+                        var c: HttpURLConnection? = null
+                        try {
+                            val conn = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
+                                connectTimeout = 12000
+                                readTimeout = 18000
+                                instanceFollowRedirects = true
+                                setRequestProperty("User-Agent", userAgent)
+                                setRequestProperty("Accept", "*/*")
+                                setRequestProperty("Range", "bytes=$pos-$endByte")
+                            }
+                            c = conn
+                            val code = conn.responseCode
+                            if (code == 206 || code == 200) {
+                                RandomAccessFile(dest, "rw").use { raf ->
+                                    raf.seek(pos)
+                                    val buf = ByteArray(32 * 1024)
+                                    conn.inputStream.use { inp ->
+                                        while (pos <= endByte) {
+                                            if (failed.get()) return@submit
+                                            val r = inp.read(buf)
+                                            if (r <= 0) break
+                                            val toWrite = minOf(r.toLong(), endByte - pos + 1L).toInt()
+                                            raf.write(buf, 0, toWrite)
+                                            pos += toWrite
+                                            val curDone = downloaded.addAndGet(toWrite.toLong())
+                                            emitProgress(curDone, totalSize)
+                                        }
+                                    }
+                                }
+                                if (pos > endByte) {
+                                    segOk = true
+                                    break
+                                }
+                            } else {
+                                lastErr = "HTTP $code"
+                            }
+                        } catch (ex: Throwable) {
+                            lastErr = ex.javaClass.simpleName
+                        } finally {
+                            c?.disconnect()
+                        }
+                    }
+                    if (!segOk) {
+                        errHolder[0] = lastErr
+                        failed.set(true)
+                    }
+                })
+            }
+
+            futures.forEach { try { it.get() } catch (_: Throwable) {} }
+            pool.shutdownNow()
+
+            if (!failed.get() && dest.exists() && dest.length() >= totalSize) {
+                emitProgress(totalSize, totalSize, force = true)
+                return null
+            }
+            // Fall through to single-stream fallback if server dropped parallel connections
+        }
+
+        // Step 3: High-Buffer Single-Stream Fallback
+        var conn: HttpURLConnection? = null
+        return try {
+            val c = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12000
+                readTimeout = 20000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Accept", "*/*")
+            }
+            conn = c
+            val code = c.responseCode
+            if (code !in 200..299) return "HTTP $code"
+            val tot = c.contentLengthLong.coerceAtLeast(totalSize)
+            var done = 0L
+            val buf = ByteArray(64 * 1024)
+            dest.outputStream().use { out ->
+                c.inputStream.use { inp ->
+                    while (true) {
+                        val r = inp.read(buf)
+                        if (r <= 0) break
+                        out.write(buf, 0, r)
+                        done += r
+                        emitProgress(done, tot)
+                    }
+                }
+            }
+            if (dest.exists() && dest.length() > 256L) {
+                emitProgress(done, maxOf(done, tot), force = true)
+                null
+            } else "Empty download"
+        } catch (t: Throwable) {
+            t.javaClass.simpleName
+        } finally {
+            conn?.disconnect()
+        }
+    }
+}

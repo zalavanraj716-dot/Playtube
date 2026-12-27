@@ -560,7 +560,7 @@ class ObsidianSquigglySeekBar(ctx: Context) : View(ctx) {
         }
         if (flowShader == null || colorTransitioning) rebuildFlowShader()
 
-        val targetAmp = if (isPlaying && !isDragging) dpF(2.8f) else 0f
+        val targetAmp = if (isPlaying && !isDragging) dpF(3.6f) else 0f
         val diff = targetAmp - waveAmp
         if (abs(diff) < 0.08f) waveAmp = targetAmp else waveAmp += diff * (dt * 11f).coerceIn(0.08f, 0.45f)
         if (isPlaying || waveAmp > 0.1f) {
@@ -577,7 +577,7 @@ class ObsidianSquigglySeekBar(ctx: Context) : View(ctx) {
         val thumbX = startX + (endX - startX) * progressFrac
 
         // 1. Inactive right-side track
-        trackPaint.strokeWidth = dpF(3.5f)
+        trackPaint.strokeWidth = dpF(5.8f)
         trackPaint.color = if (isDarkTheme) Color.parseColor("#36FFFFFF") else Color.parseColor("#281A2238")
         canvas.drawLine(thumbX, cy, endX, cy, trackPaint)
 
@@ -603,11 +603,11 @@ class ObsidianSquigglySeekBar(ctx: Context) : View(ctx) {
             }
             wavePath.lineTo(thumbX, cy)
 
-            waveGlowPaint.strokeWidth = dpF(8.6f)
-            waveGlowPaint.alpha = if (isDarkTheme) 110 else 78
+            waveGlowPaint.strokeWidth = dpF(14.0f)
+            waveGlowPaint.alpha = if (isDarkTheme) 138 else 96
             canvas.drawPath(wavePath, waveGlowPaint)
 
-            wavePaint.strokeWidth = dpF(3.8f)
+            wavePaint.strokeWidth = dpF(6.2f)
             wavePaint.alpha = 255
             canvas.drawPath(wavePath, wavePaint)
         }
@@ -616,10 +616,10 @@ class ObsidianSquigglySeekBar(ctx: Context) : View(ctx) {
         val headBlend = ((sin(wavePhase * 0.45f) * 0.5f) + 0.5f).coerceIn(0f, 1f)
         val headColor = tuneForLine(lerpColor(currentPalette[0], currentPalette[1], headBlend))
         thumbHaloPaint.color = Color.argb(if (isDragging) 128 else 88, Color.red(headColor), Color.green(headColor), Color.blue(headColor))
-        canvas.drawCircle(thumbX, cy, if (isDragging) dpF(14.5f) else dpF(10.5f), thumbHaloPaint)
+        canvas.drawCircle(thumbX, cy, if (isDragging) dpF(17.5f) else dpF(13.5f), thumbHaloPaint)
 
-        val pillW = if (isDragging) dpF(7.5f) else dpF(5.5f)
-        val pillH = if (isDragging) dpF(20f) else dpF(15.5f)
+        val pillW = if (isDragging) dpF(9.5f) else dpF(7.8f)
+        val pillH = if (isDragging) dpF(23f) else dpF(19.5f)
         thumbPaint.color = if (isDarkTheme) Color.WHITE else Color.WHITE
         thumbRect.set(thumbX - pillW / 2f, cy - pillH / 2f, thumbX + pillW / 2f, cy + pillH / 2f)
         canvas.drawRoundRect(thumbRect, pillW, pillW, thumbPaint)
@@ -968,7 +968,7 @@ class ObsidianLyricsView(
 }
 
 
-// Obsidian-Inspired Pencil-Sketch Artwork Transition View (draws Sobel pencil contours then blooms into full HD cover!)
+// Zero-Lag 60 FPS Liquid Aurora Sweep + 3D Prism Bloom Artwork Transition (100% reliable on EVERY song!)
 class SketchArtworkView(ctx: Context) : View(ctx) {
     var isDarkTheme: Boolean = true
         set(value) {
@@ -978,28 +978,19 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
             }
         }
 
-    private val sketchExecutor = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val density = ctx.resources.displayMetrics.density
-
     private var currentKey: String = ""
     private var prevBmp: Bitmap? = null
     private var targetBmp: Bitmap? = null
-    private var sketchBmp: Bitmap? = null
     private var animStartMs: Long = 0L
     private var animating: Boolean = false
-    private val animDurationMs = 1120f
+    private val animDurationMs = 760f
 
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val sketchPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
         strokeWidth = 3.2f * density
-    }
-    private val hatchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.0f * density
     }
     private val drawRect = RectF()
     private val clipPath = Path()
@@ -1008,112 +999,47 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
 
     fun setArtwork(key: String, bmp: Bitmap?, animate: Boolean = true) {
         if (key == currentKey && bmp === targetBmp) return
-        val shouldAnimate = animate && targetBmp != null && bmp != null && key != currentKey
+        val shouldAnimate = animate && bmp != null && key != currentKey
         val old = targetBmp
         currentKey = key
 
         if (bmp == null) {
             prevBmp = null
             targetBmp = null
-            sketchBmp = null
             animating = false
             invalidate()
             return
         }
 
-        if (!shouldAnimate) {
-            prevBmp = null
-            targetBmp = bmp
-            sketchBmp = null
+        prevBmp = if (shouldAnimate) old else null
+        targetBmp = bmp
+        if (shouldAnimate) {
+            animStartMs = SystemClock.uptimeMillis()
+            animating = true
+            postInvalidateOnAnimation()
+        } else {
             animating = false
             invalidate()
-            return
-        }
-
-        val darkCopy = isDarkTheme
-        sketchExecutor.execute {
-            val contour = buildPencilSketchBitmap(bmp, darkCopy)
-            mainHandler.post {
-                if (currentKey != key) return@post
-                prevBmp = old
-                targetBmp = bmp
-                sketchBmp = contour
-                animStartMs = SystemClock.uptimeMillis()
-                animating = true
-                postInvalidateOnAnimation()
-            }
         }
     }
 
-    // Fast Sobel edge detector producing crisp graphite-pencil or luminous silver-chalk sketch contours
-    private fun buildPencilSketchBitmap(src: Bitmap, darkPaper: Boolean): Bitmap? {
-        return try {
-            val sz = 144
-            val small = Bitmap.createScaledBitmap(src, sz, sz, true)
-            val pixels = IntArray(sz * sz)
-            small.getPixels(pixels, 0, sz, 0, 0, sz, sz)
-            if (small !== src) small.recycle()
-
-            val lum = IntArray(sz * sz)
-            for (i in pixels.indices) {
-                val c = pixels[i]
-                lum[i] = (Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8
-            }
-
-            val out = IntArray(sz * sz)
-            val bgR = if (darkPaper) 16 else 244
-            val bgG = if (darkPaper) 18 else 242
-            val bgB = if (darkPaper) 28 else 238
-            val inkR = if (darkPaper) 236 else 26
-            val inkG = if (darkPaper) 242 else 28
-            val inkB = if (darkPaper) 255 else 38
-
-            for (y in 1 until sz - 1) {
-                val row = y * sz
-                for (x in 1 until sz - 1) {
-                    val tl = lum[row - sz + x - 1]
-                    val tc = lum[row - sz + x]
-                    val tr = lum[row - sz + x + 1]
-                    val ml = lum[row + x - 1]
-                    val mr = lum[row + x + 1]
-                    val bl = lum[row + sz + x - 1]
-                    val bc = lum[row + sz + x]
-                    val br = lum[row + sz + x + 1]
-
-                    val gx = -tl + tr - 2 * ml + 2 * mr - bl + br
-                    val gy = -tl - 2 * tc - tr + bl + 2 * bc + br
-                    val mag = ((abs(gx) + abs(gy)) * 1.45f).toInt().coerceIn(0, 255)
-                    val strength = if (mag < 26) 0f else ((mag - 26) / 185f).coerceIn(0f, 1f)
-
-                    val r = (bgR + (inkR - bgR) * strength).toInt().coerceIn(0, 255)
-                    val g = (bgG + (inkG - bgG) * strength).toInt().coerceIn(0, 255)
-                    val b = (bgB + (inkB - bgB) * strength).toInt().coerceIn(0, 255)
-                    out[row + x] = Color.rgb(r, g, b)
-                }
-            }
-            val result = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
-            result.setPixels(out, 0, sz, 0, 0, sz, sz)
-            result
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun drawSmartFitted(canvas: Canvas, bmp: Bitmap, alpha: Int, paint: Paint) {
+    private fun drawSmartFitted(canvas: Canvas, bmp: Bitmap, alpha: Int, scaleBoost: Float = 1f) {
         val vw = width.toFloat(); val vh = height.toFloat()
         val bw = bmp.width.toFloat(); val bh = bmp.height.toFloat()
         if (bw <= 0f || bh <= 0f || vw <= 0f || vh <= 0f) return
-        paint.alpha = alpha.coerceIn(0, 255)
+        bmpPaint.alpha = alpha.coerceIn(0, 255)
 
+        canvas.save()
+        if (abs(scaleBoost - 1f) > 0.002f) {
+            canvas.scale(scaleBoost, scaleBoost, vw / 2f, vh / 2f)
+        }
         val aspect = bw / bh
         if (aspect > 1.32f) {
-            // Wide poster: soft dark canvas + fit-center so Gujarati text never gets cropped
             val fitH = vw / aspect
             val top = (vh - fitH) / 2f
             drawRect.set(0f, top, vw, top + fitH)
-            canvas.drawBitmap(bmp, null, drawRect, paint)
+            canvas.drawBitmap(bmp, null, drawRect, bmpPaint)
         } else {
-            // Square/portrait: center-crop cleanly
             val scale = max(vw / bw, vh / bh)
             val cropW = (vw / scale).toInt().coerceIn(1, bmp.width)
             val cropH = (vh / scale).toInt().coerceIn(1, bmp.height)
@@ -1121,15 +1047,16 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
             val top = (bmp.height - cropH) / 2
             srcRect.set(left, top, left + cropW, top + cropH)
             drawRect.set(0f, 0f, vw, vh)
-            canvas.drawBitmap(bmp, srcRect, drawRect, paint)
+            canvas.drawBitmap(bmp, srcRect, drawRect, bmpPaint)
         }
+        canvas.restore()
     }
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        canvas.drawColor(if (isDarkTheme) Color.parseColor("#141724") else Color.parseColor("#EFECE6"))
+        canvas.drawColor(if (isDarkTheme) Color.parseColor("#141724") else Color.parseColor("#ECEFF8"))
         val cur = targetBmp
         if (cur == null || cur.isRecycled) {
             val s = (64f * density).toInt()
@@ -1138,60 +1065,46 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
             return
         }
 
-        if (!animating || sketchBmp == null) {
-            drawSmartFitted(canvas, cur, 255, bmpPaint)
+        if (!animating) {
+            drawSmartFitted(canvas, cur, 255, 1f)
             return
         }
 
         val t = ((SystemClock.uptimeMillis() - animStartMs) / animDurationMs).coerceIn(0f, 1f)
-        val sk = sketchBmp!!
+        val ease = 1f - (1f - t) * (1f - t) * (1f - t)
 
-        // Stage 1 (0.0 -> 0.34): Old artwork fades cleanly into paper
+        // 1. Outgoing artwork gently recedes with soft fade
         val old = prevBmp
-        if (old != null && !old.isRecycled && t < 0.38f) {
-            val oldAlpha = ((1f - (t / 0.38f)) * 255f).toInt()
-            drawSmartFitted(canvas, old, oldAlpha, bmpPaint)
+        if (old != null && !old.isRecycled) {
+            drawSmartFitted(canvas, old, ((1f - ease) * 255f).toInt(), 1f - 0.08f * ease)
         }
 
-        // Stage 2 (0.08 -> 0.78): Diagonal pencil-sketch sweep draws the new album contours!
-        val drawFrac = ((t - 0.06f) / 0.62f).coerceIn(0f, 1f)
-        val easeDraw = 1f - (1f - drawFrac) * (1f - drawFrac)
-        val diagLimit = (w + h) * easeDraw
-
+        // 2. Expanding circular liquid-ripple iris reveal of new cover + 3D bloom zoom
+        val maxR = kotlin.math.hypot(w.toDouble(), h.toDouble()).toFloat() * 0.78f
+        val curR = maxR * ease
         canvas.save()
         clipPath.reset()
-        clipPath.moveTo(0f, 0f)
-        clipPath.lineTo(diagLimit, 0f)
-        clipPath.lineTo(0f, diagLimit)
-        clipPath.close()
+        clipPath.addCircle(w / 2f, h / 2f, curR, Path.Direction.CW)
         canvas.clipPath(clipPath)
-
-        val skAlpha = if (t < 0.72f) 255 else (((1f - (t - 0.72f) / 0.28f) * 255f).toInt().coerceIn(0, 255))
-        drawSmartFitted(canvas, sk, skAlpha, sketchPaint)
-
-        // Subtle hand-drawn pencil hatching strokes along the drawing edge
-        if (t < 0.74f) {
-            hatchPaint.color = if (isDarkTheme) Color.argb(58, 220, 236, 255) else Color.argb(46, 36, 40, 56)
-            val step = 14f * density
-            var d = (diagLimit - 42f * density).coerceAtLeast(0f)
-            while (d < diagLimit) {
-                canvas.drawLine(d, 0f, 0f, d, hatchPaint)
-                d += step
-            }
-        }
+        drawSmartFitted(canvas, cur, (ease * 255f).toInt().coerceAtLeast(45), 1.12f - 0.12f * ease)
         canvas.restore()
 
-        // Luminous pencil-tip stroke sweeping diagonally across the canvas
-        if (drawFrac > 0.02f && drawFrac < 0.98f) {
-            sweepPaint.color = if (isDarkTheme) Color.argb(175, 225, 240, 255) else Color.argb(145, 70, 90, 140)
-            canvas.drawLine(diagLimit.coerceAtMost(w), (diagLimit - w).coerceAtLeast(0f), (diagLimit - h).coerceAtLeast(0f), diagLimit.coerceAtMost(h), sweepPaint)
-        }
+        // 3. Luminous liquid-glass aurora ripple edge ring along the expanding reveal!
+        if (t < 0.94f) {
+            val edgeAlpha = ((1f - t) * 230f).toInt().coerceIn(0, 255)
+            ringPaint.color = Color.argb(edgeAlpha, 128, 212, 255)
+            ringPaint.strokeWidth = (5.5f * (1f - t) + 1.5f) * density
+            canvas.drawCircle(w / 2f, h / 2f, curR, ringPaint)
 
-        // Stage 3 (0.62 -> 1.0): Full vivid cover artwork blooms out of the pencil sketch!
-        if (t > 0.60f) {
-            val colorFrac = ((t - 0.60f) / 0.40f).coerceIn(0f, 1f)
-            val smoothColor = colorFrac * colorFrac * (3f - 2f * colorFrac)
-            drawSmartFitted(canvas, cur, (smoothColor * 255f).toInt(), bmpPaint)
+            // Diagonal glass specular shimmer glint sweeping across cover
+            val sheenX = -w * 0.4f + (w * 1.8f) * ease
+            beamPaint.shader = LinearGradient(
+                sheenX - w * 0.25f, 0f, sheenX + w * 0.25f, h * 0.6f,
+                intArrayOf(Color.TRANSPARENT, Color.argb((edgeAlpha * 0.55f).toInt(), 255, 255, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, beamPaint)
         }
 
         if (t < 1f) {
