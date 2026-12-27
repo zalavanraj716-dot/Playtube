@@ -1990,8 +1990,8 @@ class MusicModeView(
                             if (now - lastTapMs < 300L && kotlin.math.abs(ev.x - lastTapX) < dp(70)) {
                                 lastTapMs = 0L
                                 val isRight = ev.x >= v.width * 0.5f
-                                if (lastDurMs <= 0L) return
-                    val dur = lastDurMs
+                                if (lastDurMs <= 0L) return@setOnTouchListener true
+                                val dur = lastDurMs
                                 val deltaMs = if (isRight) 10_000L else -10_000L
                                 val target = (lastPosMs + deltaMs).coerceIn(0L, dur)
                                 lastPosMs = target
@@ -2120,7 +2120,8 @@ class MusicModeView(
                     val stepSec = if (holdTicks > 6) 5 else 3
                     val dir = if (isForward) 1 else -1
                     totalDeltaSec += stepSec * dir
-                    val dur = lastDurMs.coerceAtLeast(1000L)
+                    if (lastDurMs <= 0L) return
+                    val dur = lastDurMs
                     val target = (lastPosMs + (stepSec * 1000L * dir)).coerceIn(0L, dur)
                     lastPosMs = target
                     onSeekMs(target)
