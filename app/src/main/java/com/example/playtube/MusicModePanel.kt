@@ -1907,21 +1907,21 @@ class MusicModeView(
             setPadding(0, dp(4), 0, dp(6))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
         }
-        fun makeIconBtn(size: Int, onClick: () -> Unit) = ImageView(ctx).apply {
+        fun makeIconBtn(size: Int, onClick: (ImageView) -> Unit) = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { setMargins(dp(7), 0, dp(7), 0) }
-            AppTheme.attachBounce(this); setOnClickListener { onClick() }
+            AppTheme.attachBounce(this); setOnClickListener { onClick(this) }
         }
-        btnShuffle = makeIconBtn(42) { IconMicroAnim.softPop(btnShuffle); showModeToast(if (lastShuffleState) "Shuffle OFF" else "Shuffle ON"); onToggleShuffle() }
-        btnPrev = makeIconBtn(52) { IconMicroAnim.skipNudge(btnPrev, false); onPrev() }
+        btnShuffle = makeIconBtn(42) { IconMicroAnim.softPop(it); showModeToast(if (lastShuffleState) "Shuffle OFF" else "Shuffle ON"); onToggleShuffle() }
+        btnPrev = makeIconBtn(52) { IconMicroAnim.skipNudge(it, false); onPrev() }
         btnPlayPause = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(AppIcons.pause(dp(26)))
             layoutParams = LinearLayout.LayoutParams(dp(68), dp(68)).apply { setMargins(dp(12), 0, dp(12), 0) }
             AppTheme.attachBounce(this); setOnClickListener { IconMicroAnim.playPausePop(this); onPlayPause() }
         }
-        btnNext = makeIconBtn(52) { IconMicroAnim.skipNudge(btnNext, true); onNext() }
-        btnRepeat = makeIconBtn(42) { IconMicroAnim.spin360(btnRepeat); val nxt = when (lastRepeatState) { RepeatMode.OFF -> "Repeat All"; RepeatMode.ALL -> "Repeat One"; RepeatMode.ONE -> "Repeat OFF" }; showModeToast(nxt); onCycleRepeat() }
+        btnNext = makeIconBtn(52) { IconMicroAnim.skipNudge(it, true); onNext() }
+        btnRepeat = makeIconBtn(42) { IconMicroAnim.spin360(it); val nxt = when (lastRepeatState) { RepeatMode.OFF -> "Repeat All"; RepeatMode.ALL -> "Repeat One"; RepeatMode.ONE -> "Repeat OFF" }; showModeToast(nxt); onCycleRepeat() }
 
         ctrlRow.addView(btnShuffle); ctrlRow.addView(btnPrev); ctrlRow.addView(btnPlayPause); ctrlRow.addView(btnNext); ctrlRow.addView(btnRepeat)
         rightStage.addView(ctrlRow)

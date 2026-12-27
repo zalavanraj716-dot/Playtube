@@ -921,21 +921,21 @@ class MainActivity : AppCompatActivity() {
         topTitle = TextView(this).apply {
             text = "PlayTube"; textSize = 19f; setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { IconMicroAnim.softPop(this); openSearchOverlay() }
+            setOnClickListener { v -> IconMicroAnim.softPop(v); openSearchOverlay() }
         }
 
         btnFavorites = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(8) }
             AppTheme.attachBounce(this)
-            setOnClickListener { IconMicroAnim.heartPop(this); openFavoritesSheet() }
+            setOnClickListener { v -> IconMicroAnim.heartPop(v); openFavoritesSheet() }
         }
 
         btnSearch = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             AppTheme.attachBounce(this)
-            setOnClickListener { IconMicroAnim.softPop(this); openSearchOverlay() }
+            setOnClickListener { v -> IconMicroAnim.softPop(v); openSearchOverlay() }
         }
 
         btnSettings = ImageView(this).apply {
@@ -965,8 +965,8 @@ class MainActivity : AppCompatActivity() {
         }
         topBar.addView(btnExitSearch)
         topBar.addView(btnFavorites); topBar.addView(btnSearch); topBar.addView(btnSettings)
-        topBar.setOnClickListener { IconMicroAnim.softPop(this); openSearchOverlay() }
-        logoImg.setOnClickListener { IconMicroAnim.softPop(this); openSearchOverlay() }
+        topBar.setOnClickListener { v -> IconMicroAnim.softPop(v); openSearchOverlay() }
+        logoImg.setOnClickListener { v -> IconMicroAnim.softPop(v); openSearchOverlay() }
         browseHeaderBox.addView(topBar)
 
         chipScroll = HorizontalScrollView(this).apply {
@@ -2703,7 +2703,7 @@ private fun openSearchOverlay() {
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(7) }
             AppTheme.attachBounce(this)
-            setOnClickListener { IconMicroAnim.softPop(this); setMusicMode(true) }
+            setOnClickListener { v -> IconMicroAnim.softPop(v); setMusicMode(true) }
         }
         btnWatchShare = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
