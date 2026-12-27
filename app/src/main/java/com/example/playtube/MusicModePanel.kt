@@ -1469,6 +1469,7 @@ object FavoritesSheet {
             setPadding(dp(14), dp(12), dp(14), dp(14))
             background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
         }
+        root.addView(NeumorphStyle.makePopupHandle(ctx))
         val hdrRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
@@ -1500,7 +1501,7 @@ object FavoritesSheet {
                 AppIcons.play(dp(14), p.chipSelText),
                 "Play All",
                 p.chipSelText,
-                GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+                NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
             )
         }
         val btnShuffleAll = IconPillButton(ctx, "Shuffle") {
@@ -1935,6 +1936,7 @@ class MusicModeView(
             }
         }
         artFrame = FrameLayout(ctx).apply {
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(28).toFloat()) }
             }
@@ -2201,13 +2203,13 @@ class MusicModeView(
     private fun updateLyricsBtnStyle() {
         val p = AppTheme.of(context)
         if (isLyricsOpen) {
-            btnLyrics.background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor("#2A7C5CFF")) }
-            btnLyrics.setImageDrawable(UiIcons.lyrics(dp(19), Color.parseColor("#7C5CFF")))
+            btnLyrics.background = NeumorphStyle.oval(p.isDark, NeumorphStyle.accentTintBg(p.isDark))
+            btnLyrics.setImageDrawable(UiIcons.lyrics(dp(17), NeumorphStyle.accentColor(p.isDark)))
         } else {
-            btnLyrics.background = FluidTransitions.borderlessBg(context)
-            btnLyrics.setImageDrawable(UiIcons.lyrics(dp(19), p.textPrimary))
+            btnLyrics.background = NeumorphStyle.oval(p.isDark)
+            btnLyrics.setImageDrawable(UiIcons.lyrics(dp(17), p.textPrimary))
         }
-        btnLyrics.elevation = 0f
+        PremiumGlass.apply3d(btnLyrics, 3f, p.isDark)
     }
 
     private fun updatePlayPauseMorph(playing: Boolean) {
@@ -2332,9 +2334,10 @@ class MusicModeView(
             setColor(if (p.isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#33000000"))
         }
 
-        btnMin.background = FluidTransitions.borderlessBg(context)
-        btnMin.setImageDrawable(AppIcons.chevronDown(dp(22), p.textPrimary))
-        btnMin.elevation = 0f
+        artFrame.background = NeumorphStyle.raised(dp(28).toFloat(), p.isDark)
+        btnMin.background = NeumorphStyle.oval(p.isDark)
+        btnMin.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
+        PremiumGlass.apply3d(btnMin, 3f, p.isDark)
 
         modePill.update(
             UiIcons.video(dp(15), p.textPrimary),
@@ -2347,17 +2350,17 @@ class MusicModeView(
         PremiumGlass.apply3d(qualityBadge, 4f, p.isDark)
 
         updateLyricsBtnStyle()
-        btnAudio.background = FluidTransitions.borderlessBg(context)
-        btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(20), p.textPrimary))
-        btnAudio.elevation = 0f
+        btnAudio.background = NeumorphStyle.oval(p.isDark)
+        btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(17), p.textPrimary))
+        PremiumGlass.apply3d(btnAudio, 3f, p.isDark)
 
-        btnEq.background = FluidTransitions.borderlessBg(context)
-        btnEq.setImageDrawable(UiIcons.equalizer(dp(20), p.textPrimary))
-        btnEq.elevation = 0f
+        btnEq.background = NeumorphStyle.oval(p.isDark)
+        btnEq.setImageDrawable(UiIcons.equalizer(dp(17), p.textPrimary))
+        PremiumGlass.apply3d(btnEq, 3f, p.isDark)
 
-        btnQueueTop.background = FluidTransitions.borderlessBg(context)
-        btnQueueTop.setImageDrawable(UiIcons.queueList(dp(20), p.textPrimary))
-        btnQueueTop.elevation = 0f
+        btnQueueTop.background = NeumorphStyle.oval(p.isDark)
+        btnQueueTop.setImageDrawable(UiIcons.queueList(dp(17), p.textPrimary))
+        PremiumGlass.apply3d(btnQueueTop, 3f, p.isDark)
 
         visualizer.isDarkTheme = p.isDark
         titleTv.setTextColor(p.textPrimary)
@@ -2365,13 +2368,13 @@ class MusicModeView(
         posTv.setTextColor(p.textSecondary)
         durTv.setTextColor(p.textSecondary)
 
-        btnPrev.background = FluidTransitions.borderlessBg(context)
-        btnPrev.setImageDrawable(UiIcons.skipPrev(dp(26), p.textPrimary))
-        btnPrev.elevation = 0f
+        btnPrev.background = NeumorphStyle.oval(p.isDark)
+        btnPrev.setImageDrawable(UiIcons.skipPrev(dp(21), p.textPrimary))
+        PremiumGlass.apply3d(btnPrev, 3.5f, p.isDark)
 
-        btnNext.background = FluidTransitions.borderlessBg(context)
-        btnNext.setImageDrawable(UiIcons.skipNext(dp(26), p.textPrimary))
-        btnNext.elevation = 0f
+        btnNext.background = NeumorphStyle.oval(p.isDark)
+        btnNext.setImageDrawable(UiIcons.skipNext(dp(21), p.textPrimary))
+        PremiumGlass.apply3d(btnNext, 3.5f, p.isDark)
 
         lastMorphPlaying = null
         updatePlayPauseMorph(lastKnownPlaying)
@@ -2453,22 +2456,15 @@ class MusicModeView(
         favBtn.setLiked(isFav, animate = false)
         favBtn.elevation = 0f
 
-        btnShuffle.setImageDrawable(UiIcons.shuffle(dp(21), if (shuffle) accentTint else p.textSecondary))
-        btnShuffle.background = if (shuffle) {
-            GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor("#24FF3B5C")) }
-        } else {
-            FluidTransitions.borderlessBg(context)
-        }
-        btnShuffle.elevation = 0f
+        val acc = NeumorphStyle.accentColor(p.isDark)
+        btnShuffle.setImageDrawable(UiIcons.shuffle(dp(18), if (shuffle) acc else p.textSecondary))
+        btnShuffle.background = if (shuffle) NeumorphStyle.oval(p.isDark, NeumorphStyle.accentTintBg(p.isDark)) else NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnShuffle, 2.5f, p.isDark)
 
         val repOn = repeat != RepeatMode.OFF
-        btnRepeat.setImageDrawable(UiIcons.repeat(dp(21), if (repOn) accentTint else p.textSecondary, repeat == RepeatMode.ONE))
-        btnRepeat.background = if (repOn) {
-            GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor("#24FF3B5C")) }
-        } else {
-            FluidTransitions.borderlessBg(context)
-        }
-        btnRepeat.elevation = 0f
+        btnRepeat.setImageDrawable(UiIcons.repeat(dp(18), if (repOn) acc else p.textSecondary, repeat == RepeatMode.ONE))
+        btnRepeat.background = if (repOn) NeumorphStyle.oval(p.isDark, NeumorphStyle.accentTintBg(p.isDark)) else NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnRepeat, 2.5f, p.isDark)
 
         val sleepActive = sleepMins > 0
         val sleepCol = if (sleepActive) p.chipSelText else p.textPrimary

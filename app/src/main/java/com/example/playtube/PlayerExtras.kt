@@ -243,7 +243,7 @@ object PlayTubeSettingsSheet {
                 gravity = Gravity.CENTER
                 setPadding(dp(8), dp(11), dp(8), dp(11))
                 background = if (active) {
-                    GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+                    NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
                 } else {
                     AppTheme.glassRect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1))
                 }

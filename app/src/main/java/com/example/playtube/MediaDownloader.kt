@@ -1595,86 +1595,89 @@ object DownloadSheet {
             orientation = LinearLayout.VERTICAL
             isFocusable = true
             isFocusableInTouchMode = true
-            setPadding(dp(15), dp(14), dp(15), dp(14))
-            background = NeumorphStyle.raised(dp(26).toFloat(), p.isDark)
+            setPadding(dp(16), dp(12), dp(16), dp(16))
+            background = NeumorphStyle.raised(dp(28).toFloat(), p.isDark)
         }
 
-        // Clean Matte Header: Title + Host + Close (×)
+        // Top Drag Handle Pill (Screen 3 Mockup)
+        root.addView(NeumorphStyle.makePopupHandle(ctx))
+
+        // Header: Turbo Download + YouTube • 8-Thread IDM + Circular Matte Close (×)
         val hdr = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
         }
         val hdrCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(ctx).apply {
-                text = "Turbo Download"; textSize = 17f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                text = "Turbo Download"; textSize = 18f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
             })
             addView(TextView(ctx).apply {
                 text = "${UriHostHelper.hostLabel(cleanUrl)} • 8-Thread IDM"
-                textSize = 11f; setTextColor(p.textSecondary)
+                textSize = 11.5f; setTextColor(p.textSecondary)
             })
         }
         hdr.addView(hdrCol)
         if (onPlayInApp != null && YoutubeStreamExtractor.isYouTubeUrl(cleanUrl)) {
             hdr.addView(ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.CENTER
-                setImageDrawable(AppIcons.play(dp(17), p.textPrimary))
-                background = FluidTransitions.borderlessBg(ctx)
-                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(2) }
+                setImageDrawable(AppIcons.play(dp(16), p.textPrimary))
+                background = NeumorphStyle.oval(p.isDark)
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) }
                 AppTheme.attachBounce(this)
                 setOnClickListener { dialog.dismiss(); onPlayInApp(cleanUrl) }
             })
         }
         hdr.addView(ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(AppIcons.close(dp(17), p.textSecondary))
-            background = FluidTransitions.borderlessBg(ctx)
+            setImageDrawable(AppIcons.close(dp(15), p.textPrimary))
+            background = NeumorphStyle.oval(p.isDark)
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             AppTheme.attachBounce(this)
             setOnClickListener { dialog.dismiss() }
         })
         root.addView(hdr)
 
-        // Compact Thumbnail + Non-Intrusive Rename Field (won't pop keyboard automatically!)
+        // Compact Recessed Matte Rename Bar
         val metaCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(9), dp(8), dp(10), dp(8))
-            background = NeumorphStyle.inset(dp(16).toFloat(), p.isDark)
+            setPadding(dp(8), dp(7), dp(10), dp(7))
+            background = NeumorphStyle.inset(dp(15).toFloat(), p.isDark)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
         val thumb = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setBackgroundColor(NeumorphStyle.cardColor(p.isDark))
             outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(10).toFloat()) }
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(9).toFloat()) }
             }
             clipToOutline = true
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(38)).apply { marginEnd = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(dp(50), dp(34)).apply { marginEnd = dp(10) }
         }
         val initThumb = hintThumb.ifBlank { if (detectedVid.length == 11) "https://i.ytimg.com/vi/$detectedVid/hqdefault.jpg" else "" }
         if (initThumb.isNotBlank()) ThumbLoader.load(initThumb, thumb)
-        else { thumb.scaleType = ImageView.ScaleType.CENTER; thumb.setImageDrawable(UiIcons.video(dp(18), p.textSecondary)) }
+        else { thumb.scaleType = ImageView.ScaleType.CENTER; thumb.setImageDrawable(UiIcons.video(dp(16), NeumorphStyle.accentColor(p.isDark))) }
 
         val titleInput = android.widget.EditText(ctx).apply {
             setText(hintTitle.ifBlank { "Loading title..." })
-            textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
             setHintTextColor(p.textMuted); hint = "File name"
-            background = null; isSingleLine = true; setPadding(0, dp(2), 0, dp(2))
+            background = null; isSingleLine = true; setPadding(0, dp(1), 0, dp(1))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         metaCard.addView(thumb); metaCard.addView(titleInput)
         root.addView(metaCard)
 
-        // Clean Matte Segmented Tab Bar: Audio | Video (| File)
+        // Screen 3 Segmented Pill Bar: Audio | Video (| File)
         val segTrack = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = NeumorphStyle.inset(dp(16).toFloat(), p.isDark)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(10) }
+            background = NeumorphStyle.inset(dp(20).toFloat(), p.isDark)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(12) }
         }
         fun makeSegBtn(label: String): TextView = TextView(ctx).apply {
-            text = label; textSize = 12.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            text = label; textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             AppTheme.attachBounce(this)
         }
@@ -1705,31 +1708,46 @@ object DownloadSheet {
         }
         root.addView(optionsScroll)
 
-        // Clean Footer: Save Path + Free Space + 1-Tap Copy
+        // Subtle matte divider
+        root.addView(View(ctx).apply {
+            setBackgroundColor(if (p.isDark) Color.parseColor("#24FFFFFF") else Color.parseColor("#D6DFEC"))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(6); bottomMargin = dp(10) }
+        })
+
+        // Screen 3 Footer: Left 2-line path + free space, Right soft raised matte "Copy Link" pill!
         val footerRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(8), dp(4), dp(0))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        val storageInfoTv = TextView(ctx).apply {
-            text = formatFreeSpace(); textSize = 10.5f; setTextColor(p.textSecondary)
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        val pathCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val saveDirTv = TextView(ctx).apply {
+            text = "Movies/PlayTube"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+        }
+        val freeTv = TextView(ctx).apply {
+            text = formatFreeSpace(); textSize = 11f; setTextColor(p.textSecondary)
+        }
+        pathCol.addView(saveDirTv); pathCol.addView(freeTv)
+
         val copyLinkBtn = TextView(ctx).apply {
-            text = "Copy Link"; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#6366F1"))
-            setPadding(dp(8), dp(4), dp(6), dp(4))
+            text = "Copy Link"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(9), dp(16), dp(9))
+            background = NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
             AppTheme.attachBounce(this)
             setOnClickListener {
                 try {
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("PlayTube Link", cleanUrl))
                     text = "Copied! ✓"
-                    postDelayed({ text = "Copy Link" }, 1400L)
+                    setTextColor(NeumorphStyle.accentColor(p.isDark))
+                    postDelayed({ text = "Copy Link"; setTextColor(p.textPrimary) }, 1400L)
                 } catch (_: Throwable) {}
             }
         }
-        footerRow.addView(storageInfoTv); footerRow.addView(copyLinkBtn)
+        footerRow.addView(pathCol); footerRow.addView(copyLinkBtn)
         root.addView(footerRow)
 
         fun launchDownload(opt: DownloadOption) {
@@ -1761,8 +1779,8 @@ object DownloadSheet {
             btnTabVideo.visibility = if (videoOpts.isNotEmpty()) View.VISIBLE else View.GONE
 
             fun styleSeg(tv: TextView, sel: Boolean) {
-                tv.setTextColor(if (sel) Color.parseColor("#6366F1") else p.textSecondary)
-                tv.background = if (sel) NeumorphStyle.raised(dp(12).toFloat(), p.isDark) else null
+                tv.setTextColor(if (sel) p.textPrimary else p.textSecondary)
+                tv.background = if (sel) NeumorphStyle.raised(dp(16).toFloat(), p.isDark) else null
             }
             styleSeg(btnTabAudio, activeTabMode == "audio")
             styleSeg(btnTabVideo, activeTabMode == "video")
@@ -1773,67 +1791,66 @@ object DownloadSheet {
                 "file" -> fileOpts
                 else -> videoOpts
             }
-            val dirLbl = when (activeTabMode) {
+            saveDirTv.text = when (activeTabMode) {
                 "audio" -> "Music/PlayTube"
                 "file" -> "Downloads/PlayTube"
                 else -> "Movies/PlayTube"
             }
-            val freeTxt = formatFreeSpace()
-            storageInfoTv.text = if (freeTxt.isNotEmpty()) "$dirLbl • $freeTxt" else dirLbl
 
             optionsCol.removeAllViews()
-            val maxListH = UiIcons.compactDialogMaxHeight(ctx).coerceAtMost(dp(250))
+            val maxListH = UiIcons.compactDialogMaxHeight(ctx).coerceAtMost(dp(255))
             optionsScroll.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 if (list.size > 4) maxListH else ViewGroup.LayoutParams.WRAP_CONTENT
             )
 
+            val iconTint = NeumorphStyle.accentColor(p.isDark)
+            val iconBoxBg = NeumorphStyle.accentTintBg(p.isDark)
+
             list.forEach { opt ->
-                val accentCol = when {
-                    opt.isAudio -> Color.parseColor("#6366F1")
-                    opt.formatSelector == "__DIRECT_IDM__" -> Color.parseColor("#10B981")
-                    else -> Color.parseColor("#3B82F6")
-                }
                 val row = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(10), dp(10), dp(11), dp(10))
-                    background = NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                    setPadding(dp(11), dp(10), dp(14), dp(10))
+                    background = NeumorphStyle.raised(dp(17).toFloat(), p.isDark)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(9) }
                     AppTheme.attachBounce(this)
                     setOnClickListener { launchDownload(opt) }
                 }
-                val badge = TextView(ctx).apply {
-                    text = opt.ext.uppercase(Locale.US).take(4)
-                    textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(accentCol)
-                    gravity = Gravity.CENTER
-                    background = NeumorphStyle.inset(dp(10).toFloat(), p.isDark)
-                    layoutParams = LinearLayout.LayoutParams(dp(42), dp(36)).apply { marginEnd = dp(10) }
+                // Screen 3 Mockup Soft Lavender Rounded Icon Box (Music Note / Video / Download)
+                val iconBox = ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER
+                    setImageDrawable(
+                        when {
+                            opt.isAudio -> UiIcons.musicNote(dp(18), iconTint)
+                            opt.formatSelector == "__DIRECT_IDM__" && !opt.mimeType.startsWith("video/") -> UiIcons.download(dp(18), iconTint)
+                            else -> UiIcons.video(dp(18), iconTint)
+                        }
+                    )
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(iconBoxBg)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(11) }
                 }
                 val col = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
                     addView(TextView(ctx).apply {
-                        text = opt.label; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
+                        text = opt.label; textSize = 13.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                     })
                     addView(TextView(ctx).apply {
-                        text = opt.subLabel; textSize = 10.5f; setTextColor(p.textSecondary)
+                        text = opt.subLabel; textSize = 11f; setTextColor(p.textSecondary)
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                     })
                 }
-                row.addView(badge); row.addView(col)
+                row.addView(iconBox); row.addView(col)
                 val szText = MediaDownloadManager.formatSize(opt.approxBytes)
                 if (szText.isNotEmpty()) {
                     row.addView(TextView(ctx).apply {
-                        text = szText; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(accentCol)
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+                        text = szText; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
                     })
                 }
-                row.addView(ImageView(ctx).apply {
-                    scaleType = ImageView.ScaleType.CENTER
-                    setImageDrawable(UiIcons.download(dp(16), p.textPrimary))
-                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
-                })
                 optionsCol.addView(row)
             }
         }
@@ -1842,7 +1859,6 @@ object DownloadSheet {
         btnTabVideo.setOnClickListener { activeTabMode = "video"; renderTabOptions() }
         btnTabFile.setOnClickListener { activeTabMode = "file"; renderTabOptions() }
 
-        // Pre-warm FastNativeDownloader cache in background for instant 2s download as soon as user taps!
         if (detectedVid.length == 11) {
             Thread { try { FastNativeDownloader.resolveYouTube(detectedVid) } catch (_: Throwable) {} }.start()
         }
@@ -1861,20 +1877,21 @@ object DownloadSheet {
             activeTabMode = when {
                 hasFile -> "file"
                 hasAudio && !hasVideo -> "audio"
-                else -> "video"
+                else -> "audio"
             }
             loadingBox.visibility = View.GONE
             optionsScroll.visibility = View.VISIBLE
             renderTabOptions()
         }
 
-        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
+        root.translationY = dp(42).toFloat(); root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
+        NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
         root.requestFocus()
-        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.8f)).start()
+        root.animate().translationY(0f).alpha(1f).setDuration(235L).setInterpolator(DecelerateInterpolator(2.0f)).start()
         return dialog
     }
 }

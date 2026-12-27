@@ -40,30 +40,33 @@ import kotlin.math.abs
 // 1. True Matte Neumorphism Surface Engine (Day #E8EEF5 & Night #1D222C — zero harsh borders!)
 object NeumorphStyle {
     fun bgColor(isDark: Boolean): Int =
-        if (isDark) Color.parseColor("#1D222C") else Color.parseColor("#E8EEF5")
+        if (isDark) Color.parseColor("#191D28") else Color.parseColor("#EDF1F7")
 
     fun cardColor(isDark: Boolean): Int =
-        if (isDark) Color.parseColor("#212733") else Color.parseColor("#EAF0F7")
+        if (isDark) Color.parseColor("#202634") else Color.parseColor("#F3F6FB")
+
+    fun accentColor(isDark: Boolean): Int =
+        if (isDark) Color.parseColor("#8B92FF") else Color.parseColor("#5B63F6")
+
+    fun accentTintBg(isDark: Boolean): Int =
+        if (isDark) Color.parseColor("#272F4D") else Color.parseColor("#E6EBFF")
 
     fun raised(radiusPx: Float, isDark: Boolean, customFill: Int? = null): Drawable {
         val base = customFill ?: cardColor(isDark)
-        val lightRim = if (isDark) Color.parseColor("#2E3647") else Color.parseColor("#FFFFFFFF")
-        val darkRim = if (isDark) Color.parseColor("#11151C") else Color.parseColor("#C2CDDC")
-        val subtleEdge = if (isDark) Color.parseColor("#14FFFFFF") else Color.parseColor("#55FFFFFF")
+        val lightRim = if (isDark) Color.parseColor("#2D3548") else Color.parseColor("#FFFFFFFF")
+        val darkRim = if (isDark) Color.parseColor("#0F131B") else Color.parseColor("#CFD8E6")
+        val subtleEdge = if (isDark) Color.parseColor("#18FFFFFF") else Color.parseColor("#88FFFFFF")
 
-        // Layer 0: Bottom-right soft matte shadow
         val shadow = GradientDrawable().apply {
             cornerRadius = radiusPx
             setColor(darkRim)
         }
-        // Layer 1: Top-left bright matte extrusion highlight
         val highlight = GradientDrawable().apply {
             cornerRadius = radiusPx
             setColor(lightRim)
         }
-        // Layer 2: Same-tone matte face (subtle smooth surface gradient for soft clay/matte feel)
-        val topTone = blend(base, lightRim, if (isDark) 0.08f else 0.22f)
-        val botTone = blend(base, darkRim, if (isDark) 0.10f else 0.08f)
+        val topTone = blend(base, lightRim, if (isDark) 0.10f else 0.36f)
+        val botTone = blend(base, darkRim, if (isDark) 0.12f else 0.10f)
         val face = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(topTone, base, botTone)
@@ -82,49 +85,24 @@ object NeumorphStyle {
         }
     }
 
-    fun inset(radiusPx: Float, isDark: Boolean): Drawable {
-        val well = if (isDark) Color.parseColor("#171B24") else Color.parseColor("#DFE6F0")
-        val topShade = if (isDark) Color.parseColor("#0F1219") else Color.parseColor("#C3CEDE")
-        val botLight = if (isDark) Color.parseColor("#2B3343") else Color.parseColor("#FFFFFFFF")
+    fun chipSelected(radiusPx: Float, isDark: Boolean): Drawable {
+        val base = accentTintBg(isDark)
+        val lightRim = if (isDark) Color.parseColor("#353F66") else Color.parseColor("#FFFFFFFF")
+        val darkRim = if (isDark) Color.parseColor("#111626") else Color.parseColor("#C7D1E8")
+        val accentEdge = if (isDark) Color.parseColor("#668B92FF") else Color.parseColor("#555B63F6")
 
-        val outerDark = GradientDrawable().apply {
-            cornerRadius = radiusPx
-            setColor(topShade)
-        }
-        val outerLight = GradientDrawable().apply {
-            cornerRadius = radiusPx
-            setColor(botLight)
-        }
-        val inner = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(blend(well, topShade, 0.25f), well, blend(well, botLight, 0.16f))
-        ).apply {
-            cornerRadius = (radiusPx - 1.5f).coerceAtLeast(0f)
-        }
-
-        return LayerDrawable(arrayOf(outerDark, outerLight, inner)).apply {
-            setLayerInset(0, 0, 0, 2, 2)
-            setLayerInset(1, 2, 2, 0, 0)
-            setLayerInset(2, 2, 2, 2, 2)
-        }
-    }
-
-    fun oval(isDark: Boolean, customFill: Int? = null): Drawable {
-        val base = customFill ?: cardColor(isDark)
-        val lightRim = if (isDark) Color.parseColor("#30384A") else Color.parseColor("#FFFFFFFF")
-        val darkRim = if (isDark) Color.parseColor("#10141B") else Color.parseColor("#C2CDDC")
-
-        val shadow = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(darkRim) }
-        val highlight = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(lightRim) }
+        val shadow = GradientDrawable().apply { cornerRadius = radiusPx; setColor(darkRim) }
+        val highlight = GradientDrawable().apply { cornerRadius = radiusPx; setColor(lightRim) }
         val face = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(blend(base, lightRim, 0.18f), base, blend(base, darkRim, 0.12f))
+            intArrayOf(blend(base, lightRim, 0.25f), base)
         ).apply {
-            shape = GradientDrawable.OVAL
+            cornerRadius = (radiusPx - 1.5f).coerceAtLeast(0f)
+            setStroke(2, accentEdge)
         }
         val d = android.content.res.Resources.getSystem().displayMetrics.density
-        val hi = (1.6f * d).toInt().coerceIn(2, 6)
-        val in2 = (1.1f * d).toInt().coerceIn(2, 4)
+        val hi = (1.4f * d).toInt().coerceIn(2, 5)
+        val in2 = (1.0f * d).toInt().coerceIn(2, 4)
         return LayerDrawable(arrayOf(shadow, highlight, face)).apply {
             setLayerInset(0, hi, hi, 0, 0)
             setLayerInset(1, 0, 0, hi, hi)
@@ -132,19 +110,122 @@ object NeumorphStyle {
         }
     }
 
-    // Blurs background behind EVERY popup/dialog (native GPU blur on Android 12+ & matte dim fallback)
-    fun applyPopupBlur(ctx: Context, window: Window?) {
+    fun inset(radiusPx: Float, isDark: Boolean): Drawable {
+        val well = if (isDark) Color.parseColor("#151923") else Color.parseColor("#E3E9F3")
+        val topShade = if (isDark) Color.parseColor("#0D1017") else Color.parseColor("#C8D2E2")
+        val botLight = if (isDark) Color.parseColor("#2A3244") else Color.parseColor("#FFFFFFFF")
+
+        val outerDark = GradientDrawable().apply { cornerRadius = radiusPx; setColor(topShade) }
+        val outerLight = GradientDrawable().apply { cornerRadius = radiusPx; setColor(botLight) }
+        val inner = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(blend(well, topShade, 0.24f), well, blend(well, botLight, 0.20f))
+        ).apply {
+            cornerRadius = (radiusPx - 1.5f).coerceAtLeast(0f)
+        }
+        val d = android.content.res.Resources.getSystem().displayMetrics.density
+        val hi = (1.3f * d).toInt().coerceIn(2, 5)
+        val in2 = (1.0f * d).toInt().coerceIn(2, 4)
+        return LayerDrawable(arrayOf(outerDark, outerLight, inner)).apply {
+            setLayerInset(0, 0, 0, hi, hi)
+            setLayerInset(1, hi, hi, 0, 0)
+            setLayerInset(2, in2, in2, in2, in2)
+        }
+    }
+
+    fun oval(isDark: Boolean, customFill: Int? = null): Drawable {
+        val base = customFill ?: cardColor(isDark)
+        val lightRim = if (isDark) Color.parseColor("#2E374A") else Color.parseColor("#FFFFFFFF")
+        val darkRim = if (isDark) Color.parseColor("#0E121A") else Color.parseColor("#CDD7E6")
+
+        val shadow = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(darkRim) }
+        val highlight = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(lightRim) }
+        val face = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(blend(base, lightRim, if (isDark) 0.14f else 0.35f), base, blend(base, darkRim, 0.10f))
+        ).apply {
+            shape = GradientDrawable.OVAL
+            setStroke(1, if (isDark) Color.parseColor("#1AFFFFFF") else Color.parseColor("#99FFFFFF"))
+        }
+        val d = android.content.res.Resources.getSystem().displayMetrics.density
+        val hi = (1.5f * d).toInt().coerceIn(2, 5)
+        val in2 = (1.0f * d).toInt().coerceIn(2, 4)
+        return LayerDrawable(arrayOf(shadow, highlight, face)).apply {
+            setLayerInset(0, hi, hi, 0, 0)
+            setLayerInset(1, 0, 0, hi, hi)
+            setLayerInset(2, in2, in2, in2, in2)
+        }
+    }
+
+    // Signature Mockup Play/Pause Large Matte Circle with Soft Lavender-Indigo Halo Ring!
+    fun accentRingOval(isDark: Boolean): Drawable {
+        val base = if (isDark) Color.parseColor("#23293B") else Color.parseColor("#F1F4FB")
+        val lightRim = if (isDark) Color.parseColor("#353F5C") else Color.parseColor("#FFFFFFFF")
+        val darkRim = if (isDark) Color.parseColor("#0E121D") else Color.parseColor("#C7D2E6")
+        val haloCol = if (isDark) Color.parseColor("#558B92FF") else Color.parseColor("#447882FF")
+
+        val shadow = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(darkRim) }
+        val highlight = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(lightRim) }
+        val ring = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                if (isDark) Color.parseColor("#2C3450") else Color.parseColor("#FAFBFD"),
+                base,
+                if (isDark) Color.parseColor("#1D2234") else Color.parseColor("#E5EBF7")
+            )
+        ).apply {
+            shape = GradientDrawable.OVAL
+            setStroke(
+                (2.2f * android.content.res.Resources.getSystem().displayMetrics.density).toInt().coerceAtLeast(3),
+                haloCol
+            )
+        }
+        val d = android.content.res.Resources.getSystem().displayMetrics.density
+        val hi = (2.2f * d).toInt().coerceIn(3, 7)
+        val in2 = (1.5f * d).toInt().coerceIn(2, 5)
+        return LayerDrawable(arrayOf(shadow, highlight, ring)).apply {
+            setLayerInset(0, hi, hi, 0, 0)
+            setLayerInset(1, 0, 0, hi, hi)
+            setLayerInset(2, in2, in2, in2, in2)
+        }
+    }
+
+    fun makePopupHandle(ctx: Context): View {
+        val d = ctx.resources.displayMetrics.density
+        val isDark = AppTheme.of(ctx).isDark
+        return View(ctx).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = 3f * d
+                setColor(if (isDark) Color.parseColor("#3D465C") else Color.parseColor("#C6D0E0"))
+            }
+            layoutParams = LinearLayout.LayoutParams((40f * d).toInt(), (4.5f * d).toInt()).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = (12f * d).toInt()
+            }
+        }
+    }
+
+    fun applyPopupBlur(ctx: Context, window: Window?, bottomSheet: Boolean = false) {
         window ?: return
         try {
+            val isDark = AppTheme.of(ctx).isDark
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            window.setDimAmount(if (AppTheme.of(ctx).isDark) 0.46f else 0.30f)
+            window.setDimAmount(if (isDark) 0.48f else 0.26f)
+            if (bottomSheet) {
+                window.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                val wPx = (ctx.resources.displayMetrics.widthPixels - AppTheme.dp(ctx, 18)).coerceAtLeast(AppTheme.dp(ctx, 280))
+                window.setLayout(wPx, ViewGroup.LayoutParams.WRAP_CONTENT)
+                window.attributes = window.attributes.apply {
+                    y = AppTheme.dp(ctx, 12)
+                }
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 window.attributes = window.attributes.apply {
-                    blurBehindRadius = AppTheme.dp(ctx, 18)
+                    blurBehindRadius = AppTheme.dp(ctx, 20)
                 }
                 try {
-                    window.setBackgroundBlurRadius(AppTheme.dp(ctx, 14))
+                    window.setBackgroundBlurRadius(AppTheme.dp(ctx, 16))
                 } catch (_: Throwable) {}
             }
         } catch (_: Throwable) {}
@@ -565,6 +646,7 @@ object SmartUpdater {
             setPadding(dp(16), dp(15), dp(16), dp(16))
             background = NeumorphStyle.raised(dp(24).toFloat(), p.isDark)
         }
+        root.addView(NeumorphStyle.makePopupHandle(ctx))
         root.addView(TextView(ctx).apply {
             text = "Smart Update (Save MB)"
             textSize = 16.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)

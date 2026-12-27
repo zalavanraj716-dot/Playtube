@@ -469,12 +469,12 @@ class ElasticLiquidNavContainer(ctx: Context) : LinearLayout(ctx) {
             lensPaint.shader = LinearGradient(
                 pillRect.left, pillRect.top, pillRect.right, pillRect.bottom,
                 if (isDarkTheme) intArrayOf(Color.parseColor("#2A3140"), Color.parseColor("#1C212C"))
-                else intArrayOf(Color.parseColor("#F5F8FC"), Color.parseColor("#DCE4F0")),
+                else intArrayOf(Color.parseColor("#F7F9FD"), Color.parseColor("#E6ECFA")),
                 null,
                 Shader.TileMode.CLAMP
             )
             canvas.drawRoundRect(pillRect, rad, rad, lensPaint)
-            rimPaint.color = if (isDarkTheme) Color.parseColor("#26FFFFFF") else Color.parseColor("#CCFFFFFF")
+            rimPaint.color = if (isDarkTheme) Color.parseColor("#448B92FF") else Color.parseColor("#555B63F6")
             canvas.drawRoundRect(pillRect, rad, rad, rimPaint)
         }
         super.dispatchDraw(canvas)

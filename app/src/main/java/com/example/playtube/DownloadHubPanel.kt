@@ -579,7 +579,7 @@ class DownloadHubPanelView(
                 text = label; textSize = 11.5f; setTypeface(null, Typeface.BOLD)
                 setTextColor(if (sel) p.chipSelText else p.textPrimary)
                 setPadding(dp(12), dp(6), dp(12), dp(6))
-                background = if (sel) GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+                background = if (sel) NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
                 else PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(7) }
                 AppTheme.attachBounce(this)

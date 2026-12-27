@@ -851,7 +851,7 @@ class ObsidianLyricsView(
             ExtraIcons.refresh(dp(14), p.chipSelText),
             "Retry Lyrics",
             p.chipSelText,
-            GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+            NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
         )
         refreshLineColors()
     }

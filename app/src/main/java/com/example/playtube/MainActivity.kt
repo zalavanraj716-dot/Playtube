@@ -1249,17 +1249,17 @@ class MainActivity : AppCompatActivity() {
         topTitle.setTextColor(p.textPrimary)
         btnNowPlayingBg.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#FF3B5C"), Color.parseColor("#6366F1"))).apply { shape = GradientDrawable.OVAL; setStroke(dp(1), Color.parseColor("#88FFFFFF")) }
         btnNowPlayingBg.setImageDrawable(UiIcons.musicNote(dp(18), Color.WHITE))
-        btnExitSearch.background = FluidTransitions.borderlessBg(this)
-        btnExitSearch.elevation = 0f
+        btnExitSearch.background = NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnExitSearch, 3f, p.isDark)
         btnExitSearch.setImageDrawable(AppIcons.close(dp(18), p.textPrimary))
-        btnFavorites.background = FluidTransitions.borderlessBg(this)
-        btnFavorites.elevation = 0f
+        btnFavorites.background = NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnFavorites, 3f, p.isDark)
         btnFavorites.setImageDrawable(UiIcons.heart(dp(18), Color.parseColor("#FF3B5C"), true))
-        btnSearch.background = FluidTransitions.borderlessBg(this)
-        btnSearch.elevation = 0f
+        btnSearch.background = NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnSearch, 3f, p.isDark)
         btnSearch.setImageDrawable(AppIcons.search(dp(19), p.textPrimary))
-        btnSettings.background = FluidTransitions.borderlessBg(this)
-        btnSettings.elevation = 0f
+        btnSettings.background = NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnSettings, 3f, p.isDark)
         btnSettings.setImageDrawable(AppIcons.settings(dp(19), p.textPrimary))
         chipScroll.setBackgroundColor(Color.TRANSPARENT)
         swipeRefresh.setProgressBackgroundColorSchemeColor(if (p.isDark) Color.parseColor("#20202C") else Color.WHITE)
@@ -1669,7 +1669,7 @@ private fun openSearchOverlay() {
             val selected = (currentSearchQuery.isBlank() && name == activeChip)
             tv.setTextColor(if (selected) p.chipSelText else p.textPrimary)
             tv.background = if (selected) {
-                GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+                NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
             } else {
                 PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
             }
@@ -2235,7 +2235,7 @@ private fun openSearchOverlay() {
         val sleepMins = AppPrefs.getSleepMinutes(this)
 
         fun pillBg(active: Boolean): Drawable = if (active) {
-            GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+            NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
         } else {
             PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
         }

@@ -527,7 +527,7 @@ object MusicFoldersSheet {
                 UiIcons.check(dp(15), p.chipSelText),
                 "Apply Selected Folders",
                 p.chipSelText,
-                GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(p.chipSelBg) }
+                NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
             )
         }
         root.addView(applyBtn)
