@@ -234,6 +234,33 @@ object FluidTransitions {
             .start()
     }
 
+    fun searchExpandIn(v: View) {
+        val token = nextToken(v)
+        v.animate().cancel()
+        v.visibility = View.VISIBLE
+        v.post {
+            v.pivotX = (v.width * 0.86f).coerceAtLeast(1f)
+            v.pivotY = 0f
+            v.scaleX = 0.72f
+            v.scaleY = 0.86f
+            v.alpha = 0f
+            v.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(240L)
+                .setInterpolator(DecelerateInterpolator(2.1f))
+                .setListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (animTokens[v] == token) {
+                            v.scaleX = 1f; v.scaleY = 1f; v.alpha = 1f
+                        }
+                    }
+                })
+                .start()
+        }
+    }
+
     fun popMorphIn(v: View) {
         val token = nextToken(v)
         v.animate().cancel()

@@ -1372,12 +1372,11 @@ class LocalMusicPanelView(
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
                     AppTheme.attachBounce(this); setOnClickListener { confirm.dismiss() }
                 }
-                val bDel = TextView(context).apply {
-                    text = "Delete"; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER; setPadding(dp(12), dp(9), dp(12), dp(9))
-                    background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(Color.parseColor("#EF4444")) }
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    AppTheme.attachBounce(this); setOnClickListener { confirm.dismiss(); onDeleteSong(song) }
+                val bDel = HoldToConfirmButton(context, "Hold to Delete") {
+                    confirm.dismiss()
+                    onDeleteSong(song)
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1.35f)
                 }
                 bRow.addView(bCancel); bRow.addView(bDel); cr.addView(bRow)
                 confirm.setContentView(cr)

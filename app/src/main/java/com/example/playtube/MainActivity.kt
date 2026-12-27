@@ -131,6 +131,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navDownloadIcon: ImageView
     private lateinit var navDownloadLabel: TextView
     private lateinit var downloadHubPanel: DownloadHubPanelView
+    private lateinit var skeletonFeedView: SkeletonFeedView
     private val watchDlProgressListener: () -> Unit = { updateWatchDownloadRing() }
     private lateinit var localMusicPanel: LocalMusicPanelView
     private lateinit var localMiniBar: LinearLayout
@@ -1035,6 +1036,13 @@ class MainActivity : AppCompatActivity() {
         }
         nativeShell.addView(downloadHubPanel)
 
+        skeletonFeedView = SkeletonFeedView(this).apply {
+            visibility = View.GONE
+            elevation = dp(4).toFloat()
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        nativeShell.addView(skeletonFeedView)
+
         // Soft shadow scrim behind bottom mini-player so it visually pops over the light/dark song list!
         localMiniShadow = View(this).apply {
             visibility = View.GONE
@@ -1129,7 +1137,7 @@ class MainActivity : AppCompatActivity() {
         localMiniBar.addView(localMiniPlayPause); localMiniBar.addView(localMiniNext); localMiniBar.addView(localMiniClose)
         nativeShell.addView(localMiniBar)
 
-        bottomPill = LinearLayout(this).apply {
+        bottomPill = ElasticLiquidNavContainer(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             elevation = dp(16).toFloat()
@@ -1292,6 +1300,7 @@ class MainActivity : AppCompatActivity() {
         btnWatchMinimize.background = FluidTransitions.borderlessBg(this)
         btnWatchMinimize.elevation = 0f
         downloadHubPanel.applyTheme()
+        (bottomPill as? ElasticLiquidNavContainer)?.applyTheme()
         localMusicPanel.applyTheme()
         localMiniShadow.background = GradientDrawable(
             GradientDrawable.Orientation.BOTTOM_TOP,
@@ -1344,9 +1353,10 @@ class MainActivity : AppCompatActivity() {
         val mutedCol = if (p.isDark) Color.parseColor("#8E96B0") else Color.parseColor("#6B748C")
 
         if (::navHomeTab.isInitialized) {
-            navHomeTab.background = if (homeActive) activeCapsule() else null
-            navMusicTab.background = if (musicActive) activeCapsule() else null
-            navDownloadTab.background = if (dlActive) activeCapsule() else null
+            navHomeTab.background = null
+            navMusicTab.background = null
+            navDownloadTab.background = null
+            (bottomPill as? ElasticLiquidNavContainer)?.glideToIndex(when { dlActive -> 2; musicActive -> 1; else -> 0 }, animate = true)
         }
 
         navHomeIcon.setImageDrawable(AppIcons.home(dp(21), homeActive, if (homeActive) activeCol else mutedCol))
@@ -1717,6 +1727,7 @@ private fun openSearchOverlay() {
     }
 
     private fun loadChip(name: String, forceRefresh: Boolean = false) {
+        if (::skeletonFeedView.isInitialized && videoAdapter.itemCount == 0) skeletonFeedView.showSkeleton()
         currentSearchQuery = ""
         if (::btnExitSearch.isInitialized) btnExitSearch.visibility = View.GONE
         activeChip = name; topTitle.text = "PlayTube"; updateChipStyles(animate = true)
@@ -1729,7 +1740,8 @@ private fun openSearchOverlay() {
             FeedPersonalizer.fetchPersonalizedHome(this, forceRefresh) { items, cont, ep ->
                 if (reqId == feedRequestId) {
                     loadedFeedIds.clear(); items.forEach { loadedFeedIds.add(it.id) }
-                    videoAdapter.submit(BlockedContentStore.filter(this, items)); feedRecycler.scrollToPosition(0)
+                    videoAdapter.submit(BlockedContentStore.filter(this, items))
+                        if (::skeletonFeedView.isInitialized) skeletonFeedView.handoffHide(); feedRecycler.scrollToPosition(0)
                     setFeedLoading(false)
                     nextContinuation = cont; nextEndpoint = ep
                     statusLabel.text = if (items.isEmpty()) "Could not load feed. Tap to retry." else ""
@@ -1742,7 +1754,8 @@ private fun openSearchOverlay() {
                     val noShorts = BlockedContentStore.filter(this, page.items).filter { !it.title.contains("#short", true) }
                 val items = if (forceRefresh && noShorts.size > 4) noShorts.shuffled() else noShorts
                     loadedFeedIds.clear(); items.forEach { loadedFeedIds.add(it.id) }
-                    videoAdapter.submit(BlockedContentStore.filter(this, items)); feedRecycler.scrollToPosition(0)
+                    videoAdapter.submit(BlockedContentStore.filter(this, items))
+                        if (::skeletonFeedView.isInitialized) skeletonFeedView.handoffHide(); feedRecycler.scrollToPosition(0)
                     setFeedLoading(false)
                     nextContinuation = page.continuation; nextEndpoint = page.endpoint
                     statusLabel.text = if (items.isEmpty()) "No videos loaded. Tap to retry." else ""
@@ -1782,6 +1795,7 @@ private fun openSearchOverlay() {
     }
 
     private fun runNativeSearch(query: String) {
+        if (::skeletonFeedView.isInitialized) skeletonFeedView.showSkeleton()
         SavedSearchStore.add(this, query)
         if (::btnExitSearch.isInitialized) btnExitSearch.visibility = View.VISIBLE
         topTitle.text = query; updateChipStyles(animate = false)
@@ -1794,7 +1808,8 @@ private fun openSearchOverlay() {
             if (reqId == feedRequestId) {
                 val ranked = rankSearchResults(query, page.items)
                 loadedFeedIds.clear(); ranked.forEach { loadedFeedIds.add(it.id) }
-                videoAdapter.submit(BlockedContentStore.filter(this, ranked)); feedRecycler.scrollToPosition(0)
+                videoAdapter.submit(BlockedContentStore.filter(this, ranked))
+                        if (::skeletonFeedView.isInitialized) skeletonFeedView.handoffHide(); feedRecycler.scrollToPosition(0)
                 setFeedLoading(false)
                 nextContinuation = page.continuation; nextEndpoint = page.endpoint
                 statusLabel.text = if (page.items.isEmpty()) "No results found." else ""

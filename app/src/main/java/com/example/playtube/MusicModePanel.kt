@@ -64,6 +64,7 @@ class PremiumThickSlider(
         }
     var isDarkTheme: Boolean = true
         set(value) { field = value; invalidate() }
+    var valueFormatter: ((Int) -> String)? = null
     var onValueChanged: ((value: Int, fromUser: Boolean) -> Unit)? = null
 
     private val density = ctx.resources.displayMetrics.density
@@ -78,9 +79,27 @@ class PremiumThickSlider(
         style = Paint.Style.STROKE
         strokeWidth = 2.0f * density
     }
+    private val bubbleBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bubbleRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * density
+    }
+    private val bubbleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+        textSize = 11.5f * density
+        color = Color.WHITE
+    }
     private val rect = RectF()
     private var dragging = false
     private var activeShader: LinearGradient? = null
+
+    // Velocity Tilt physics state
+    private var lastTouchX = 0f
+    private var lastTouchMs = 0L
+    private var targetTilt = 0f
+    private var currentTilt = 0f
+    private var bubbleScale = 0f
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -100,28 +119,42 @@ class PremiumThickSlider(
         val span = (width - pad * 2f).coerceAtLeast(1f)
         val frac = ((event.x - pad) / span).coerceIn(0f, 1f)
         val newVal = (frac * maxValue).toInt().coerceIn(0, maxValue)
+        val now = SystemClock.uptimeMillis()
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 dragging = true
+                lastTouchX = event.x
+                lastTouchMs = now
+                targetTilt = 0f
                 if (newVal != progress) {
                     progress = newVal
                     onValueChanged?.invoke(progress, true)
                 }
-                invalidate()
+                postInvalidateOnAnimation()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (dragging && newVal != progress) {
-                    progress = newVal
-                    onValueChanged?.invoke(progress, true)
+                if (dragging) {
+                    val dt = (now - lastTouchMs).coerceAtLeast(8L)
+                    val vx = (event.x - lastTouchX) / (dt / 1000f)
+                    targetTilt = (vx * 0.015f).coerceIn(-24f, 24f)
+                    lastTouchX = event.x
+                    lastTouchMs = now
+                    if (newVal != progress) {
+                        progress = newVal
+                        onValueChanged?.invoke(progress, true)
+                    }
+                    postInvalidateOnAnimation()
                 }
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 dragging = false
+                targetTilt = 0f
                 parent?.requestDisallowInterceptTouchEvent(false)
-                invalidate()
+                postInvalidateOnAnimation()
                 return true
             }
         }
@@ -132,6 +165,12 @@ class PremiumThickSlider(
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
+        // Smooth velocity-tilt & bubble spring physics
+        val tgtScale = if (dragging) 1f else 0f
+        bubbleScale += (tgtScale - bubbleScale) * 0.28f
+        currentTilt += (targetTilt - currentTilt) * 0.24f
+        if (dragging) targetTilt *= 0.82f
+
         val pad = dpF(13f)
         val left = pad
         val right = (w - pad).coerceAtLeast(left + 1f)
@@ -141,12 +180,10 @@ class PremiumThickSlider(
         val frac = if (maxValue > 0) (progress.toFloat() / maxValue.toFloat()).coerceIn(0f, 1f) else 0f
         val thumbX = left + (right - left) * frac
 
-        // 1. Thick recessed frosted groove
         trackPaint.color = if (isDarkTheme) Color.parseColor("#2BFFFFFF") else Color.parseColor("#24192544")
         rect.set(left, cy - trackR, right, cy + trackR)
         canvas.drawRoundRect(rect, trackR, trackR, trackPaint)
 
-        // 2. Thick vibrant active fill bar
         if (centerZero) {
             val midX = (left + right) / 2f
             val fL = minOf(midX, thumbX)
@@ -155,7 +192,6 @@ class PremiumThickSlider(
                 rect.set(fL, cy - trackR, fR, cy + trackR)
                 canvas.drawRoundRect(rect, trackR, trackR, fillPaint)
             }
-            // Center tick marker
             centerMarkPaint.color = if (isDarkTheme) Color.parseColor("#88FFFFFF") else Color.parseColor("#661A2238")
             rect.set(midX - dpF(1.2f), cy - dpF(7f), midX + dpF(1.2f), cy + dpF(7f))
             canvas.drawRoundRect(rect, dpF(1f), dpF(1f), centerMarkPaint)
@@ -166,7 +202,6 @@ class PremiumThickSlider(
             }
         }
 
-        // 3. Tactile 3D raised thumb orb with surround shadow
         val thumbR = if (dragging) dpF(11.5f) else dpF(9.8f)
         shadowPaint.color = if (isDarkTheme) Color.parseColor("#66000000") else Color.parseColor("#38152040")
         canvas.drawCircle(thumbX, cy + dpF(1.5f), thumbR + dpF(2.2f), shadowPaint)
@@ -175,6 +210,31 @@ class PremiumThickSlider(
         canvas.drawCircle(thumbX, cy, thumbR, thumbPaint)
         thumbRimPaint.color = if (dragging) Color.parseColor("#FF4D6D") else Color.parseColor("#7C5CFF")
         canvas.drawCircle(thumbX, cy, thumbR - dpF(0.6f), thumbRimPaint)
+
+        // Velocity-Tilted Floating Value Bubble above thumb!
+        if (bubbleScale > 0.04f) {
+            val label = valueFormatter?.invoke(progress) ?: "$progress"
+            val bw = maxOf(dpF(42f), bubbleTextPaint.measureText(label) + dpF(18f))
+            val bh = dpF(26f)
+            canvas.save()
+            canvas.translate(thumbX.coerceIn(bw / 2f, w - bw / 2f), cy - dpF(25f))
+            canvas.rotate(currentTilt)
+            canvas.scale(bubbleScale, bubbleScale)
+
+            bubbleBgPaint.color = if (isDarkTheme) Color.parseColor("#EE1E2640") else Color.parseColor("#EE161F38")
+            bubbleRimPaint.color = Color.parseColor("#55FFFFFF")
+            rect.set(-bw / 2f, -bh / 2f, bw / 2f, bh / 2f)
+            canvas.drawRoundRect(rect, dpF(10f), dpF(10f), bubbleBgPaint)
+            canvas.drawRoundRect(rect, dpF(10f), dpF(10f), bubbleRimPaint)
+
+            val ty = -(bubbleTextPaint.descent() + bubbleTextPaint.ascent()) / 2f
+            canvas.drawText(label, 0f, ty, bubbleTextPaint)
+            canvas.restore()
+        }
+
+        if (dragging || bubbleScale > 0.04f || abs(currentTilt) > 0.4f) {
+            postInvalidateOnAnimation()
+        }
     }
 }
 
@@ -1131,6 +1191,7 @@ object SoundEffectsEngine {
                 val curLvl = try { eq.getBandLevel(i.toShort()).toInt().coerceIn(minLvl, maxLvl) } catch (_: Throwable) { 0 }
                 val row = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    clipChildren = false; clipToPadding = false
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)).apply { topMargin = dp(3) }
                 }
                 row.addView(TextView(ctx).apply {
@@ -1140,6 +1201,7 @@ object SoundEffectsEngine {
                 val sb = PremiumThickSlider(ctx, centerZero = false).apply {
                     isDarkTheme = p.isDark
                     maxValue = 100
+                    valueFormatter = { v -> "${v}%" }
                     progress = (((curLvl - minLvl) * 100) / span).coerceIn(0, 100)
                     layoutParams = LinearLayout.LayoutParams(0, dp(30), 1f)
                     onValueChanged = { prog, fromUser ->
@@ -1158,6 +1220,7 @@ object SoundEffectsEngine {
         // Thick Bass Boost Slider
         val bassRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false; clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply { topMargin = dp(7) }
         }
         val curBass = MusicPrefs.getBassLevel(ctx).coerceIn(0, maxBass)
@@ -1169,6 +1232,7 @@ object SoundEffectsEngine {
         bassSliderRef = PremiumThickSlider(ctx, centerZero = false).apply {
             isDarkTheme = p.isDark
             maxValue = maxBass
+            valueFormatter = { v -> "${(v * 100) / maxBass.coerceAtLeast(1)}%" }
             progress = curBass
             layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f)
             onValueChanged = { prog, fromUser ->
@@ -1210,11 +1274,13 @@ object SoundEffectsEngine {
 
         val balRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false; clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply { topMargin = dp(2) }
         }
         val balSlider = PremiumThickSlider(ctx, centerZero = true).apply {
             isDarkTheme = p.isDark
             maxValue = 100
+            valueFormatter = { v -> val d = (v - 50) * 2; when { abs(d) <= 6 -> "Mid"; d < 0 -> "L ${-d}%"; else -> "R ${d}%" } }
             progress = ((initBal + 1f) * 50f).toInt().coerceIn(0, 100)
             layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f)
             onValueChanged = { prog, fromUser ->
@@ -1679,7 +1745,7 @@ class MusicModeView(
 
     private val titleTv: TextView
     private val artistTv: TextView
-    private val favBtn: ImageView
+    private val favBtn: LiquidHeartView
 
     private val squigglySeek: ObsidianSquigglySeekBar
     private val posTv: TextView
@@ -1870,11 +1936,11 @@ class MusicModeView(
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) }
         }
         textCol.addView(titleTv); textCol.addView(artistTv)
-        favBtn = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+        favBtn = LiquidHeartView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
             AppTheme.attachBounce(this); setOnClickListener {
                 IconMicroAnim.heartPop(this)
+                setLiked(!lastFavState, animate = true)
                 if (!lastFavState && ::heartsOverlay.isInitialized) heartsOverlay.burstFromView(this, this@MusicModeView)
                 showModeToast(if (lastFavState) "Removed from Favorites" else "Added to Favorites")
                 onToggleFavorite()
@@ -2286,7 +2352,8 @@ class MusicModeView(
         val accentTint = Color.parseColor("#FF3B5C")
 
         favBtn.background = FluidTransitions.borderlessBg(context)
-        favBtn.setImageDrawable(UiIcons.heart(dp(23), if (isFav) accentTint else p.textSecondary, isFav))
+        favBtn.setIdleColor(p.textSecondary)
+        favBtn.setLiked(isFav, animate = false)
         favBtn.elevation = 0f
 
         btnShuffle.setImageDrawable(UiIcons.shuffle(dp(21), if (shuffle) accentTint else p.textSecondary))
