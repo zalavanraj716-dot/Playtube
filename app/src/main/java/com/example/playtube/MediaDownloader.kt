@@ -1158,7 +1158,7 @@ object MediaDownloadManager {
                         addOption("--retry-sleep", "3")
                         addOption("--socket-timeout", "12")
                         if (useFastMobileClient && YoutubeStreamExtractor.isYouTubeUrl(resolvedUrl)) {
-                            addOption("--extractor-args", "youtube:player_client=android_vr,ios,web")
+                            addOption("--extractor-args", "youtube:player_client=android_vr,ios,tv_embedded,web_embedded")
                         }
                         addOption("-f", opt.formatSelector)
                         if (opt.isAudio) {

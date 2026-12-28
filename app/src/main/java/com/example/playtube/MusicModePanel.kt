@@ -1937,7 +1937,14 @@ class MusicModeView(
             }
         }
         artFrame = FrameLayout(ctx).apply {
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(0, 0, 0, 0)
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) {
+                    o.setRoundRect(0, 0, v.width, v.height, dp(24).toFloat())
+                }
+            }
+            clipToOutline = true
+            elevation = dp(16).toFloat()
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(28).toFloat()) }
             }
@@ -1953,59 +1960,71 @@ class MusicModeView(
             artFrame.setOnTouchListener { v, ev ->
                 when (ev.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> {
-                        downX = ev.rawX; downY = ev.rawY; draggingH = false
-                        v.animate().cancel()
+                        downX = ev.rawX
+                        downY = ev.rawY
+                        draggingH = false
                         true
                     }
                     android.view.MotionEvent.ACTION_MOVE -> {
                         val dx = ev.rawX - downX
                         val dy = ev.rawY - downY
-                        if (!draggingH && kotlin.math.abs(dx) > dp(14) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.35f) {
+                        if (!draggingH && kotlin.math.abs(dx) > dp(14) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f) {
                             draggingH = true
                             v.parent?.requestDisallowInterceptTouchEvent(true)
                         }
                         if (draggingH) {
-                            v.translationX = (dx * 0.42f).coerceIn(-dp(78).toFloat(), dp(78).toFloat())
+                            v.translationX = (dx * 0.42f).coerceIn(-dp(82).toFloat(), dp(82).toFloat())
                             v.rotation = (v.translationX / dp(28).toFloat()).coerceIn(-4f, 4f)
                             true
-                        } else false
+                        } else if (kotlin.math.abs(dy) > dp(18) && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.4f) {
+                            v.translationY = (dy * 0.28f).coerceIn(-dp(42).toFloat(), dp(54).toFloat())
+                            true
+                        } else true
                     }
                     android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                         v.parent?.requestDisallowInterceptTouchEvent(false)
                         val dx = ev.rawX - downX
+                        val dy = ev.rawY - downY
+                        v.animate().translationX(0f).translationY(0f).rotation(0f).setDuration(220L)
+                            .setInterpolator(android.view.animation.OvershootInterpolator(1.2f)).start()
                         if (draggingH) {
-                            v.animate().translationX(0f).rotation(0f).setDuration(220L)
-                                .setInterpolator(android.view.animation.OvershootInterpolator(1.3f)).start()
                             if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) {
-                                if (dx <= -swipeThresh) {
-                                    onNext()
-                                } else if (dx >= swipeThresh) {
-                                    onPrev()
-                                }
+                                if (dx <= -swipeThresh) onNext()
+                                else if (dx >= swipeThresh) onPrev()
                             }
                             draggingH = false
-                            true
-                        } else if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && kotlin.math.abs(dx) < dp(12)) {
-                            val now = System.currentTimeMillis()
-                            if (now - lastTapMs < 300L && kotlin.math.abs(ev.x - lastTapX) < dp(70)) {
-                                lastTapMs = 0L
-                                val isRight = ev.x >= v.width * 0.5f
-                                if (lastDurMs <= 0L) return@setOnTouchListener true
-                                val dur = lastDurMs
-                                val deltaMs = if (isRight) 10_000L else -10_000L
-                                val target = (lastPosMs + deltaMs).coerceIn(0L, dur)
-                                lastPosMs = target
-                                onSeekMs(target)
-                                showModeToast(if (isRight) "+10s »" else "« -10s")
-                            } else {
-                                lastTapMs = now
-                                lastTapX = ev.x
-                            }
-                            true
-                        } else {
-                            v.animate().translationX(0f).rotation(0f).setDuration(180L).start()
-                            false
+                            return@setOnTouchListener true
                         }
+                        if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                            if (dy > dp(58)) {
+                                onMinimize()
+                                return@setOnTouchListener true
+                            } else if (dy < -dp(58)) {
+                                onOpenQueue()
+                                return@setOnTouchListener true
+                            }
+                            if (kotlin.math.abs(dx) < dp(12) && kotlin.math.abs(dy) < dp(12)) {
+                                val nowTap = SystemClock.uptimeMillis()
+                                val tapX = ev.x
+                                val prevTap = (v.getTag(0x50740001) as? Long) ?: 0L
+                                if (nowTap - prevTap < 290L) {
+                                    v.setTag(0x50740001, 0L)
+                                    (v.getTag(0x50740002) as? Runnable)?.let { v.removeCallbacks(it) }
+                                    val w = v.width.coerceAtLeast(1).toFloat()
+                                    when {
+                                        tapX < w * 0.32f -> { val t = (lastPosMs - 10_000L).coerceAtLeast(0L); onSeekMs(t) }
+                                        tapX > w * 0.68f -> { val t = (lastPosMs + 10_000L).coerceAtMost(lastDurMs.coerceAtLeast(1L)); onSeekMs(t) }
+                                        else -> { favBtn.performClick() }
+                                    }
+                                } else {
+                                    v.setTag(0x50740001, nowTap)
+                                    val singleRun = Runnable { onPlayPause() }
+                                    v.setTag(0x50740002, singleRun)
+                                    v.postDelayed(singleRun, 210L)
+                                }
+                            }
+                        }
+                        true
                     }
                     else -> false
                 }
@@ -2053,10 +2072,12 @@ class MusicModeView(
         favBtn = LiquidHeartView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(8) }
             AppTheme.attachBounce(this); setOnClickListener {
+                val nextFav = !lastFavState
+                lastFavState = nextFav
+                favLockUntilMs = SystemClock.uptimeMillis() + 750L
                 IconMicroAnim.heartPop(this)
-                setLiked(!lastFavState, animate = true)
-                if (!lastFavState && ::heartsOverlay.isInitialized) heartsOverlay.burstFromView(this, this@MusicModeView)
-                showModeToast(if (lastFavState) "Removed from Favorites" else "Added to Favorites")
+                setLiked(nextFav, animate = true)
+                if (nextFav && ::heartsOverlay.isInitialized) heartsOverlay.burstFromView(this, this@MusicModeView)
                 onToggleFavorite()
             }
         }
@@ -2245,27 +2266,7 @@ class MusicModeView(
     }
 
 
-    private fun showModeToast(msg: String) {
-        modeToastPill.text = msg
-        modeToastPill.animate().cancel()
-        modeToastPill.visibility = View.VISIBLE
-        modeToastPill.scaleX = 0.88f
-        modeToastPill.scaleY = 0.88f
-        modeToastPill.alpha = 0f
-        modeToastPill.animate()
-            .alpha(1f).scaleX(1f).scaleY(1f)
-            .setDuration(170L)
-            .setInterpolator(DecelerateInterpolator(1.8f))
-            .withEndAction {
-                modeToastPill.animate()
-                    .alpha(0f)
-                    .setStartDelay(1100L)
-                    .setDuration(240L)
-                    .withEndAction { modeToastPill.visibility = View.GONE }
-                    .start()
-            }
-            .start()
-    }
+    private fun showModeToast(@Suppress("UNUSED_PARAMETER") msg: String) {}
 
     private fun setLyricsVisible(open: Boolean) {
         if (isLyricsOpen == open) return
@@ -2415,7 +2416,7 @@ class MusicModeView(
             setColor(if (p.isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#33000000"))
         }
 
-        artFrame.background = NeumorphStyle.raised(dp(28).toFloat(), p.isDark)
+        artFrame.background = null
         btnMin.background = NeumorphStyle.oval(p.isDark)
         btnMin.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
         PremiumGlass.apply3d(btnMin, 3f, p.isDark)

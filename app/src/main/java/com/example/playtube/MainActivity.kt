@@ -371,7 +371,8 @@ class MainActivity : AppCompatActivity() {
         fsGestures = FullscreenGestureController(
             this,
             onPinchStart = { playerWebView.evaluateJavascript("window.__ptCancelHold&&window.__ptCancelHold();", null) },
-            onZoomChanged = { zoomed -> applyFullscreenZoom(zoomed) }
+            onZoomChanged = { zoomed -> applyFullscreenZoom(zoomed) },
+            onZoomLevelChanged = { level -> applyFullscreenZoomLevel(level) }
         )
 
         AppPrefs.purgeAllHistory(this)
@@ -688,9 +689,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyFullscreenZoom(zoomed: Boolean) {
-        val flag = if (zoomed) "true" else "false"
+        applyFullscreenZoomLevel(if (zoomed) 1 else 0)
+    }
+
+    private fun applyFullscreenZoomLevel(level: Int) {
+        val fill = if (level >= 1) "true" else "false"
+        val deep = if (level >= 2) "true" else "false"
         playerWebView.evaluateJavascript(
-            "(function(){document.documentElement.classList.toggle('pt-zoom-fill',$flag);window.dispatchEvent(new Event('resize'));})();",
+            "(function(){var d=document.documentElement.classList;d.toggle('pt-zoom-fill',$fill);d.toggle('pt-zoom-deep',$deep);window.dispatchEvent(new Event('resize'));})();",
             null
         )
     }
@@ -2339,7 +2345,7 @@ private fun openSearchOverlay() {
                         playing = LocalAudioPlayer.isPlaying(),
                         posMs = LocalAudioPlayer.positionMs(),
                         durMs = LocalAudioPlayer.durationMs(),
-                        isFav = false,
+                        isFav = LocalMusicFavStore.isFav(this, song.id),
                         shuffle = isShuffleEnabled,
                         repeat = repeatMode,
                         autoPlay = isAutoPlayEnabled,
@@ -2766,6 +2772,9 @@ private fun openSearchOverlay() {
                     (PlayBridge.positionMs / 1000L).coerceAtLeast(0L)
                 )
             },
+            onSetSpeed = { spd ->
+                playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){try{v.playbackRate=$spd;}catch(e){}}})();", null)
+            },
             onToggleFullscreen = {
                 toggleNativeFullscreen(!isNativeFullscreen)
                 syncNativeVideoControlsLayout()
@@ -2994,7 +3003,16 @@ private fun openSearchOverlay() {
             onSeekMs = { ms -> executeMediaCommand("SEEK", ms) },
             onToggleShuffle = { toggleShuffleMode() },
             onCycleRepeat = { cycleRepeatMode() },
-            onToggleFavorite = { toggleFavoriteCurrent() },
+            onToggleFavorite = {
+                if (isPlayingLocalAudio) {
+                    LocalAudioPlayer.currentSong()?.let { s ->
+                        LocalMusicFavStore.toggle(this, s.id)
+                        refreshMusicAndActionUi()
+                    }
+                } else {
+                    toggleFavoriteCurrent()
+                }
+            },
             onOpenEqualizer = { SoundEffectsEngine.showEqualizerSheet(this) { refreshMusicAndActionUi() } },
             onOpenAudioOutput = { AudioOutputSheet.show(this) },
             onOpenQueue = {

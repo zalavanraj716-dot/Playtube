@@ -1,4 +1,7 @@
 package com.example.playtube
+import android.app.Activity
+import android.media.AudioManager
+import android.view.HapticFeedbackConstants
 
 import android.app.Dialog
 import android.content.Context
@@ -320,7 +323,100 @@ object RubberBandPhysics {
     }
 }
 
-// 3. Instant 0ms Native Matte Video Controls Overlay (With Cast, Active CC, ±10s, Visual Feedback & Seekbar Frame Preview!)
+// 3. Instant 0ms Native Matte Video Controls Overlay (Clean YouTube UI, ZERO button text spam, Full YouTube Gestures & Frame Preview!)
+class YouTubeSlimSeekBar(ctx: Context) : View(ctx) {
+    private val density = ctx.resources.displayMetrics.density
+    private fun dpF(v: Float) = v * density
+
+    var maxValue: Int = 1000
+    var progress: Int = 0
+        set(value) {
+            val clamped = value.coerceIn(0, maxValue)
+            if (field != clamped) {
+                field = clamped
+                invalidate()
+            }
+        }
+    var onScrubStart: (() -> Unit)? = null
+    var onValueChanged: ((Int, Boolean) -> Unit)? = null
+    var onScrubEnd: ((Int) -> Unit)? = null
+
+    private var dragging = false
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#55FFFFFF")
+        style = Paint.Style.FILL
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF3B5C")
+        style = Paint.Style.FILL
+    }
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#55FF3B5C")
+        style = Paint.Style.FILL
+    }
+    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        val pad = dpF(10f)
+        val span = (width - pad * 2f).coerceAtLeast(1f)
+        val frac = ((ev.x - pad) / span).coerceIn(0f, 1f)
+        val newVal = (frac * maxValue).toInt().coerceIn(0, maxValue)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                dragging = true
+                progress = newVal
+                onScrubStart?.invoke()
+                onValueChanged?.invoke(progress, true)
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (dragging) {
+                    progress = newVal
+                    onValueChanged?.invoke(progress, true)
+                    invalidate()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (dragging) {
+                    dragging = false
+                    progress = newVal
+                    onScrubEnd?.invoke(progress)
+                    invalidate()
+                    return true
+                }
+            }
+        }
+        return super.onTouchEvent(ev)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val pad = dpF(10f)
+        val cy = h * 0.5f
+        val trackH = if (dragging) dpF(5.2f) else dpF(3.4f)
+        val r = trackH * 0.5f
+        val span = (w - pad * 2f).coerceAtLeast(1f)
+        val frac = (progress.toFloat() / maxValue.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val thumbX = pad + span * frac
+
+        canvas.drawRoundRect(RectF(pad, cy - r, w - pad, cy + r), r, r, trackPaint)
+        canvas.drawRoundRect(RectF(pad, cy - r, thumbX.coerceAtLeast(pad + trackH), cy + r), r, r, fillPaint)
+        if (dragging) {
+            canvas.drawCircle(thumbX, cy, dpF(11f), haloPaint)
+        }
+        canvas.drawCircle(thumbX, cy, if (dragging) dpF(7.2f) else dpF(5.6f), thumbPaint)
+    }
+}
+
 class NativeVideoControlsOverlay(
     ctx: Context,
     private val onPlayPause: () -> Unit,
@@ -332,7 +428,8 @@ class NativeVideoControlsOverlay(
     private val onOpenAudioOutput: () -> Unit,
     private val onOpenSettings: () -> Unit,
     private val onToggleFullscreen: () -> Unit,
-    private val onOpenCast: () -> Unit = {}
+    private val onOpenCast: () -> Unit = {},
+    private val onSetSpeed: (Float) -> Unit = {}
 ) : FrameLayout(ctx) {
 
     private data class StoryboardLevel(
@@ -359,14 +456,13 @@ class NativeVideoControlsOverlay(
     private val btnAudio: ImageView
     private val btnSettings: ImageView
     private val btnPrev: ImageView
-    private val btnRew10: TextView
     private val btnPlayPause: ImageView
-    private val btnFwd10: TextView
     private val btnNext: ImageView
     private val btnFull: ImageView
     private val timeTv: TextView
-    private val seekBar: PremiumThickSlider
-    private val seekFeedbackPill: TextView
+    private val seekBar: YouTubeSlimSeekBar
+    private val gesturePill: TextView
+    private val speed2xPill: TextView
     private val miniProgressTrack: FrameLayout
     private val miniProgressFill: View
 
@@ -386,16 +482,42 @@ class NativeVideoControlsOverlay(
     @Volatile private var storyboardLevel: StoryboardLevel? = null
     @Volatile private var lastRequestedPreviewKey = ""
 
+    // YouTube Gesture State (Double-tap cumulative ±10s, Hold 2x, Brightness/Volume/Fullscreen vertical swipe)
     private var lastTapMs = 0L
     private var lastTapX = 0f
+    private var accumSeekSec = 0
+    private var accumSeekRight = true
     private var pendingSingleTap: Runnable? = null
+
+    private var downX = 0f
+    private var downY = 0f
+    private var gestureMode = 0 // 0=none, 1=brightness, 2=volume, 3=fullscreenSwipe, 4=speed2x
+    private var startBrightness = 0.5f
+    private var startVolIdx = 0
+    private var maxVolIdx = 15
+    private var swipeHandled = false
 
     private val autoHideRunnable = Runnable {
         if (isPlayingNow && !userScrubbing) setControlsVisible(false)
     }
 
-    private val scrubReleaseRunnable = Runnable {
-        finishScrubbing(commit = true)
+    private val hold2xRunnable = Runnable {
+        if (gestureMode == 0 && !userScrubbing) {
+            gestureMode = 4
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            onSetSpeed(2.0f)
+            speed2xPill.animate().cancel()
+            speed2xPill.visibility = View.VISIBLE
+            speed2xPill.alpha = 0f
+            speed2xPill.animate().alpha(1f).setDuration(110L).start()
+        }
+    }
+
+    private val hideGesturePillRunnable = Runnable {
+        gesturePill.animate().alpha(0f).setDuration(180L).withEndAction {
+            gesturePill.visibility = View.GONE
+            accumSeekSec = 0
+        }.start()
     }
 
     init {
@@ -410,9 +532,9 @@ class NativeVideoControlsOverlay(
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.parseColor("#8A111520"),
-                    Color.parseColor("#44111520"),
-                    Color.parseColor("#A8111520")
+                    Color.parseColor("#800C1018"),
+                    Color.parseColor("#2A0C1018"),
+                    Color.parseColor("#9C0C1018")
                 )
             )
             visibility = View.GONE
@@ -420,17 +542,17 @@ class NativeVideoControlsOverlay(
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        // Top-right clean matte controls: Cast | CC | Audio Output | Quality/Speed
+        // Top-right ultra-clean YouTube matte buttons: Cast | CC | Audio | Settings
         val topRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            setPadding(dp(10), dp(8), dp(10), dp(4))
+            setPadding(dp(12), dp(8), dp(12), dp(4))
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
         }
         fun makeTopBtnBg(active: Boolean) = GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(if (active) Color.parseColor("#DD5B63F6") else Color.parseColor("#99202634"))
-            setStroke(dp(1), Color.parseColor(if (active) "#AAFFFFFF" else "#2AFFFFFF"))
+            shape = GradientDrawable.OVAL
+            setColor(if (active) Color.parseColor("#E65B63F6") else Color.parseColor("#78141924"))
+            setStroke(dp(1), Color.parseColor(if (active) "#CCFFFFFF" else "#24FFFFFF"))
         }
         fun makeMatteOverlayBtn(size: Int, onClick: (ImageView) -> Unit) = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
@@ -442,124 +564,73 @@ class NativeVideoControlsOverlay(
                 onClick(this)
             }
         }
-        btnCast = makeMatteOverlayBtn(34) {
-            IconMicroAnim.softPop(it)
-            showActionFeedback("Cast to TV")
-            onOpenCast()
-        }
-        btnCc = makeMatteOverlayBtn(34) {
-            IconMicroAnim.softPop(it)
-            onToggleCaptions()
-        }
-        btnAudio = makeMatteOverlayBtn(34) {
-            IconMicroAnim.softPop(it)
-            showActionFeedback("Audio Output")
-            onOpenAudioOutput()
-        }
-        btnSettings = makeMatteOverlayBtn(34) {
-            IconMicroAnim.gearTurn(it)
-            onOpenSettings()
-        }
+        btnCast = makeMatteOverlayBtn(34) { IconMicroAnim.softPop(it); onOpenCast() }
+        btnCc = makeMatteOverlayBtn(34) { IconMicroAnim.softPop(it); onToggleCaptions() }
+        btnAudio = makeMatteOverlayBtn(34) { IconMicroAnim.softPop(it); onOpenAudioOutput() }
+        btnSettings = makeMatteOverlayBtn(34) { IconMicroAnim.gearTurn(it); onOpenSettings() }
         btnCast.setImageDrawable(TvCastManager.castIcon(dp(17), Color.WHITE))
-        btnCc.setImageDrawable(UiIcons.captions(dp(18), Color.WHITE))
-        btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(17), Color.WHITE))
-        btnSettings.setImageDrawable(AppIcons.settings(dp(17), Color.WHITE))
+        btnCc.setImageDrawable(UiIcons.captions(dp(17), Color.WHITE))
+        btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(16), Color.WHITE))
+        btnSettings.setImageDrawable(AppIcons.settings(dp(16), Color.WHITE))
         topRow.addView(btnCast); topRow.addView(btnCc); topRow.addView(btnAudio); topRow.addView(btnSettings)
         controlsLayer.addView(topRow)
 
-        // Center Row: Prev | -10s | Play/Pause | +10s | Next
+        // Center Row: ONLY Clean Prev | Play/Pause | Next (NO -10/+10 buttons, NO text popups!)
         val centerRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         }
-        fun makeCircleBg(alphaHex: String = "#991F2533", strokeHex: String = "#26FFFFFF") = GradientDrawable().apply {
+        fun makeCircleBg(alphaHex: String = "#8A141924", strokeHex: String = "#28FFFFFF") = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.parseColor(alphaHex))
             setStroke(dp(1), Color.parseColor(strokeHex))
         }
         btnPrev = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(UiIcons.skipPrev(dp(20), Color.WHITE))
+            setImageDrawable(UiIcons.skipPrev(dp(22), Color.WHITE))
             background = makeCircleBg()
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(28) }
             AppTheme.attachBounce(this)
             setOnClickListener {
                 IconMicroAnim.skipNudge(this, false)
                 resetAutoHide()
-                showActionFeedback("⏮ Previous")
                 onPrev()
-            }
-        }
-        btnRew10 = TextView(ctx).apply {
-            text = "-10"
-            textSize = 11.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = makeCircleBg()
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(14) }
-            AppTheme.attachBounce(this)
-            setOnClickListener {
-                IconMicroAnim.skipNudge(this, false)
-                resetAutoHide()
-                onSeekDeltaSec(-10)
-                showSeekPill("« -10s", false)
             }
         }
         btnPlayPause = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(AppIcons.pause(dp(28)))
-            background = makeCircleBg("#D8232A3A", "#44FFFFFF")
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+            background = makeCircleBg("#C8181E2C", "#42FFFFFF")
+            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
             AppTheme.attachBounce(this)
             setOnClickListener {
                 IconMicroAnim.playPausePop(this)
                 val willPlay = !isPlayingNow
                 isPlayingNow = willPlay
                 setImageDrawable(if (willPlay) AppIcons.pause(dp(28)) else AppIcons.play(dp(28)))
-                showActionFeedback(if (willPlay) "▶ Playing" else "❚❚ Paused")
                 resetAutoHide()
                 onPlayPause()
             }
         }
-        btnFwd10 = TextView(ctx).apply {
-            text = "+10"
-            textSize = 11.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = makeCircleBg()
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginStart = dp(14) }
-            AppTheme.attachBounce(this)
-            setOnClickListener {
-                IconMicroAnim.skipNudge(this, true)
-                resetAutoHide()
-                onSeekDeltaSec(10)
-                showSeekPill("+10s »", true)
-            }
-        }
         btnNext = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(UiIcons.skipNext(dp(20), Color.WHITE))
+            setImageDrawable(UiIcons.skipNext(dp(22), Color.WHITE))
             background = makeCircleBg()
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(28) }
             AppTheme.attachBounce(this)
             setOnClickListener {
                 IconMicroAnim.skipNudge(this, true)
                 resetAutoHide()
-                showActionFeedback("Next ⏭")
                 onNext()
             }
         }
         centerRow.addView(btnPrev)
-        centerRow.addView(btnRew10)
         centerRow.addView(btnPlayPause)
-        centerRow.addView(btnFwd10)
         centerRow.addView(btnNext)
         controlsLayer.addView(centerRow)
 
-        // Bottom Bar: Time + Instant Matte SeekBar + Fullscreen
+        // Bottom Bar: Clean Time + Sleek YouTube SeekBar + Fullscreen
         val bottomCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false; clipToPadding = false
@@ -569,6 +640,7 @@ class NativeVideoControlsOverlay(
         val metaRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), dp(2))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         timeTv = TextView(ctx).apply {
@@ -576,20 +648,21 @@ class NativeVideoControlsOverlay(
             textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
             setPadding(dp(8), dp(3), dp(8), dp(3))
             background = GradientDrawable().apply {
-                cornerRadius = dp(9).toFloat()
-                setColor(Color.parseColor("#88161B26"))
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#78111620"))
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val spacer = View(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) }
         btnFull = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(UiIcons.fullscreen(dp(18), Color.WHITE))
+            setImageDrawable(UiIcons.fullscreen(dp(17), Color.WHITE))
             background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#881F2533"))
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#78141924"))
+                setStroke(dp(1), Color.parseColor("#24FFFFFF"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(32))
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             AppTheme.attachBounce(this)
             setOnClickListener {
                 IconMicroAnim.softPop(this)
@@ -599,43 +672,27 @@ class NativeVideoControlsOverlay(
         }
         metaRow.addView(timeTv); metaRow.addView(spacer); metaRow.addView(btnFull)
 
-        seekBar = PremiumThickSlider(ctx, centerZero = false).apply {
-            isDarkTheme = true
-            maxValue = 1000
-            progress = 0
-            valueFormatter = { v ->
-                val ms = if (curDurMs > 0L) (curDurMs * v) / 1000L else 0L
-                formatTime(ms)
+        seekBar = YouTubeSlimSeekBar(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(26))
+            onScrubStart = {
+                userScrubbing = true
+                handler.removeCallbacks(autoHideRunnable)
             }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28))
             onValueChanged = { prog, fromUser ->
                 if (fromUser && curDurMs > 0L) {
-                    userScrubbing = true
-                    handler.removeCallbacks(autoHideRunnable)
-                    handler.removeCallbacks(scrubReleaseRunnable)
                     val targetMs = (curDurMs * prog) / 1000L
                     pendingSeekMs = targetMs
                     curPosMs = targetMs
                     timeTv.text = "${formatTime(targetMs)} / ${formatTime(curDurMs)}"
                     updateSeekPreview(prog, targetMs)
-                    handler.postDelayed(scrubReleaseRunnable, 420L)
                 }
             }
-        }
-        seekBar.setOnTouchListener { _, ev ->
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    handler.removeCallbacks(autoHideRunnable)
-                    handler.removeCallbacks(scrubReleaseRunnable)
+            onScrubEnd = { prog ->
+                if (curDurMs > 0L) {
+                    pendingSeekMs = (curDurMs * prog) / 1000L
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    handler.removeCallbacks(scrubReleaseRunnable)
-                    if (userScrubbing || pendingSeekMs >= 0L) {
-                        finishScrubbing(commit = true)
-                    }
-                }
+                finishScrubbing(commit = true)
             }
-            false
         }
         bottomCol.addView(metaRow)
         bottomCol.addView(seekBar)
@@ -658,7 +715,7 @@ class NativeVideoControlsOverlay(
             visibility = View.GONE
             alpha = 0f
             layoutParams = LayoutParams(dp(128), dp(74), Gravity.BOTTOM or Gravity.START).apply {
-                bottomMargin = dp(66)
+                bottomMargin = dp(64)
             }
         }
         previewImg = ImageView(ctx).apply {
@@ -683,18 +740,35 @@ class NativeVideoControlsOverlay(
         previewCard.addView(previewImg)
         previewCard.addView(previewTimeTv)
 
-        // Action & Double-tap ±10s Feedback Pill
-        seekFeedbackPill = TextView(ctx).apply {
+        // Gesture-Only Pill (Double-tap ±10s, Brightness %, Volume %)
+        gesturePill = TextView(ctx).apply {
             textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
             setPadding(dp(14), dp(6), dp(14), dp(6))
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#D81B2130"))
-                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+                setColor(Color.parseColor("#CC141824"))
+                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
             }
             visibility = View.GONE
             alpha = 0f
             layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        }
+
+        // Top 2x Speed Pill (YouTube Hold-for-2x gesture)
+        speed2xPill = TextView(ctx).apply {
+            text = "2x ⏩"
+            textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
+            setPadding(dp(13), dp(5), dp(13), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.parseColor("#D8141824"))
+                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+            }
+            visibility = View.GONE
+            alpha = 0f
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(12)
+            }
         }
 
         miniProgressTrack = FrameLayout(ctx).apply {
@@ -702,7 +776,7 @@ class NativeVideoControlsOverlay(
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM)
         }
         miniProgressFill = View(ctx).apply {
-            setBackgroundColor(Color.parseColor("#FF4D5E"))
+            setBackgroundColor(Color.parseColor("#FF3B5C"))
             layoutParams = LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START)
         }
         miniProgressTrack.addView(miniProgressFill)
@@ -710,35 +784,148 @@ class NativeVideoControlsOverlay(
         addView(miniProgressTrack)
         addView(controlsLayer)
         addView(previewCard)
-        addView(seekFeedbackPill)
+        addView(gesturePill)
+        addView(speed2xPill)
 
-        // Single-tap toggles native overlay instantly; double-tap left/right seeks -10s/+10s!
+        // Complete YouTube Gesture Engine:
+        // - Single Tap: Toggle controls
+        // - Double Tap Left/Right: Cumulative -10s / +10s
+        // - Press & Hold (380ms): 2x Speed
+        // - Vertical Swipe Left: Brightness | Right: Volume | Center: Fullscreen toggle
         setOnTouchListener { _, ev ->
-            if (ev.actionMasked == MotionEvent.ACTION_UP) {
-                val now = System.currentTimeMillis()
-                val tx = ev.x
-                if (now - lastTapMs < 290L && abs(tx - lastTapX) < dp(72)) {
-                    pendingSingleTap?.let { handler.removeCallbacks(it) }
-                    pendingSingleTap = null
-                    lastTapMs = 0L
-                    val isRight = tx >= width * 0.5f
-                    val delta = if (isRight) 10 else -10
-                    onSeekDeltaSec(delta)
-                    showSeekPill(if (isRight) "+10s »" else "« -10s", isRight)
-                } else {
-                    lastTapMs = now
-                    lastTapX = tx
-                    pendingSingleTap?.let { handler.removeCallbacks(it) }
-                    val r = Runnable {
-                        setControlsVisible(!controlsVisible)
-                    }
-                    pendingSingleTap = r
-                    handler.postDelayed(r, 175L)
-                }
+            if (ev.pointerCount >= 2) {
+                cancelHold2x()
+                gestureMode = 0
+                return@setOnTouchListener false
             }
-            true
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x
+                    downY = ev.y
+                    gestureMode = 0
+                    swipeHandled = false
+                    val act = context as? Activity
+                    startBrightness = act?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: 0.5f
+                    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    maxVolIdx = am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+                    startVolIdx = am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 5
+                    handler.removeCallbacks(hold2xRunnable)
+                    handler.postDelayed(hold2xRunnable, 380L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.x - downX
+                    val dy = ev.y - downY
+                    val slop = dp(16).toFloat()
+                    if (gestureMode == 0 && (abs(dx) > slop || abs(dy) > slop)) {
+                        handler.removeCallbacks(hold2xRunnable)
+                        if (abs(dy) > abs(dx) * 1.25f) {
+                            val w = width.coerceAtLeast(1).toFloat()
+                            gestureMode = when {
+                                downX < w * 0.34f -> 1 // Left: Brightness
+                                downX > w * 0.66f -> 2 // Right: Volume
+                                else -> 3              // Center: Fullscreen swipe
+                            }
+                        }
+                    }
+                    when (gestureMode) {
+                        1 -> {
+                            val delta = (-dy / (height.coerceAtLeast(1) * 0.75f))
+                            val nb = (startBrightness + delta).coerceIn(0.02f, 1f)
+                            (context as? Activity)?.window?.let { win ->
+                                val lp = win.attributes
+                                lp.screenBrightness = nb
+                                win.attributes = lp
+                            }
+                            showGesturePill("☀ ${(nb * 100).toInt()}%", 0f, -dp(8).toFloat())
+                        }
+                        2 -> {
+                            val delta = (-dy / (height.coerceAtLeast(1) * 0.70f)) * maxVolIdx
+                            val nv = (startVolIdx + delta).toInt().coerceIn(0, maxVolIdx)
+                            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                            try { am?.setStreamVolume(AudioManager.STREAM_MUSIC, nv, 0) } catch (_: Throwable) {}
+                            val pct = ((nv * 100f) / maxVolIdx).toInt().coerceIn(0, 100)
+                            showGesturePill("🔊 $pct%", 0f, -dp(8).toFloat())
+                        }
+                        3 -> {
+                            if (!swipeHandled && abs(dy) > dp(58)) {
+                                swipeHandled = true
+                                onToggleFullscreen()
+                            }
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(hold2xRunnable)
+                    if (gestureMode == 4) {
+                        cancelHold2x()
+                        gestureMode = 0
+                        return@setOnTouchListener true
+                    }
+                    if (gestureMode != 0) {
+                        gestureMode = 0
+                        return@setOnTouchListener true
+                    }
+                    if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        val now = System.currentTimeMillis()
+                        val tx = ev.x
+                        val isRight = tx >= width * 0.5f
+                        val withinDouble = (now - lastTapMs < 310L && abs(tx - lastTapX) < dp(88))
+                        val withinChain = (accumSeekSec != 0 && accumSeekRight == isRight && now - lastTapMs < 650L)
+                        if (withinDouble || withinChain) {
+                            pendingSingleTap?.let { handler.removeCallbacks(it) }
+                            pendingSingleTap = null
+                            lastTapMs = now
+                            lastTapX = tx
+                            accumSeekRight = isRight
+                            val delta = if (isRight) 10 else -10
+                            accumSeekSec += delta
+                            onSeekDeltaSec(delta)
+                            val lbl = if (accumSeekSec > 0) "+${accumSeekSec}s »" else "« ${accumSeekSec}s"
+                            showGesturePill(lbl, if (isRight) width * 0.25f else -width * 0.25f, 0f)
+                        } else {
+                            lastTapMs = now
+                            lastTapX = tx
+                            accumSeekSec = 0
+                            pendingSingleTap?.let { handler.removeCallbacks(it) }
+                            val r = Runnable {
+                                setControlsVisible(!controlsVisible)
+                            }
+                            pendingSingleTap = r
+                            handler.postDelayed(r, 185L)
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
         }
     }
+
+    private fun cancelHold2x() {
+        handler.removeCallbacks(hold2xRunnable)
+        if (speed2xPill.visibility == View.VISIBLE) {
+            onSetSpeed(1.0f)
+            speed2xPill.animate().alpha(0f).setDuration(120L).withEndAction {
+                speed2xPill.visibility = View.GONE
+            }.start()
+        }
+    }
+
+    private fun showGesturePill(label: String, tx: Float, ty: Float) {
+        handler.removeCallbacks(hideGesturePillRunnable)
+        gesturePill.text = label
+        gesturePill.translationX = tx
+        gesturePill.translationY = ty
+        gesturePill.animate().cancel()
+        gesturePill.visibility = View.VISIBLE
+        gesturePill.alpha = 1f
+        handler.postDelayed(hideGesturePillRunnable, 680L)
+    }
+
+    // Kept silent intentionally so tapping buttons never pops up distracting text
+    fun showActionFeedback(@Suppress("UNUSED_PARAMETER") label: String) {}
 
     fun setCurrentVideoId(vid: String) {
         if (vid.length == 11 && vid != currentVideoId) {
@@ -751,9 +938,9 @@ class NativeVideoControlsOverlay(
     fun setCaptionsActive(active: Boolean) {
         captionsActive = active
         btnCc.background = GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(if (active) Color.parseColor("#DD5B63F6") else Color.parseColor("#99202634"))
-            setStroke(dp(1), Color.parseColor(if (active) "#CCFFFFFF" else "#2AFFFFFF"))
+            shape = GradientDrawable.OVAL
+            setColor(if (active) Color.parseColor("#E65B63F6") else Color.parseColor("#78141924"))
+            setStroke(dp(1), Color.parseColor(if (active) "#CCFFFFFF" else "#24FFFFFF"))
         }
     }
 
@@ -797,8 +984,7 @@ class NativeVideoControlsOverlay(
         val cardW = dp(128)
         val pad = dp(10)
         val availW = (width - cardW - pad * 2).coerceAtLeast(1)
-        val xPos = pad + (availW * frac)
-        previewCard.translationX = xPos
+        previewCard.translationX = pad + (availW * frac)
         if (previewCard.visibility != View.VISIBLE) {
             previewCard.visibility = View.VISIBLE
             previewCard.animate().cancel()
@@ -838,7 +1024,6 @@ class NativeVideoControlsOverlay(
                 return
             }
 
-            // Show quick fallback thumb while sprite sheet fetches
             showFallbackThumb(frac, applyOnlyIfNoSheet = true)
 
             previewExec.execute {
@@ -935,43 +1120,7 @@ class NativeVideoControlsOverlay(
         handler.postDelayed({
             userScrubbing = false
             resetAutoHide()
-        }, 260L)
-    }
-
-    fun showActionFeedback(label: String) {
-        seekFeedbackPill.text = label
-        seekFeedbackPill.translationX = 0f
-        seekFeedbackPill.translationY = -dp(52).toFloat()
-        seekFeedbackPill.animate().cancel()
-        seekFeedbackPill.visibility = View.VISIBLE
-        seekFeedbackPill.scaleX = 0.88f; seekFeedbackPill.scaleY = 0.88f; seekFeedbackPill.alpha = 0f
-        seekFeedbackPill.animate()
-            .alpha(1f).scaleX(1f).scaleY(1f)
-            .setDuration(120L)
-            .withEndAction {
-                seekFeedbackPill.animate()
-                    .alpha(0f).setStartDelay(560L).setDuration(180L)
-                    .withEndAction { seekFeedbackPill.visibility = View.GONE }
-                    .start()
-            }.start()
-    }
-
-    private fun showSeekPill(label: String, onRight: Boolean) {
-        seekFeedbackPill.text = label
-        seekFeedbackPill.translationY = 0f
-        seekFeedbackPill.translationX = if (onRight) width * 0.24f else -width * 0.24f
-        seekFeedbackPill.animate().cancel()
-        seekFeedbackPill.visibility = View.VISIBLE
-        seekFeedbackPill.scaleX = 0.85f; seekFeedbackPill.scaleY = 0.85f; seekFeedbackPill.alpha = 0f
-        seekFeedbackPill.animate()
-            .alpha(1f).scaleX(1f).scaleY(1f)
-            .setDuration(130L)
-            .withEndAction {
-                seekFeedbackPill.animate()
-                    .alpha(0f).setStartDelay(500L).setDuration(190L)
-                    .withEndAction { seekFeedbackPill.visibility = View.GONE }
-                    .start()
-            }.start()
+        }, 220L)
     }
 
     private fun resetAutoHide() {
@@ -1002,6 +1151,7 @@ class NativeVideoControlsOverlay(
     }
 
     override fun onDetachedFromWindow() {
+        cancelHold2x()
         handler.removeCallbacksAndMessages(null)
         super.onDetachedFromWindow()
     }
@@ -1011,6 +1161,7 @@ class NativeVideoControlsOverlay(
         controlsVisible = false
         userScrubbing = false
         pendingSeekMs = -1L
+        cancelHold2x()
         handler.removeCallbacksAndMessages(null)
         controlsLayer.animate().cancel()
         controlsLayer.visibility = View.GONE

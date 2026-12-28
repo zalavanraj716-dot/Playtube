@@ -94,38 +94,57 @@ object YoutubeLinkHelper {
 class FullscreenGestureController(
     private val activity: AppCompatActivity,
     private val onPinchStart: () -> Unit,
-    private val onZoomChanged: (Boolean) -> Unit
+    private val onZoomChanged: (Boolean) -> Unit,
+    private val onZoomLevelChanged: ((Int) -> Unit)? = null
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var hudView: TextView? = null
     private var hideTask: Runnable? = null
+    private var zoomLevel = 0 // 0=Original, 1=Fit to screen, 2=Zoomed 1.4x
     private var isZoomed = false
     private var pinching = false
     private var sentCancel = false
 
+    fun resetZoom() {
+        if (zoomLevel != 0 || isZoomed) {
+            zoomLevel = 0
+            isZoomed = false
+            onZoomChanged(false)
+            onZoomLevelChanged?.invoke(0)
+        }
+    }
+
     private val scaleDetector = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         private var factor = 1f
+        private var steppedThisPinch = false
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
             pinching = true
             factor = 1f
+            steppedThisPinch = false
             onPinchStart()
             return true
         }
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             factor *= detector.scaleFactor
-            if (factor > 1.09f && !isZoomed) {
-                isZoomed = true
-                onZoomChanged(true)
-                showHud("Zoomed to fill")
-            } else if (factor < 0.91f && isZoomed) {
-                isZoomed = false
-                onZoomChanged(false)
-                showHud("Original")
+            if (!steppedThisPinch && factor > 1.10f && zoomLevel < 2) {
+                zoomLevel += 1
+                isZoomed = zoomLevel > 0
+                steppedThisPinch = true
+                onZoomChanged(isZoomed)
+                onZoomLevelChanged?.invoke(zoomLevel)
+                showHud(if (zoomLevel == 1) "Fit to screen" else "Zoomed 1.4x")
+            } else if (!steppedThisPinch && factor < 0.90f && zoomLevel > 0) {
+                zoomLevel -= 1
+                isZoomed = zoomLevel > 0
+                steppedThisPinch = true
+                onZoomChanged(isZoomed)
+                onZoomLevelChanged?.invoke(zoomLevel)
+                showHud(if (zoomLevel == 1) "Fit to screen" else "Original")
             }
             return true
         }
         override fun onScaleEnd(detector: ScaleGestureDetector) {
-            handler.postDelayed({ pinching = false; sentCancel = false }, 220L)
+            handler.postDelayed({ pinching = false; sentCancel = false }, 200L)
         }
     })
 
