@@ -356,10 +356,11 @@ class MainActivity : AppCompatActivity() {
             if (!isCurrentlyInPip() && isPlayerVisible) {
                 if (!isPopupMode && !inAnyFullscreen() && !isMusicMode && !playerWebView.url.orEmpty().contains("/shorts/")) {
                     updateWatchPanelLayout(hidePanel = false)
-                } else {
-                    syncNativeVideoControlsLayout()
                 } else if (isPopupMode && !isPopupDocked) {
                     clampPopupWithinBounds()
+                    syncNativeVideoControlsLayout()
+                } else {
+                    syncNativeVideoControlsLayout()
                 }
                 updatePipParams()
             }

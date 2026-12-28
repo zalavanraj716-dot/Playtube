@@ -1241,6 +1241,8 @@ class LocalMusicPanelView(
         }
 
         lateinit var helperRef: ItemTouchHelper
+        var adapterRef: LocalMusicAdapter? = null
+        var rvRef: RecyclerView? = null
         var dragOrderDirty = false
 
         fun ensureCustomOrderForDrag() {
@@ -1274,19 +1276,20 @@ class LocalMusicPanelView(
                 }
             },
             onStartDrag = { vh ->
-                if (filterText.isBlank() && musicSubTab == "songs" && adapter.itemCount > 1) {
+                if (filterText.isBlank() && musicSubTab == "songs" && (adapterRef?.itemCount ?: 0) > 1) {
                     ensureCustomOrderForDrag()
                     helperRef.startDrag(vh)
                 }
             }
         )
 
+        adapterRef = adapter
         helperRef = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN,
             ItemTouchHelper.END
         ) {
             override fun isLongPressDragEnabled(): Boolean =
-                filterText.isBlank() && musicSubTab == "songs" && adapter.itemCount > 1
+                filterText.isBlank() && musicSubTab == "songs" && (adapterRef?.itemCount ?: 0) > 1
 
             override fun isItemViewSwipeEnabled(): Boolean = !dragOrderDirty
 
@@ -1294,7 +1297,7 @@ class LocalMusicPanelView(
                 super.onSelectedChanged(vh, actionState)
                 if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
                     ensureCustomOrderForDrag()
-                    RubberBandPhysics.setPaused(recycler, true)
+                    (rvRef ?: (vh.itemView.parent as? RecyclerView))?.let { RubberBandPhysics.setPaused(it, true) }
                     vh.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                     vh.itemView.animate().scaleX(1.02f).scaleY(1.02f).alpha(0.94f).setDuration(90L).start()
                     vh.itemView.translationZ = dp(10).toFloat()
@@ -1310,7 +1313,7 @@ class LocalMusicPanelView(
 
             override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
                 super.clearView(rv, vh)
-                RubberBandPhysics.setPaused(recycler, false)
+                RubberBandPhysics.setPaused(rv, false)
                 vh.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(110L).start()
                 vh.itemView.translationZ = 0f
                 if (dragOrderDirty) {
@@ -1347,6 +1350,7 @@ class LocalMusicPanelView(
             setPadding(0, dp(2), 0, dp(138))
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
+        rvRef = recycler
         touchHelper.attachToRecyclerView(recycler)
 
         emptyBox = LinearLayout(ctx).apply {
