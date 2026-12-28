@@ -35,37 +35,48 @@ object SearchHistoryStore {
     private const val KEY = "search_history_v1"
 
     fun getAll(ctx: Context): MutableList<String> {
+        if (!AppPrefs.isSaveSearchHistoryEnabled(ctx)) return mutableListOf()
         val raw = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
         val out = mutableListOf<String>()
         try {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length()) {
-                val s = arr.optString(i, "").trim()
+                val s = arr.optString(i).trim()
                 if (s.isNotEmpty()) out.add(s)
             }
         } catch (_: Exception) {}
         return out
     }
 
-    private fun save(ctx: Context, list: List<String>) {
+    private fun saveList(ctx: Context, list: List<String>) {
         val arr = JSONArray()
-        list.take(60).forEach { arr.put(it) }
+        list.take(30).forEach { arr.put(it) }
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
     }
 
     fun add(ctx: Context, query: String) {
+        if (!AppPrefs.isSaveSearchHistoryEnabled(ctx)) return
         val q = query.trim()
-        if (q.isEmpty()) return
-        val list = getAll(ctx)
-        list.removeAll { it.equals(q, ignoreCase = true) }
-        list.add(0, q)
-        save(ctx, list)
+        if (q.length < 2) return
+        val cur = getAll(ctx)
+        cur.removeAll { it.equals(q, ignoreCase = true) }
+        cur.add(0, q)
+        saveList(ctx, cur)
     }
 
+    fun save(ctx: Context, query: String) = add(ctx, query)
+
     fun remove(ctx: Context, query: String) {
-        val list = getAll(ctx)
-        list.removeAll { it.equals(query.trim(), ignoreCase = true) }
-        save(ctx, list)
+        val q = query.trim()
+        if (q.isEmpty()) return
+        val cur = getAll(ctx)
+        if (cur.removeAll { it.equals(q, ignoreCase = true) }) {
+            saveList(ctx, cur)
+        }
+    }
+
+    fun clear(ctx: Context) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().remove(KEY).apply()
     }
 }
 

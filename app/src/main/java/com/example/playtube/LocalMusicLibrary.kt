@@ -1,4 +1,5 @@
 package com.example.playtube
+import android.view.inputmethod.InputMethodManager
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -73,7 +74,7 @@ data class FolderInfo(
 )
 
 object LocalArtLoader {
-    private val cache = object : LruCache<Long, Bitmap>(28) {}
+    private val cache = object : LruCache<Long, Bitmap>(48) {}
     private val executor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -248,6 +249,7 @@ object LocalMusicStore {
     private const val KEY_ORDER = "song_order_csv_v1"
     private const val KEY_FOLDERS = "selected_folders_json_v1"
     private const val KEY_FOLDERS_SET = "selected_folders_configured_v1"
+    private const val KEY_SORT_MODE = "music_sort_mode_v1"
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -264,6 +266,13 @@ object LocalMusicStore {
         if (callRecKeywords.any { fp.contains(it) }) return true
         if (dn.startsWith("call recording") || dn.startsWith("call_rec") || dn.startsWith("voice ")) return true
         return false
+    }
+
+    fun getSortMode(ctx: Context): String =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_SORT_MODE, "Custom") ?: "Custom"
+
+    fun saveSortMode(ctx: Context, mode: String) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_SORT_MODE, mode).apply()
     }
 
     fun hasCustomFolders(ctx: Context): Boolean =
@@ -1119,7 +1128,7 @@ class LocalMusicPanelView(
     private val masterSongs = mutableListOf<LocalSong>()
     private val availableFolders = mutableListOf<FolderInfo>()
     private var filterText = ""
-    private var activeSortMode = "Custom"
+    private var activeSortMode = LocalMusicStore.getSortMode(ctx)
     private var activePlayingId = -1L
 
     private var musicSubTab: String = "songs"
@@ -1234,15 +1243,16 @@ class LocalMusicPanelView(
             }
         }
         chipRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Custom", "Recent", "A-Z", "PlayTube").forEach { mode ->
+        listOf("Custom", "Recent", "A-Z", "PlayTube", "Favs").forEach { mode ->
             val tv = TextView(ctx).apply {
-                text = if (mode == "Custom") "All Songs" else mode
+                text = when (mode) { "Custom" -> "All Songs"; "Favs" -> "♥ Favs"; else -> mode }
                 textSize = 11.5f; setTypeface(null, Typeface.BOLD)
                 setPadding(dp(12), dp(5), dp(12), dp(5))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
                 AppTheme.attachBounce(this)
                 setOnClickListener {
                     activeSortMode = mode
+                    LocalMusicStore.saveSortMode(context, mode)
                     refreshChipStyles()
                     applyFilter()
                 }
@@ -1439,6 +1449,15 @@ class LocalMusicPanelView(
             setPadding(0, dp(2), 0, dp(138))
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
+        recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING && filterInput.hasFocus()) {
+                    filterInput.clearFocus()
+                    (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                        ?.hideSoftInputFromWindow(filterInput.windowToken, 0)
+                }
+            }
+        })
         rvRef = recycler
         touchHelper.attachToRecyclerView(recycler)
 
@@ -1681,6 +1700,7 @@ class LocalMusicPanelView(
             "Recent" -> masterSongs.sortedByDescending { it.dateAdded }
             "A-Z" -> masterSongs.sortedBy { it.title.lowercase(Locale.US) }
             "PlayTube" -> masterSongs.filter { it.folderPath.contains("playtube", true) }
+            "Favs" -> masterSongs.filter { LocalMusicFavStore.isFav(context, it.id) }
             else -> masterSongs.toList()
         }
         return if (q.isBlank()) base

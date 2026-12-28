@@ -601,13 +601,13 @@ object SmartVideoOptionsSheet {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(14))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
+            background = NeumorphStyle.raised(dp(26).toFloat(), p.isDark)
         }
 
         val hdr = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(7), dp(6), dp(8), dp(6))
-            background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(13).toFloat(), dp(1), p.isDark)
+            background = NeumorphStyle.inset(dp(14).toFloat(), p.isDark)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
         val thumb = ImageView(ctx).apply {
@@ -638,8 +638,8 @@ object SmartVideoOptionsSheet {
         fun addOption(icon: Drawable, label: String, onClick: () -> Unit) {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = NeumorphStyle.raised(dp(14).toFloat(), p.isDark)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
                 AppTheme.attachBounce(this)
                 setOnClickListener { dialog.dismiss(); onClick() }
@@ -664,10 +664,26 @@ object SmartVideoOptionsSheet {
         addOption(UiIcons.skipNext(dp(16), p.textPrimary), "Play Next", onPlayNext)
         addOption(UiIcons.queueList(dp(16), p.textPrimary), "Add to Queue", onAddQueue)
         addOption(AppIcons.share(dp(16), p.textPrimary), "Share", onShare)
+        addOption(AppIcons.close(dp(16), Color.parseColor("#EF4444")), "Hide this video") {
+            BlockedContentStore.blockVideo(ctx, item)
+            Toast.makeText(ctx, "Video hidden", Toast.LENGTH_SHORT).show()
+        }
+        addOption(AppIcons.close(dp(16), Color.parseColor("#F59E0B")), "Block similar videos") {
+            val topics = BlockedContentStore.blockSimilar(ctx, item)
+            val tag = topics.firstOrNull()?.let { " ($it)" } ?: ""
+            Toast.makeText(ctx, "Blocked similar videos$tag", Toast.LENGTH_SHORT).show()
+        }
+        if (item.channel.isNotBlank()) {
+            addOption(AppIcons.close(dp(16), Color.parseColor("#EF4444")), "Block channel: ${item.channel.take(22)}") {
+                BlockedContentStore.blockChannel(ctx, item.channel)
+                Toast.makeText(ctx, "Blocked ${item.channel}", Toast.LENGTH_SHORT).show()
+            }
+        }
 
         root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
+        NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
         root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()

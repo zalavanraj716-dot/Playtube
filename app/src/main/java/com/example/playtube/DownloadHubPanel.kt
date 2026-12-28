@@ -1,4 +1,5 @@
 package com.example.playtube
+import android.view.inputmethod.InputMethodManager
 import android.os.SystemClock
 import androidx.core.content.FileProvider
 
@@ -233,11 +234,13 @@ class DownloadHubPanelView(
     private val listCol: LinearLayout
     private val filterRow: LinearLayout
     private val folderHeaderTv: TextView
+    private val btnFolderSort: TextView
     private val btnRescan: ImageView
     private val folderSearchInput: EditText
     private val savedCol: LinearLayout
 
     private var activeFilter = "all"
+    private var folderSort = "new"
     private var folderQuery = ""
     private var detectedClipUrl = ""
     private var dismissedClipUrl = ""
@@ -358,7 +361,9 @@ class DownloadHubPanelView(
                     urlInput.setSelection(detectedClipUrl.length)
                     dismissedClipUrl = detectedClipUrl
                     visibility = View.GONE
-                    DownloadSheet.showForUrl(
+                    urlInput.clearFocus()
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(urlInput.windowToken, 0)
+            DownloadSheet.showForUrl(
                         ctx = context,
                         rawUrl = detectedClipUrl,
                         onPlayInApp = { ytUrl -> onPlayYouTubeUrl(ytUrl) },
@@ -462,7 +467,19 @@ class DownloadHubPanelView(
                 scanSavedDownloadsAsync()
             }
         }
-        folderHdr.addView(folderHeaderTv); folderHdr.addView(btnRescan)
+        btnFolderSort = TextView(ctx).apply {
+            text = "Newest"
+            textSize = 11f; setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                folderSort = when (folderSort) { "new" -> "size"; "size" -> "az"; else -> "new" }
+                text = when (folderSort) { "size" -> "Largest"; "az" -> "A-Z"; else -> "Newest" }
+                renderSavedFolderSection()
+            }
+        }
+        folderHdr.addView(folderHeaderTv); folderHdr.addView(btnFolderSort); folderHdr.addView(btnRescan)
         col.addView(folderHdr)
 
         folderSearchInput = EditText(ctx).apply {
@@ -824,8 +841,13 @@ class DownloadHubPanelView(
 
         savedCol.removeAllViews()
         val byCat = if (activeFilter == "all") cachedFiles else cachedFiles.filter { it.category == activeFilter }
-        val filtered = if (folderQuery.isBlank()) byCat else byCat.filter {
+        val rawFiltered = if (folderQuery.isBlank()) byCat else byCat.filter {
             it.name.contains(folderQuery, ignoreCase = true) || it.folderLabel.contains(folderQuery, ignoreCase = true)
+        }
+        val filtered = when (folderSort) {
+            "size" -> rawFiltered.sortedByDescending { it.sizeBytes }
+            "az" -> rawFiltered.sortedBy { it.name.lowercase(Locale.US) }
+            else -> rawFiltered
         }
 
         if (filtered.isEmpty()) {
@@ -1041,7 +1063,29 @@ class DownloadHubPanelView(
             active.forEach { addStateCard(it) }
         }
         if (pausedOrFailed.isNotEmpty()) {
-            addSectionTitle("Paused / Interrupted — Tap ▶ to Resume (${pausedOrFailed.size})")
+            val hdrRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(4), dp(4), dp(6))
+            }
+            hdrRow.addView(TextView(context).apply {
+                text = "Paused / Interrupted (${pausedOrFailed.size})"
+                textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val resumable = pausedOrFailed.filter { it.jobSpec != null }
+            if (resumable.size >= 2) {
+                hdrRow.addView(TextView(context).apply {
+                    text = "Resume All"
+                    textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#10B981"))
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                    background = NeumorphStyle.raised(dp(11).toFloat(), p.isDark)
+                    AppTheme.attachBounce(this)
+                    setOnClickListener {
+                        resumable.forEach { st -> MediaDownloadManager.resumeOrRetryDownload(context, st) }
+                    }
+                })
+            }
+            listCol.addView(hdrRow)
             pausedOrFailed.forEach { addStateCard(it) }
         }
     }
@@ -1056,6 +1100,8 @@ class DownloadHubPanelView(
         freeSpacePill.background = NeumorphStyle.inset(dp(11).toFloat(), p.isDark)
         subTv.setTextColor(p.textSecondary)
         folderHeaderTv.setTextColor(p.textSecondary)
+        btnFolderSort.setTextColor(NeumorphStyle.accentColor(p.isDark))
+        btnFolderSort.background = NeumorphStyle.raised(dp(11).toFloat(), p.isDark)
         btnRescan.setImageDrawable(ExtraIcons.refresh(dp(18), p.textPrimary))
         urlInput.setTextColor(p.textPrimary)
         urlInput.setHintTextColor(p.textMuted)

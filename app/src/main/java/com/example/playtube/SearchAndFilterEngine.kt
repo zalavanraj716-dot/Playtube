@@ -35,6 +35,7 @@ object BlockedContentStore {
     private const val PREF = "playtube_blocked_prefs"
     private const val KEY_VIDS = "blocked_video_ids"
     private const val KEY_CHANNELS = "blocked_channels"
+    private const val KEY_TOPICS = "blocked_topics_v1"
     private const val KEY_STRICT = "strict_clean_feed"
 
     private val adultKeywords = listOf(
@@ -81,17 +82,65 @@ object BlockedContentStore {
         onChanged?.invoke()
     }
 
-    fun blockedCount(ctx: Context): Int = readSet(ctx, KEY_VIDS).size + readSet(ctx, KEY_CHANNELS).size
+
+    private val stopWords = hashSetOf(
+        "the", "and", "for", "with", "from", "this", "that", "your", "official", "video", "audio",
+        "song", "songs", "music", "full", "new", "latest", "best", "top", "live", "shorts", "short",
+        "status", "whatsapp", "remix", "lyrical", "lyrics", "hd", "4k", "1080p", "2024", "2025", "2026",
+        "2027", "feat", "ft", "by", "in", "on", "of", "to", "a", "an", "is", "are", "was", "episode",
+        "part", "vol", "mix", "nonstop", "dj", "cover", "version", "edit", "viral", "trending"
+    )
+
+    fun extractSimilarTopics(title: String): List<String> {
+        val words = Regex("[\\p{L}\\p{N}]{3,}").findAll(title.lowercase(Locale.US))
+            .map { it.value }
+            .filter { it !in stopWords && !it.all { ch -> ch.isDigit() } }
+            .distinct()
+            .toList()
+        if (words.isEmpty()) return emptyList()
+        val out = mutableListOf<String>()
+        if (words.size >= 2) {
+            out.add("${words[0]} ${words[1]}")
+        }
+        words.sortedByDescending { it.length }.take(2).forEach { w ->
+            if (w.length >= 4 && w !in out) out.add(w)
+        }
+        return out.take(3)
+    }
+
+    fun blockSimilar(ctx: Context, item: VideoItem): List<String> {
+        val vids = readSet(ctx, KEY_VIDS)
+        if (item.id.length == 11) vids.add(item.id)
+        saveSet(ctx, KEY_VIDS, vids)
+        val topics = extractSimilarTopics(item.title)
+        if (topics.isNotEmpty()) {
+            val saved = readSet(ctx, KEY_TOPICS)
+            saved.addAll(topics)
+            saveSet(ctx, KEY_TOPICS, saved)
+        }
+        onChanged?.invoke()
+        return topics
+    }
+
+    fun isTopicBlocked(ctx: Context, item: VideoItem): Boolean {
+        val topics = readSet(ctx, KEY_TOPICS)
+        if (topics.isEmpty()) return false
+        val hay = "${item.title} ${item.channel}".lowercase(Locale.US)
+        return topics.any { tk -> tk.length >= 3 && hay.contains(tk) }
+    }
+
+    fun blockedCount(ctx: Context): Int = readSet(ctx, KEY_VIDS).size + readSet(ctx, KEY_CHANNELS).size + readSet(ctx, KEY_TOPICS).size
 
     fun clearAllBlocks(ctx: Context) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
             .remove(KEY_VIDS)
-            .remove(KEY_CHANNELS)
+            .remove(KEY_CHANNELS).remove(KEY_TOPICS)
             .apply()
         onChanged?.invoke()
     }
 
     fun isBlocked(ctx: Context, item: VideoItem): Boolean {
+        if (isTopicBlocked(ctx, item)) return true
         val vids = readSet(ctx, KEY_VIDS)
         if (item.id in vids) return true
         val ch = item.channel.trim().lowercase(Locale.US)

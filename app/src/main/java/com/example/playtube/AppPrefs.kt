@@ -36,11 +36,24 @@ object AppPrefs {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KEY_SLEEP_MIN, mins).apply()
     }
 
-    fun purgeAllHistory(ctx: Context) {
+    private const val KEY_SAVE_SEARCH_HISTORY = "save_search_history_v1"
+
+    fun isSaveSearchHistoryEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_SAVE_SEARCH_HISTORY, true)
+
+    fun setSaveSearchHistoryEnabled(ctx: Context, enabled: Boolean) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
-            .remove("search_history_v1")
-            .remove("watch_history_v1")
+            .putBoolean(KEY_SAVE_SEARCH_HISTORY, enabled)
             .apply()
+    }
+
+    fun purgeAllHistory(ctx: Context) {
+        val ed = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .remove("watch_history_v1")
+        if (!isSaveSearchHistoryEnabled(ctx)) {
+            ed.remove("search_history_v1")
+        }
+        ed.apply()
     }
 
     private const val KEY_POPUP_X = "popup_pos_x"

@@ -528,6 +528,111 @@ object PlayTubeSettingsSheet {
             root.addView(btnResetFeed)
         }
 
+        // 6. Search History Save ON/OFF + Clear + Unblock Feed
+        run {
+            val sp = AppTheme.of(ctx)
+            fun sdp(v: Int) = AppTheme.dp(ctx, v)
+            val accent = NeumorphStyle.accentColor(sp.isDark)
+
+            val histHdr = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = sdp(12); bottomMargin = sdp(6) }
+            }
+            histHdr.addView(android.widget.ImageView(ctx).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER
+                setImageDrawable(AppIcons.history(sdp(15), sp.textSecondary))
+                layoutParams = android.widget.LinearLayout.LayoutParams(sdp(17), sdp(17)).apply { marginEnd = sdp(6) }
+            })
+            histHdr.addView(android.widget.TextView(ctx).apply {
+                text = "Save Search History"
+                textSize = 12f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(sp.textSecondary)
+                layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val btnClearHist = android.widget.TextView(ctx).apply {
+                text = "Clear"
+                textSize = 11f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(android.graphics.Color.parseColor("#EF4444"))
+                setPadding(sdp(10), sdp(4), sdp(10), sdp(4))
+                background = NeumorphStyle.raised(sdp(10).toFloat(), sp.isDark)
+                AppTheme.attachBounce(this)
+                setOnClickListener {
+                    SearchHistoryStore.clear(ctx)
+                    Toast.makeText(ctx, "Search history cleared", Toast.LENGTH_SHORT).show()
+                }
+            }
+            histHdr.addView(btnClearHist)
+            root.addView(histHdr)
+
+            val histRow = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+            }
+            val btnHistOn = IconPillButton(ctx, "Save ON") {}
+            val btnHistOff = IconPillButton(ctx, "Save OFF") {}
+            btnHistOn.layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = sdp(8) }
+            btnHistOff.layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            btnHistOn.gravity = android.view.Gravity.CENTER
+            btnHistOff.gravity = android.view.Gravity.CENTER
+
+            fun refreshHistBtns() {
+                val on = AppPrefs.isSaveSearchHistoryEnabled(ctx)
+                btnHistOn.update(
+                    AppIcons.history(sdp(14), if (on) accent else sp.textPrimary),
+                    "Save ON",
+                    if (on) accent else sp.textPrimary,
+                    if (on) NeumorphStyle.chipSelected(sdp(14).toFloat(), sp.isDark) else NeumorphStyle.raised(sdp(14).toFloat(), sp.isDark)
+                )
+                btnHistOff.update(
+                    AppIcons.close(sdp(13), if (!on) accent else sp.textPrimary),
+                    "Save OFF",
+                    if (!on) accent else sp.textPrimary,
+                    if (!on) NeumorphStyle.chipSelected(sdp(14).toFloat(), sp.isDark) else NeumorphStyle.raised(sdp(14).toFloat(), sp.isDark)
+                )
+            }
+            btnHistOn.setOnClickListener {
+                AppPrefs.setSaveSearchHistoryEnabled(ctx, true)
+                refreshHistBtns()
+            }
+            btnHistOff.setOnClickListener {
+                AppPrefs.setSaveSearchHistoryEnabled(ctx, false)
+                SearchHistoryStore.clear(ctx)
+                refreshHistBtns()
+            }
+            refreshHistBtns()
+            histRow.addView(btnHistOn); histRow.addView(btnHistOff)
+            root.addView(histRow)
+
+            // Blocked Videos / Similar Topics Reset Pill
+            val blkCount = BlockedContentStore.blockedCount(ctx)
+            if (blkCount > 0) {
+                val btnUnblock = IconPillButton(ctx, "Unblock All ($blkCount)") {}
+                btnUnblock.layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = sdp(10) }
+                btnUnblock.gravity = android.view.Gravity.CENTER
+                btnUnblock.update(
+                    AppIcons.close(sdp(13), android.graphics.Color.parseColor("#EF4444")),
+                    "Unblock Hidden Videos & Topics ($blkCount)",
+                    sp.textPrimary,
+                    NeumorphStyle.raised(sdp(14).toFloat(), sp.isDark)
+                )
+                btnUnblock.setOnClickListener {
+                    BlockedContentStore.clearAllBlocks(ctx)
+                    btnUnblock.visibility = android.view.View.GONE
+                    Toast.makeText(ctx, "All blocked videos & topics cleared", Toast.LENGTH_SHORT).show()
+                    onSettingsChanged()
+                }
+                root.addView(btnUnblock)
+            }
+        }
+
         val scroll = ScrollView(ctx).apply {
             addView(root)
             translationY = dp(40).toFloat()

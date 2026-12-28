@@ -1,4 +1,6 @@
 package com.example.playtube
+import android.view.MotionEvent
+import kotlin.math.abs
 
 import android.content.Context
 import android.graphics.Color
@@ -248,7 +250,8 @@ class VideoFeedAdapter(
 
 class SearchSuggestionAdapter(
     private val onSelect: (String) -> Unit,
-    private val onFill: (String) -> Unit
+    private val onFill: (String) -> Unit,
+    private val onDeleteHistory: ((String) -> Unit)? = null
 ) : RecyclerView.Adapter<SearchSuggestionAdapter.VH>() {
 
     private val rows = mutableListOf<SearchRow>()
@@ -295,12 +298,55 @@ class SearchSuggestionAdapter(
         val item = rows[pos]
         h.row.setBackgroundColor(p.bg)
         h.icon.background = AppTheme.glassOval(p.iconTop, p.iconBot, p.iconStroke, dp(ctx, 1))
-        h.icon.setImageDrawable(AppIcons.search(dp(ctx, 16), p.textSecondary))
+        h.icon.setImageDrawable(if (item.isHistory) AppIcons.history(dp(ctx, 16), p.textSecondary) else AppIcons.search(dp(ctx, 16), p.textSecondary))
         h.label.setTextColor(p.textPrimary)
         h.label.text = item.text
         h.fillBtn.setImageDrawable(AppIcons.fillUpLeft(dp(ctx, 19), p.textMuted))
+        h.row.animate().cancel()
+        h.row.translationX = 0f
+        h.row.alpha = 1f
         h.row.setOnClickListener { onSelect(item.text) }
         h.fillBtn.setOnClickListener { onFill(item.text) }
+        if (item.isHistory && onDeleteHistory != null) {
+            var sx = 0f; var sy = 0f; var swiping = false
+            h.row.setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { sx = ev.rawX; sy = ev.rawY; swiping = false; false }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.rawX - sx; val dy = ev.rawY - sy
+                        if (!swiping && abs(dx) > dp(ctx, 14) && abs(dx) > abs(dy) * 1.35f) {
+                            swiping = true
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        if (swiping) {
+                            v.translationX = dx
+                            v.alpha = (1f - abs(dx) / (v.width.coerceAtLeast(1) * 0.72f)).coerceIn(0.18f, 1f)
+                            true
+                        } else false
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        if (swiping) {
+                            val dx = ev.rawX - sx
+                            val thresh = (v.width * 0.28f).coerceAtLeast(dp(ctx, 76).toFloat())
+                            swiping = false
+                            if (ev.actionMasked == MotionEvent.ACTION_UP && abs(dx) > thresh) {
+                                val dir = if (dx > 0f) v.width.toFloat() else -v.width.toFloat()
+                                v.animate().translationX(dir).alpha(0f).setDuration(160L).withEndAction {
+                                    onDeleteHistory.invoke(item.text)
+                                }.start()
+                            } else {
+                                v.animate().translationX(0f).alpha(1f).setDuration(170L).start()
+                            }
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
+            }
+        } else {
+            h.row.setOnTouchListener(null)
+        }
     }
 
     override fun getItemCount(): Int = rows.size

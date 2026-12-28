@@ -1684,56 +1684,120 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-        private fun renderSavedSearchHistory() {
-        val p = AppTheme.of(this)
+        private fun renderSavedSearchHistory(filter: String = "") {
         searchSuggestionsBox.removeAllViews()
-        val saved = SavedSearchStore.getAll(this)
-        val hdr = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(4), dp(4), dp(8))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-        hdr.addView(TextView(this).apply {
-            text = if (SavedSearchStore.isEnabled(this@MainActivity)) "Recent Searches (Swipe to delete)" else "Search History is OFF (Settings)"
-            textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        if (saved.isNotEmpty()) {
-            hdr.addView(TextView(this).apply {
-                text = "Clear All"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#FF4D6D"))
-                setPadding(dp(8), dp(4), dp(8), dp(4))
-                AppTheme.attachBounce(this)
-                setOnClickListener {
-                    SavedSearchStore.clear(this@MainActivity)
-                    renderSavedSearchHistory()
-                }
-            })
-        }
-        searchSuggestionsBox.addView(hdr)
-        if (saved.isEmpty()) {
-            searchSuggestionsBox.addView(TextView(this).apply {
-                text = if (SavedSearchStore.isEnabled(this@MainActivity)) "Your recent searches will appear here." else "Enable Save Search History in Settings to keep searches."
-                textSize = 12.5f; setTextColor(p.textMuted); gravity = Gravity.CENTER
-                setPadding(dp(12), dp(22), dp(12), dp(22))
-            })
+        if (!AppPrefs.isSaveSearchHistoryEnabled(this)) {
+            searchSuggestionsBox.visibility = View.GONE
             return
         }
-        saved.forEach { q ->
-            val row = SwipeToDeleteSearchRow(
-                ctx = this,
-                query = q,
-                onTap = { picked ->
-                    closeSearchOverlay()
-                    runNativeSearch(picked)
-                },
-                onFill = { picked ->
-                    searchInput.setText(picked)
-                    searchInput.setSelection(picked.length)
-                },
-                onDeleted = { removed ->
-                    SavedSearchStore.remove(this@MainActivity, removed)
+        val q = filter.trim()
+        val list = SearchHistoryStore.getAll(this)
+            .filter { q.isEmpty() || it.contains(q, ignoreCase = true) }
+            .take(10)
+        if (list.isEmpty()) {
+            searchSuggestionsBox.visibility = View.GONE
+            return
+        }
+        searchSuggestionsBox.visibility = View.VISIBLE
+        val p = AppTheme.of(this)
+        val accent = NeumorphStyle.accentColor(p.isDark)
+
+        val hdrRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(2), dp(4), dp(6))
+        }
+        hdrRow.addView(TextView(this).apply {
+            text = "Recent searches"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.textSecondary)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        hdrRow.addView(TextView(this).apply {
+            text = "Swipe to delete"
+            textSize = 10.5f
+            setTextColor(p.textMuted)
+        })
+        searchSuggestionsBox.addView(hdrRow)
+
+        list.forEach { qText ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(9), dp(8), dp(9))
+                background = NeumorphStyle.raised(dp(14).toFloat(), p.isDark)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
                 }
-            )
+            }
+            val ic = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(AppIcons.history(dp(16), accent))
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(8) }
+            }
+            val tv = TextView(this).apply {
+                text = qText
+                textSize = 14f
+                setTextColor(p.textPrimary)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val fill = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(AppIcons.fillUpLeft(dp(18), p.textMuted))
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                setOnClickListener {
+                    searchInput.setText(qText)
+                    searchInput.setSelection(qText.length)
+                }
+            }
+            row.addView(ic); row.addView(tv); row.addView(fill)
+            row.setOnClickListener { submitSearch(qText) }
+
+            // Swipe Left or Right to delete this saved search immediately
+            var sx = 0f; var sy = 0f; var swiping = false
+            row.setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { sx = ev.rawX; sy = ev.rawY; swiping = false; false }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.rawX - sx; val dy = ev.rawY - sy
+                        if (!swiping && abs(dx) > dp(14) && abs(dx) > abs(dy) * 1.3f) {
+                            swiping = true
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        if (swiping) {
+                            v.translationX = dx
+                            v.alpha = (1f - abs(dx) / (v.width.coerceAtLeast(1) * 0.70f)).coerceIn(0.15f, 1f)
+                            true
+                        } else false
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        if (swiping) {
+                            val dx = ev.rawX - sx
+                            val thresh = (v.width * 0.25f).coerceAtLeast(dp(70).toFloat())
+                            swiping = false
+                            if (ev.actionMasked == MotionEvent.ACTION_UP && abs(dx) > thresh) {
+                                val dir = if (dx > 0f) v.width.toFloat() else -v.width.toFloat()
+                                v.animate().translationX(dir).alpha(0f).setDuration(150L).withEndAction {
+                                    SearchHistoryStore.remove(this@MainActivity, qText)
+                                    searchSuggestionsBox.removeView(v)
+                                    if (searchSuggestionsBox.childCount <= 1) {
+                                        searchSuggestionsBox.removeAllViews()
+                                        searchSuggestionsBox.visibility = View.GONE
+                                    }
+                                }.start()
+                            } else {
+                                v.animate().translationX(0f).alpha(1f).setDuration(165L).start()
+                            }
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
+            }
             searchSuggestionsBox.addView(row)
         }
     }
@@ -1763,6 +1827,7 @@ private fun openSearchOverlay() {
     }
 
     private fun submitSearch(raw: String) {
+        if (AppPrefs.isSaveSearchHistoryEnabled(this)) SearchHistoryStore.add(this, raw.trim())
         val q = raw.trim()
         if (q.isEmpty()) return
         currentSearchQuery = q

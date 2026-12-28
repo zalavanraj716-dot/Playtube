@@ -952,14 +952,14 @@ object SoundEffectsEngine {
         virtualizer = null
     }
 
-    private fun ensureReady(ctx: Context) {
+    private fun ensureReady(ctx: Context, forceCreateEq: Boolean = false) {
         // Never attach LoudnessEnhancer or PresetReverb on session 0 — they cause Android DRC pumping & Pause/Resume volume drop!
         try { loudnessEnhancer?.let { it.setTargetGain(0); it.enabled = false; it.release() } } catch (_: Throwable) {}
         loudnessEnhancer = null
         try { presetReverb?.let { it.enabled = false; it.release() } } catch (_: Throwable) {}
         presetReverb = null
 
-        if (equalizer == null && (desiredBandsMb.any { kotlin.math.abs(it) >= 25 } || desiredBassStrength > 0)) {
+        if (equalizer == null && (forceCreateEq || desiredBandsMb.any { kotlin.math.abs(it) >= 25 } || desiredBassStrength > 0)) {
             try { equalizer = Equalizer(0, 0).apply { enabled = false } } catch (_: Throwable) {}
         }
         if (bassBoost == null && desiredBassStrength > 0) {
@@ -1147,7 +1147,7 @@ object SoundEffectsEngine {
     }
 
     fun showEqualizerSheet(ctx: Context, onDismiss: () -> Unit = {}) {
-        ensureReady(ctx)
+        ensureReady(ctx, forceCreateEq = true)
         val p = AppTheme.of(ctx)
         fun dp(v: Int) = AppTheme.dp(ctx, v)
         val dialog = Dialog(ctx)
