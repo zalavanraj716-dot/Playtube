@@ -461,8 +461,8 @@ class NativeVideoControlsOverlay(
     private val btnFull: ImageView
     private val timeTv: TextView
     private val seekBar: YouTubeSlimSeekBar
-    private val gesturePill: TextView
-    private val speed2xPill: TextView
+    private lateinit var gesturePill: TextView
+    private lateinit var speed2xPill: TextView
     private val miniProgressTrack: FrameLayout
     private val miniProgressFill: View
 
@@ -506,14 +506,15 @@ class NativeVideoControlsOverlay(
             gestureMode = 4
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             onSetSpeed(2.0f)
-            speed2xPill.animate().cancel()
+            if (::speed2xPill.isInitialized) { speed2xPill.animate().cancel()
             speed2xPill.visibility = View.VISIBLE
             speed2xPill.alpha = 0f
-            speed2xPill.animate().alpha(1f).setDuration(110L).start()
+            speed2xPill.animate().alpha(1f).setDuration(110L).start() }
         }
     }
 
     private val hideGesturePillRunnable = Runnable {
+        if (!::gesturePill.isInitialized) return@Runnable
         gesturePill.animate().alpha(0f).setDuration(180L).withEndAction {
             gesturePill.visibility = View.GONE
             accumSeekSec = 0
@@ -905,7 +906,7 @@ class NativeVideoControlsOverlay(
 
     private fun cancelHold2x() {
         handler.removeCallbacks(hold2xRunnable)
-        if (speed2xPill.visibility == View.VISIBLE) {
+        if (::speed2xPill.isInitialized && speed2xPill.visibility == View.VISIBLE) {
             onSetSpeed(1.0f)
             speed2xPill.animate().alpha(0f).setDuration(120L).withEndAction {
                 speed2xPill.visibility = View.GONE

@@ -2487,6 +2487,7 @@ private fun openSearchOverlay() {
                             if (videoId != currentWatchVid) {
                                 currentWatchVid = videoId
                                 if (::nativeVideoControls.isInitialized) nativeVideoControls.setCaptionsActive(false)
+                                fsGestures?.resetZoom()
                                 expectedWatchVid = videoId
                                 currentWatchItem = VideoItem(
                                     id = videoId,

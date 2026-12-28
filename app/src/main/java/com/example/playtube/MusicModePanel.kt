@@ -1804,6 +1804,7 @@ class MusicModeView(
     private lateinit var heartsOverlay: FloatingHeartsOverlay
     private lateinit var modeToastPill: TextView
     private var lastFavState: Boolean = false
+    private var favLockUntilMs: Long = 0L
     private var showRemainingTime: Boolean = false
     private var lastPosMs: Long = 0L
     private var lastDurMs: Long = 0L
