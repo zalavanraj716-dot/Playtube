@@ -2895,6 +2895,7 @@ private fun openSearchOverlay() {
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    view?.evaluateJavascript("window.__ptKillChrome&&window.__ptKillChrome();", null)
                     if (!url.isNullOrBlank() && url != "about:blank" && !url.endsWith("/generate_204")) {
                         view?.evaluateJavascript(PlayerJsBuilder.build(AppPrefs.getQuality(this@MainActivity), AppPrefs.getSleepMinutes(this@MainActivity) * 60_000L), null)
                         syncWebLayoutClasses(url.contains("/shorts/"), isLandscapeNow())

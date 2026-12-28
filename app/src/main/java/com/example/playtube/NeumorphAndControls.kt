@@ -634,6 +634,17 @@ class NativeVideoControlsOverlay(
         TouchSoundEngine.tagSound(btnCc, TouchSoundEngine.SoundType.TOGGLE_ON)
         TouchSoundEngine.tagSound(btnAudio, TouchSoundEngine.SoundType.SHEET_OPEN)
         TouchSoundEngine.tagSound(btnSettings, TouchSoundEngine.SoundType.SHEET_OPEN)
+        listOf(btnCast, btnCc, btnAudio, btnSettings).forEach { b ->
+            b.minimumWidth = dp(38)
+            b.minimumHeight = dp(38)
+            (b.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.marginStart = dp(4)
+                lp.marginEnd = dp(4)
+                b.layoutParams = lp
+            }
+        }
+        topRow.bringToFront()
+        topRow.translationZ = dp(12).toFloat()
         topRow.addView(btnCast); topRow.addView(btnCc); topRow.addView(btnAudio); topRow.addView(btnSettings)
         controlsLayer.addView(topRow)
 
