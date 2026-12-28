@@ -15,7 +15,7 @@ import struct
 import sys
 from datetime import datetime, timezone
 
-MIN_COPY_SIZE = 65536  # 64 KB threshold for lib/*.so entries
+MIN_COPY_SIZE = 16384  # 16 KB threshold for unchanged lib/ and assets/ entries
 LITERAL_CHUNK = 2 * 1024 * 1024  # 2 MB literal slice cap for low mobile RAM usage
 
 
@@ -72,8 +72,10 @@ def read_gradle_version():
             m_vn = re.search(r'versionName\s*=?\s*"([^"]+)"', txt)
             if m_vc:
                 vc = int(m_vc.group(1))
-            if m_vn:
+            if m_vn and "${" not in m_vn.group(1):
                 vn = m_vn.group(1)
+            else:
+                vn = f"4.{vc}"
             break
     return vc, vn
 
@@ -90,7 +92,7 @@ def main():
     # Select heavy lib/*.so payloads to reference from the already-installed APK
     copy_ranges = []
     for name, raw_start, raw_end, comp_size in entries:
-        if name.startswith("lib/") and comp_size >= MIN_COPY_SIZE:
+        if (name.startswith("lib/") or name.startswith("assets/")) and comp_size >= MIN_COPY_SIZE:
             raw_hash = hashlib.sha256(data[raw_start:raw_end]).digest()
             copy_ranges.append((raw_start, raw_end, name, comp_size, raw_hash))
     copy_ranges.sort(key=lambda x: x[0])
@@ -138,7 +140,7 @@ def main():
             raw_stream.extend(raw_hash)
 
     delta_gz_path = os.path.join(out_dir, "playtube_delta.ptd.gz")
-    with gzip.open(delta_gz_path, "wb", compresslevel=6) as gz:
+    with gzip.open(delta_gz_path, "wb", compresslevel=9) as gz:
         gz.write(raw_stream)
 
     # Self-verify replay against source APK so corrupt delta can never ship

@@ -53,6 +53,35 @@ object TempPatchManager {
     @Volatile private var cachedObj: JSONObject? = null
     @Volatile private var initialized: Boolean = false
 
+    fun checkRemotePatchInfo(ctx: Context, onResult: (hasNew: Boolean, remoteVer: Int, bytes: Int, log: String) -> Unit) {
+        val appCtx = ctx.applicationContext
+        val localVer = appCtx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt(KEY_VER, 0)
+        exec.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                val u = URL("$PATCH_URL?t=${System.currentTimeMillis() / 15000L}")
+                conn = (u.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000; readTimeout = 7000; useCaches = false
+                    setRequestProperty("User-Agent", "PlayTube-PatchCheck/2.0")
+                }
+                if (conn.responseCode !in 200..299) {
+                    mainHandler.post { onResult(false, localVer, 0, "") }
+                    return@execute
+                }
+                val raw = conn.inputStream.bufferedReader().use { it.readText() }
+                val bytes = raw.toByteArray(Charsets.UTF_8).size
+                val obj = JSONObject(raw)
+                val rVer = obj.optInt("version", 0)
+                val log = obj.optString("changelog", "Player & downloader hot-patch")
+                mainHandler.post { onResult(rVer > localVer, rVer, bytes, log) }
+            } catch (_: Throwable) {
+                mainHandler.post { onResult(false, localVer, 0, "") }
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
+
     fun init(ctx: Context) {
         if (initialized) return
         initialized = true
@@ -349,7 +378,24 @@ object TempHotUpdater {
             max = 100
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10)).apply { topMargin = dp(8) }
         }
-        statusCard.addView(statusTitle); statusCard.addView(statusDesc); statusCard.addView(progBar)
+        var hasNewLivePatch = false
+        var livePatchVer = 0
+        var livePatchBytes = 0
+        var livePatchLog = ""
+        val btnSmartUpdateNow = TextView(ctx).apply {
+            text = "Update Now"
+            textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(accent)
+            }
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
+            AppTheme.attachBounce(this)
+        }
+        statusCard.addView(statusTitle); statusCard.addView(statusDesc); statusCard.addView(progBar); statusCard.addView(btnSmartUpdateNow)
         root.addView(statusCard)
 
         fun makeActionCard(title: String, subtitle: String, tag: String, iconDrawable: Drawable, onClick: () -> Unit): Triple<LinearLayout, TextView, TextView> {
@@ -553,36 +599,82 @@ object TempHotUpdater {
         bottomRow.addView(btnReset); bottomRow.addView(btnFullApk)
         root.addView(bottomRow)
 
-        // Immediately run real Delta check when sheet opens
-        DeltaApkUpdater.checkUpdate(ctx) { res ->
-            latestCheck = res
-            if (!dialog.isShowing) return@checkUpdate
+        fun refreshUnifiedUpdateUi() {
+            if (!dialog.isShowing) return
+            val res = latestCheck
+            val m = res?.manifest
+            if (res == null) return
             progBar.visibility = View.GONE
-            val m = res.manifest
             if (m == null) {
-                statusTitle.text = "Delta Check: ${res.error ?: "Not ready"}"
-                statusDesc.text = "After this build finishes, every next build updates in ~2-4 MB!"
+                if (hasNewLivePatch) {
+                    statusTitle.text = "Live Hot-Patch v$livePatchVer Available (${TempPatchManager.formatKb(livePatchBytes)})"
+                    statusDesc.text = livePatchLog
+                    btnSmartUpdateNow.text = "Install Small Patch (${TempPatchManager.formatKb(livePatchBytes)})"
+                    btnSmartUpdateNow.visibility = View.VISIBLE
+                } else {
+                    statusTitle.text = "Update Check: ${res.error ?: "Not ready"}"
+                    statusDesc.text = "Tap Live Hot-Patch or try again shortly."
+                    btnSmartUpdateNow.visibility = View.GONE
+                }
                 deltaTagTv.text = "Wait"
             } else if (!res.hasUpdate) {
-                statusTitle.text = "Up to Date (Build #${m.buildNumber}) ✓"
-                statusDesc.text = "${m.changelog} • Built ${m.builtAt}"
                 deltaSubTv.text = "Already on latest Build #${m.buildNumber}"
                 deltaTagTv.text = "Latest ✓"
+                if (hasNewLivePatch) {
+                    statusTitle.text = "Small Hot-Patch v$livePatchVer Available!"
+                    statusDesc.text = "$livePatchLog (${TempPatchManager.formatKb(livePatchBytes)})"
+                    btnSmartUpdateNow.text = "Apply Small Patch (${TempPatchManager.formatKb(livePatchBytes)})"
+                    btnSmartUpdateNow.visibility = View.VISIBLE
+                } else {
+                    statusTitle.text = "Up to Date (Build #${m.buildNumber}) ✓"
+                    statusDesc.text = "${m.changelog} • Built ${m.builtAt}"
+                    btnSmartUpdateNow.visibility = View.GONE
+                }
             } else if (res.canUseDelta) {
                 val dSz = DeltaApkUpdater.formatSize(m.deltaSize)
                 val fSz = DeltaApkUpdater.formatSize(m.fullApkSize)
                 val sv = DeltaApkUpdater.formatSize(m.savedBytes)
-                statusTitle.text = "New Build #${m.buildNumber} Ready! ($dSz only)"
-                statusDesc.text = "${m.changelog}\nSaves $sv (instead of $fSz full APK)"
-                deltaSubTv.text = "Tap to apply Build #${m.buildNumber} ($dSz vs $fSz)"
+                statusTitle.text = "Small Update Available: Build #${m.buildNumber} ($dSz)"
+                statusDesc.text = "${m.changelog}\nSaves $sv (vs $fSz full APK)" +
+                    if (hasNewLivePatch) "\n+ Live Hot-Patch v$livePatchVer ready" else ""
+                deltaSubTv.text = "Small Delta Build #${m.buildNumber} ($dSz)"
                 deltaTagTv.text = dSz
+                btnSmartUpdateNow.text = "Update Now • Small ($dSz)"
+                btnSmartUpdateNow.visibility = View.VISIBLE
             } else {
                 val fSz = DeltaApkUpdater.formatSize(m.fullApkSize)
-                statusTitle.text = "New Build #${m.buildNumber} (Core Libs Changed)"
-                statusDesc.text = "${m.changelog}\nNeeds full APK ($fSz) this time."
-                deltaSubTv.text = "Tap to update to Build #${m.buildNumber}"
+                val why = res.mismatchReason?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                statusTitle.text = "Full Update Available: Build #${m.buildNumber} ($fSz)"
+                statusDesc.text = "${m.changelog}\nFull APK needed once$why — next updates will be ~2-5 MB."
+                deltaSubTv.text = "Full Update Build #${m.buildNumber} ($fSz)"
                 deltaTagTv.text = fSz
+                btnSmartUpdateNow.text = "Update Now • Full ($fSz)"
+                btnSmartUpdateNow.visibility = View.VISIBLE
             }
+        }
+
+        btnSmartUpdateNow.setOnClickListener {
+            if (busy) return@setOnClickListener
+            val res = latestCheck
+            val m = res?.manifest
+            if (res != null && res.hasUpdate && m != null) {
+                cardDelta.performClick()
+            } else if (hasNewLivePatch) {
+                cardLivePatch.performClick()
+            }
+        }
+
+        // Immediately check BOTH App Update (Small Delta / Full) AND ~2 KB Live Hot-Patch
+        TempPatchManager.checkRemotePatchInfo(ctx) { hasNew, rVer, bytes, log ->
+            hasNewLivePatch = hasNew
+            livePatchVer = rVer
+            livePatchBytes = bytes
+            livePatchLog = log
+            refreshUnifiedUpdateUi()
+        }
+        DeltaApkUpdater.checkUpdate(ctx) { res ->
+            latestCheck = res
+            refreshUnifiedUpdateUi()
         }
 
         root.translationY = dp(40).toFloat(); root.alpha = 0f

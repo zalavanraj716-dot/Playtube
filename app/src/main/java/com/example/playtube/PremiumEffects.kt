@@ -66,7 +66,7 @@ object PremiumGlass {
 
     fun apply3d(view: View, elevDp: Float = 5f, isDark: Boolean = true) {
         val d = view.resources.displayMetrics.density
-        view.elevation = (elevDp * 0.72f) * d
+        view.elevation = (elevDp * 0.58f) * d
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             view.outlineAmbientShadowColor = if (isDark) Color.parseColor("#66000000") else Color.parseColor("#2A8899B4")
             view.outlineSpotShadowColor = if (isDark) Color.parseColor("#8A000000") else Color.parseColor("#447A8CA8")

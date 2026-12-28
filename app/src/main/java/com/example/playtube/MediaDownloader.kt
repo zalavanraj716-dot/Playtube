@@ -1419,7 +1419,7 @@ object MediaDownloadManager {
                 }
                 conn = c
                 if (c.responseCode in 200..299) {
-                    val raw = c.inputStream.use { BitmapFactory.decodeStream(it) }
+                    val raw = c.inputStream.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }) }
                     if (raw != null && raw.width >= 200 && raw.height >= 120) {
                         val cropped = LocalArtLoader.cropLetterboxBars(raw)
                         LocalArtLoader.saveDownloadedArt(ctx, safeTitle, cropped)

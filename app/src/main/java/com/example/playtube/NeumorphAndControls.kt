@@ -222,10 +222,10 @@ object NeumorphStyle {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 window.attributes = window.attributes.apply {
-                    blurBehindRadius = AppTheme.dp(ctx, 20)
+                    blurBehindRadius = AppTheme.dp(ctx, 14)
                 }
                 try {
-                    window.setBackgroundBlurRadius(AppTheme.dp(ctx, 16))
+                    window.setBackgroundBlurRadius(AppTheme.dp(ctx, 12))
                 } catch (_: Throwable) {}
             }
         } catch (_: Throwable) {}
@@ -244,6 +244,18 @@ object NeumorphStyle {
 
 // 2. GPU-Friendly Lightweight Rubber-Band Overscroll (translationY only — zero layout/GPU jank!)
 object RubberBandPhysics {
+    private val pausedViews = java.util.WeakHashMap<View, Boolean>()
+
+    fun setPaused(v: View, paused: Boolean) {
+        if (paused) {
+            pausedViews[v] = true
+            v.animate().cancel()
+            if (v.translationY != 0f) v.translationY = 0f
+        } else {
+            pausedViews.remove(v)
+        }
+    }
+
     fun attach(scrollable: View) {
         val d = scrollable.resources.displayMetrics.density
         val maxPull = 34f * d
@@ -252,6 +264,10 @@ object RubberBandPhysics {
 
         scrollable.overScrollMode = View.OVER_SCROLL_NEVER
         scrollable.setOnTouchListener { v, ev ->
+            if (pausedViews[v] == true) {
+                pulling = false
+                return@setOnTouchListener false
+            }
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     lastY = ev.rawY

@@ -97,7 +97,16 @@ object ThumbLoader {
                     setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
                 }
                 if (conn.responseCode in 200..299) {
-                    val bmp = BitmapFactory.decodeStream(conn.inputStream)
+                    val rawBytes = conn.inputStream.use { it.readBytes() }
+                    val bOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bOpts)
+                    var smp = 1
+                    while (bOpts.outWidth / smp > 720) smp *= 2
+                    val dOpts = BitmapFactory.Options().apply {
+                        inSampleSize = smp
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, dOpts)
                     if (bmp != null) {
                         cache.put(clean, bmp)
                         main.post { if (iv.tag == clean) iv.setImageBitmap(bmp) }

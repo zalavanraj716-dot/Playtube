@@ -356,6 +356,8 @@ class MainActivity : AppCompatActivity() {
             if (!isCurrentlyInPip() && isPlayerVisible) {
                 if (!isPopupMode && !inAnyFullscreen() && !isMusicMode && !playerWebView.url.orEmpty().contains("/shorts/")) {
                     updateWatchPanelLayout(hidePanel = false)
+                } else {
+                    syncNativeVideoControlsLayout()
                 } else if (isPopupMode && !isPopupDocked) {
                     clampPopupWithinBounds()
                 }
@@ -2047,9 +2049,45 @@ private fun openSearchOverlay() {
         }
     }
 
+    private fun syncNativeVideoControlsLayout() {
+        if (!::nativeVideoControls.isInitialized) return
+        val inShorts = ::playerWebView.isInitialized && playerWebView.url.orEmpty().contains("/shorts/")
+        val show = isPlayerVisible && !isPopupMode && !isMusicMode && !isCurrentlyInPip() && !isPlayingLocalAudio && !inShorts
+        if (!show) {
+            if (nativeVideoControls.visibility != View.GONE) nativeVideoControls.visibility = View.GONE
+            return
+        }
+        val lp = (nativeVideoControls.layoutParams as? FrameLayout.LayoutParams)
+            ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        val targetW: Int
+        val targetH: Int
+        if (inAnyFullscreen()) {
+            targetW = ViewGroup.LayoutParams.MATCH_PARENT
+            targetH = ViewGroup.LayoutParams.MATCH_PARENT
+        } else if (isLandscapeNow()) {
+            targetW = landscapeSplitVideoWidth()
+            targetH = ViewGroup.LayoutParams.MATCH_PARENT
+        } else {
+            targetW = ViewGroup.LayoutParams.MATCH_PARENT
+            targetH = portraitVideoHeight()
+        }
+        if (lp.width != targetW || lp.height != targetH || lp.leftMargin != 0 || lp.topMargin != 0) {
+            lp.width = targetW
+            lp.height = targetH
+            lp.leftMargin = 0
+            lp.topMargin = 0
+            lp.gravity = Gravity.TOP or Gravity.START
+            nativeVideoControls.layoutParams = lp
+        }
+        if (nativeVideoControls.visibility != View.VISIBLE) {
+            nativeVideoControls.visibility = View.VISIBLE
+        }
+    }
+
     private fun updateWatchPanelLayout(hidePanel: Boolean) {
         if (hidePanel || isCurrentlyInPip() || isMusicMode) {
             watchDetailsPanel.visibility = View.GONE
+            syncNativeVideoControlsLayout()
             return
         }
         val lp = (watchDetailsPanel.layoutParams as? FrameLayout.LayoutParams)
@@ -2075,6 +2113,7 @@ private fun openSearchOverlay() {
             }
         }
         watchDetailsPanel.visibility = View.VISIBLE
+        syncNativeVideoControlsLayout()
     }
 
     private fun setFsLockUiVisible(show: Boolean) {
@@ -2291,12 +2330,8 @@ private fun openSearchOverlay() {
             if (isPlayingLocalAudio) {
                 val song = LocalAudioPlayer.currentSong()
                 if (song != null) {
-                                if (::nativeVideoControls.isInitialized) {
-                nativeVideoControls.visibility = if (isPlayerVisible && !isPopupMode && !isMusicMode) View.VISIBLE else View.GONE
-                if (nativeVideoControls.visibility == View.VISIBLE) nativeVideoControls.bringToFront()
-                if (nativeVideoControls.visibility == View.VISIBLE) nativeVideoControls.updatePlayback(LocalAudioPlayer.isPlaying(), LocalAudioPlayer.positionMs(), LocalAudioPlayer.durationMs())
-            }
-            musicModeView.updateState(
+                    syncNativeVideoControlsLayout()
+                    musicModeView.updateState(
                         videoId = "local_${song.id}",
                         title = song.title,
                         channel = song.artist,
@@ -2311,6 +2346,10 @@ private fun openSearchOverlay() {
                     )
                 }
             } else {
+                syncNativeVideoControlsLayout()
+                if (::nativeVideoControls.isInitialized && nativeVideoControls.visibility == View.VISIBLE) {
+                    nativeVideoControls.updatePlayback(PlayBridge.isPlaying, PlayBridge.positionMs, PlayBridge.durationMs)
+                }
                 musicModeView.updateState(
                     videoId = vid,
                     title = currentWatchTitle.ifBlank { PlayBridge.title },
@@ -2680,12 +2719,13 @@ private fun openSearchOverlay() {
             onOpenAudioOutput = { AudioOutputSheet.show(this) },
             onOpenSettings = { playerWebView.evaluateJavascript("window.__ptOpenNativeSettings&&window.__ptOpenNativeSettings();", null) },
             onToggleFullscreen = {
-                val isLand = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                requestedOrientation = if (isLand) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                toggleNativeFullscreen(!isNativeFullscreen)
+                syncNativeVideoControlsLayout()
             }
         ).apply {
             elevation = dp(4).toFloat()
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, portraitVideoHeight(), Gravity.TOP or Gravity.START)
         }
         playerContainer.addView(nativeVideoControls)
 

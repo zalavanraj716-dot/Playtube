@@ -52,7 +52,8 @@ data class DeltaCheckResult(
     val hasUpdate: Boolean,
     val canUseDelta: Boolean,
     val installedSha256: String,
-    val error: String? = null
+    val error: String? = null,
+    val mismatchReason: String? = null
 )
 
 // True Byte-Exact Delta APK Updater:
@@ -162,7 +163,7 @@ object DeltaApkUpdater {
                 val name = String(cd, pos + 46, nameLen, Charsets.UTF_8)
                 pos += 46 + nameLen + extraLen + commentLen
 
-                if (name.startsWith("lib/") && compSize > 0) {
+                if ((name.startsWith("lib/") || name.startsWith("assets/")) && compSize > 0) {
                     raf.seek(localHdrOff)
                     raf.readFully(lh)
                     val lbb = ByteBuffer.wrap(lh).order(ByteOrder.LITTLE_ENDIAN)
@@ -178,29 +179,31 @@ object DeltaApkUpdater {
         return out
     }
 
-    private fun verifyInstalledLibsMatch(apkFile: File, index: Map<String, Pair<Long, Int>>, refs: List<DeltaLibRef>): Boolean {
-        if (refs.isEmpty()) return false
+    private fun verifyInstalledLibsMatch(apkFile: File, index: Map<String, Pair<Long, Int>>, refs: List<DeltaLibRef>): String? {
+        if (refs.isEmpty()) return "No delta library refs"
         return try {
             RandomAccessFile(apkFile, "r").use { raf ->
                 val buf = ByteArray(64 * 1024)
                 for (ref in refs) {
-                    val loc = index[ref.name] ?: return false
-                    if (loc.second != ref.size) return false
+                    val loc = index[ref.name] ?: return "Missing base file: ${ref.name.substringAfterLast('/')}"
+                    if (loc.second != ref.size) return "Updated core file: ${ref.name.substringAfterLast('/')}"
                     raf.seek(loc.first)
                     val md = MessageDigest.getInstance("SHA-256")
                     var rem = ref.size
                     while (rem > 0) {
                         val r = raf.read(buf, 0, minOf(buf.size, rem))
-                        if (r <= 0) return false
+                        if (r <= 0) return "Read error on ${ref.name.substringAfterLast('/')}"
                         md.update(buf, 0, r)
                         rem -= r
                     }
-                    if (!bytesToHex(md.digest()).equals(ref.sha256, ignoreCase = true)) return false
+                    if (!bytesToHex(md.digest()).equals(ref.sha256, ignoreCase = true)) {
+                        return "Core lib updated: ${ref.name.substringAfterLast('/')}"
+                    }
                 }
             }
-            true
-        } catch (_: Throwable) {
-            false
+            null
+        } catch (t: Throwable) {
+            t.javaClass.simpleName
         }
     }
 
@@ -253,12 +256,14 @@ object DeltaApkUpdater {
                 val hasUpdate = manifest.targetSha256.isNotBlank() &&
                     !manifest.targetSha256.equals(installedSha, ignoreCase = true)
                 val installedApk = File(appCtx.applicationInfo.sourceDir)
+                var mismatchReason: String? = null
                 val canDelta = if (hasUpdate && manifest.libRefs.isNotEmpty()) {
                     val idx = readZipLibIndex(installedApk)
-                    verifyInstalledLibsMatch(installedApk, idx, manifest.libRefs)
+                    mismatchReason = verifyInstalledLibsMatch(installedApk, idx, manifest.libRefs)
+                    mismatchReason == null
                 } else false
 
-                mainHandler.post { onResult(DeltaCheckResult(manifest, hasUpdate, canDelta, installedSha, null)) }
+                mainHandler.post { onResult(DeltaCheckResult(manifest, hasUpdate, canDelta, installedSha, null, mismatchReason)) }
             } catch (t: Throwable) {
                 mainHandler.post {
                     onResult(DeltaCheckResult(null, false, false, "", t.javaClass.simpleName))

@@ -100,7 +100,7 @@ object LocalArtLoader {
             for (k in keys) {
                 val f = File(dir, "$k.jpg")
                 if (f.exists() && f.length() > 200L) {
-                    val bmp = BitmapFactory.decodeFile(f.absolutePath)
+                    val bmp = BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 })
                     if (bmp != null) return bmp
                 }
             }
@@ -174,7 +174,7 @@ object LocalArtLoader {
         }
     }
 
-    private fun decodeDownsampled(bytes: ByteArray, maxDim: Int = 512): Bitmap? {
+    private fun decodeDownsampled(bytes: ByteArray, maxDim: Int = 320): Bitmap? {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -182,7 +182,10 @@ object LocalArtLoader {
             while ((bounds.outWidth / sample) > maxDim * 2 || (bounds.outHeight / sample) > maxDim * 2) {
                 sample *= 2
             }
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
         } catch (_: Throwable) { null }
     }
@@ -200,7 +203,7 @@ object LocalArtLoader {
             mmr.setDataSource(ctx, song.contentUri)
             val pic = mmr.embeddedPicture
             if (pic != null && pic.isNotEmpty()) {
-                val raw = decodeDownsampled(pic, 512)
+                val raw = decodeDownsampled(pic, 320)
                 if (raw != null) {
                     val clean = cropLetterboxBars(raw)
                     cache.put(song.id, clean)
@@ -214,7 +217,7 @@ object LocalArtLoader {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                val thumb = ctx.contentResolver.loadThumbnail(song.contentUri, Size(512, 512), null)
+                val thumb = ctx.contentResolver.loadThumbnail(song.contentUri, Size(320, 320), null)
                 val clean = cropLetterboxBars(thumb)
                 cache.put(song.id, clean)
                 return clean
@@ -223,7 +226,7 @@ object LocalArtLoader {
             song.albumArtUri?.let { artUri ->
                 try {
                     ctx.contentResolver.openInputStream(artUri)?.use { inp ->
-                        val raw = BitmapFactory.decodeStream(inp)
+                        val raw = BitmapFactory.decodeStream(inp, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565; inSampleSize = 2 })
                         if (raw != null) {
                             val clean = cropLetterboxBars(raw)
                             cache.put(song.id, clean)
@@ -887,6 +890,10 @@ class LocalMusicAdapter(
     private var isDark: Boolean = true
     private var reorderEnabled: Boolean = true
 
+    init { setHasStableIds(true) }
+
+    override fun getItemId(position: Int): Long = items.getOrNull(position)?.id ?: RecyclerView.NO_ID
+
     fun submit(list: List<LocalSong>, allowReorder: Boolean) {
         reorderEnabled = allowReorder
         items.clear()
@@ -916,8 +923,12 @@ class LocalMusicAdapter(
     }
 
     fun swapItems(from: Int, to: Int): Boolean {
-        if (!reorderEnabled || from !in items.indices || to !in items.indices || from == to) return false
-        Collections.swap(items, from, to)
+        if (from !in items.indices || to !in items.indices || from == to) return false
+        if (from < to) {
+            for (i in from until to) Collections.swap(items, i, i + 1)
+        } else {
+            for (i in from downTo to + 1) Collections.swap(items, i, i - 1)
+        }
         notifyItemMoved(from, to)
         onMoveItem(from, to)
         return true
@@ -948,11 +959,10 @@ class LocalMusicAdapter(
 
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(9), dp(8), dp(6), dp(8))
+            setPadding(dp(9), dp(8), dp(4), dp(8))
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(dp(10), dp(4), dp(10), dp(4))
             }
-            AppTheme.attachBounce(this)
         }
         val artBox = FrameLayout(ctx).apply {
             outlineProvider = object : ViewOutlineProvider() {
@@ -997,7 +1007,7 @@ class LocalMusicAdapter(
         }
         val dragHandle = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(38))
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(44))
         }
 
         card.addView(artBox); card.addView(infoCol); card.addView(btnMore); card.addView(dragHandle)
@@ -1049,8 +1059,9 @@ class LocalMusicAdapter(
             val idx = holder.bindingAdapterPosition
             items.getOrNull(idx)?.let { onSongOptions(it, idx, items.size) }
         }
-        holder.dragHandle.setOnTouchListener { _, ev ->
+        holder.dragHandle.setOnTouchListener { v, ev ->
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                v.parent?.requestDisallowInterceptTouchEvent(true)
                 onStartDrag(holder)
                 true
             } else false
@@ -1230,27 +1241,88 @@ class LocalMusicPanelView(
         }
 
         lateinit var helperRef: ItemTouchHelper
+        var dragOrderDirty = false
+
+        fun ensureCustomOrderForDrag() {
+            if (activeSortMode != "Custom" || sortMode != 0) {
+                val cur = lastFilteredSongs
+                if (cur.isNotEmpty()) {
+                    val seen = cur.map { it.id }.toHashSet()
+                    val rest = masterSongs.filter { it.id !in seen }
+                    masterSongs.clear()
+                    masterSongs.addAll(cur)
+                    masterSongs.addAll(rest)
+                }
+                activeSortMode = "Custom"
+                sortMode = 0
+                refreshChipStyles()
+                refreshSubTabUi()
+            }
+        }
+
         adapter = LocalMusicAdapter(
             onSongClick = { song -> onSongSelected(song, currentDisplayList()) },
             onSongOptions = { song, pos, total -> showLocalSongOptions(song, pos, total) },
             onMoveItem = { from, to ->
-                if (filterText.isBlank() && activeSortMode == "Custom" && from in masterSongs.indices && to in masterSongs.indices) {
-                    Collections.swap(masterSongs, from, to)
-                    LocalMusicStore.saveOrder(context, masterSongs)
-                    onOrderChanged(masterSongs.toList())
+                if (from in masterSongs.indices && to in masterSongs.indices && from != to) {
+                    if (from < to) {
+                        for (i in from until to) Collections.swap(masterSongs, i, i + 1)
+                    } else {
+                        for (i in from downTo to + 1) Collections.swap(masterSongs, i, i - 1)
+                    }
+                    dragOrderDirty = true
                 }
             },
-            onStartDrag = { vh -> helperRef.startDrag(vh) }
+            onStartDrag = { vh ->
+                if (filterText.isBlank() && musicSubTab == "songs" && adapter.itemCount > 1) {
+                    ensureCustomOrderForDrag()
+                    helperRef.startDrag(vh)
+                }
+            }
         )
 
         helperRef = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN,
             ItemTouchHelper.END
         ) {
-            override fun isLongPressDragEnabled(): Boolean = filterText.isBlank() && activeSortMode == "Custom"
-            override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean {
-                return adapter.swapItems(vh.bindingAdapterPosition, target.bindingAdapterPosition)
+            override fun isLongPressDragEnabled(): Boolean =
+                filterText.isBlank() && musicSubTab == "songs" && adapter.itemCount > 1
+
+            override fun isItemViewSwipeEnabled(): Boolean = !dragOrderDirty
+
+            override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(vh, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
+                    ensureCustomOrderForDrag()
+                    RubberBandPhysics.setPaused(recycler, true)
+                    vh.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    vh.itemView.animate().scaleX(1.02f).scaleY(1.02f).alpha(0.94f).setDuration(90L).start()
+                    vh.itemView.translationZ = dp(10).toFloat()
+                }
             }
+
+            override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean {
+                val from = vh.bindingAdapterPosition
+                val to = target.bindingAdapterPosition
+                if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
+                return adapter.swapItems(from, to)
+            }
+
+            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+                super.clearView(rv, vh)
+                RubberBandPhysics.setPaused(recycler, false)
+                vh.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(110L).start()
+                vh.itemView.translationZ = 0f
+                if (dragOrderDirty) {
+                    dragOrderDirty = false
+                    val snap = masterSongs.toList()
+                    lastFilteredSongs = snap
+                    val appCtx = context.applicationContext
+                    Thread { LocalMusicStore.saveOrder(appCtx, snap) }.start()
+                    onOrderChanged(snap)
+                }
+            }
+
             override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
                 val pos = vh.bindingAdapterPosition
                 val swiped = adapter.getItemAt(pos)
@@ -1266,6 +1338,9 @@ class LocalMusicPanelView(
         recycler = RecyclerView(ctx).apply {
             RubberBandPhysics.attach(this)
             layoutManager = LinearLayoutManager(ctx)
+            (itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
+            setItemViewCacheSize(16)
+            setHasFixedSize(true)
             clipChildren = false
             adapter = this@LocalMusicPanelView.adapter
             clipToPadding = false
@@ -1577,7 +1652,7 @@ class LocalMusicPanelView(
             else -> outList
         }
         lastFilteredSongs = outList
-        adapter.submit(outList, allowReorder = allowReorder && musicSubTab == "songs" && sortMode == 0)
+        adapter.submit(outList, allowReorder = filterText.isBlank() && musicSubTab == "songs")
         if (filtered.isEmpty()) {
             recycler.visibility = View.GONE
             emptyBox.visibility = View.VISIBLE

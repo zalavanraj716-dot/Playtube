@@ -212,7 +212,7 @@ class BackgroundPlayService : Service() {
                     readTimeout = 5000
                 }
                 if (conn.responseCode in 200..299) {
-                    val bmp = BitmapFactory.decodeStream(conn.inputStream)
+                    val bmp = BitmapFactory.decodeStream(conn.inputStream, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565; inSampleSize = 2 })
                     if (bmp != null) {
                         mainHandler.post {
                             if (loadedArtVideoId == vid) {
