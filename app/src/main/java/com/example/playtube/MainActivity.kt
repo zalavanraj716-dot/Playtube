@@ -1269,7 +1269,8 @@ class MainActivity : AppCompatActivity() {
                 isLocalMiniHidden = false
                 isMusicMode = false
                 PlayBridge.updatePlayStateImmediate(false)
-                try { stopService(Intent(this, BackgroundPlayService::class.java)) } catch (_: Throwable) {}
+                try { startService(Intent(this@MainActivity, BackgroundPlayService::class.java).setAction(BackgroundPlayService.ACTION_STOP)) } catch (_: Throwable) {}
+                try { stopService(Intent(this@MainActivity, BackgroundPlayService::class.java)) } catch (_: Throwable) {}
                 localMiniBar.visibility = View.GONE
                 localMiniShadow.visibility = View.GONE
                 if (::localMusicPanel.isInitialized) {
