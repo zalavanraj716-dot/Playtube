@@ -1,4 +1,7 @@
 package com.example.playtube
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 import android.content.Context
 import android.media.MediaCodec
@@ -94,6 +97,25 @@ object FastNativeDownloader {
         )
     )
 
+    private val prefetchExec = Executors.newSingleThreadExecutor()
+    private val inFlightPrefetch = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    fun prefetchYouTubeAsync(videoId: String) {
+        if (videoId.length != 11) return
+        cache.get(videoId)?.let { c ->
+            if (System.currentTimeMillis() - c.fetchedAtMs < 8 * 60 * 1000L && c.streams.isNotEmpty()) return
+        }
+        if (!inFlightPrefetch.add(videoId)) return
+        prefetchExec.execute {
+            try {
+                resolveYouTube(videoId, forceRefresh = false)
+            } catch (_: Throwable) {
+            } finally {
+                inFlightPrefetch.remove(videoId)
+            }
+        }
+    }
+
     fun resolveYouTube(videoId: String, forceRefresh: Boolean = false): NativeResolvedMedia? {
         if (videoId.length != 11) return null
         if (!forceRefresh) {
@@ -106,7 +128,47 @@ object FastNativeDownloader {
         val hotProfiles = TempPatchManager.getHotClientProfiles().map { hp ->
             ClientProfile(name = hp.name, version = hp.version, clientId = hp.clientId, userAgent = hp.userAgent)
         }
-        for (prof in (hotProfiles + profiles)) {
+        // Deduplicate by client name so we never waste seconds querying the same client twice
+        val seenNames = HashSet<String>()
+        val uniqueProfiles = (hotProfiles + profiles).filter { seenNames.add(it.name) }
+
+        // Parallel race top 3 clients simultaneously — first valid stream wins (~0.5-1.2s!)
+        val fastBatch = uniqueProfiles.take(3)
+        if (fastBatch.isNotEmpty()) {
+            val winner = AtomicReference<NativeResolvedMedia?>(null)
+            val latch = CountDownLatch(fastBatch.size)
+            val racePool = Executors.newFixedThreadPool(fastBatch.size)
+            try {
+                for (prof in fastBatch) {
+                    racePool.execute {
+                        try {
+                            if (winner.get() == null) {
+                                val res = queryInnertube(videoId, prof)
+                                if (res != null && res.streams.isNotEmpty()) {
+                                    winner.compareAndSet(null, res)
+                                }
+                            }
+                        } catch (_: Throwable) {
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
+                }
+                val deadline = System.currentTimeMillis() + 3400L
+                while (winner.get() == null && latch.count > 0 && System.currentTimeMillis() < deadline) {
+                    latch.await(120L, TimeUnit.MILLISECONDS)
+                }
+            } finally {
+                racePool.shutdownNow()
+            }
+            winner.get()?.let { res ->
+                cache.put(videoId, res)
+                return res
+            }
+        }
+
+        // Fallback remaining profiles sequentially
+        for (prof in uniqueProfiles.drop(3)) {
             val res = queryInnertube(videoId, prof)
             if (res != null && res.streams.isNotEmpty()) {
                 cache.put(videoId, res)
@@ -121,8 +183,8 @@ object FastNativeDownloader {
         return try {
             val c = (URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 4200
-                readTimeout = 4800
+                connectTimeout = 2600
+                readTimeout = 3200
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("User-Agent", prof.userAgent)

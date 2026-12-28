@@ -309,6 +309,41 @@ object PlayerJsBuilder {
             };
             window.__ptInitSeekbarFix();
 
+            window.__ptKillChrome = function() {
+                try {
+                    var inShorts = location.pathname.indexOf('/shorts/') === 0;
+                    if (!inShorts) {
+                        document.documentElement.classList.add('pt-player-only');
+                    }
+                    document.querySelectorAll('ytm-mobile-topbar-renderer, ytm-header-bar, .mobile-topbar-header, #header-bar, header, header[role="banner"], ytm-app-banner, .open-app-button, .ytp-unmute, .ytp-unmute-inner, .ytm-unmute-button, button.ytp-unmute, .ytm-mute-button').forEach(function(el) {
+                        el.style.setProperty('display', 'none', 'important');
+                        el.style.setProperty('height', '0px', 'important');
+                        el.style.setProperty('visibility', 'hidden', 'important');
+                        el.style.setProperty('opacity', '0', 'important');
+                        el.style.setProperty('pointer-events', 'none', 'important');
+                    });
+                    var v = document.querySelector('video');
+                    if (v && v.muted && !window.__ptUserMuted && window.__ptUnmuteOnce) {
+                        window.__ptUnmuteOnce(false);
+                    }
+                } catch(e) {}
+            };
+            if (!window.__ptKillObs && typeof MutationObserver !== 'undefined') {
+                try {
+                    window.__ptKillObs = new MutationObserver(function() {
+                        if (window.__ptKillTimer) return;
+                        window.__ptKillTimer = setTimeout(function() {
+                            window.__ptKillTimer = null;
+                            window.__ptKillChrome();
+                        }, 60);
+                    });
+                    if (document.documentElement) {
+                        window.__ptKillObs.observe(document.documentElement, { childList: true, subtree: true });
+                    }
+                    window.__ptKillChrome();
+                } catch(e) {}
+            }
+
             window.__ptResyncUi = function(hideOverlay) {
                 try {
                     document.querySelectorAll('ytm-mobile-topbar-renderer, ytm-header-bar, .mobile-topbar-header, #header-bar, header[role="banner"], ytm-app-banner, .ytp-unmute, .ytm-unmute-button, .ytp-unmute-inner').forEach(function(el) {

@@ -26,9 +26,7 @@ def find_release_apk():
     )
     release_apks = [p for p in candidates if "unsigned" not in os.path.basename(p).lower()]
     if not release_apks:
-        raise FileNotFoundError("Only unsigned APKs found — signed release APK required for Delta updates")
-    if not release_apks:
-        raise FileNotFoundError("No release APK found under app/build/outputs/apk/")
+        raise FileNotFoundError("Signed release APK not found under app/build/outputs/apk/")
     return release_apks[0]
 
 
@@ -62,7 +60,8 @@ def parse_zip_raw_entries(data: bytes):
 
 
 def read_gradle_version():
-    vc = int(os.environ.get("GITHUB_RUN_NUMBER", "1") or "1")
+    run_n = int(os.environ.get("GITHUB_RUN_NUMBER", "1") or "1")
+    vc = 100 + run_n
     vn = f"1.0.{vc}"
     for gf in ("app/build.gradle.kts", "app/build.gradle"):
         if os.path.exists(gf):
@@ -75,7 +74,7 @@ def read_gradle_version():
             if m_vn and "${" not in m_vn.group(1):
                 vn = m_vn.group(1)
             else:
-                vn = f"4.{vc}"
+                vn = f"4.{run_n}"
             break
     return vc, vn
 

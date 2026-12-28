@@ -429,7 +429,9 @@ class NativeVideoControlsOverlay(
     private val onOpenSettings: () -> Unit,
     private val onToggleFullscreen: () -> Unit,
     private val onOpenCast: () -> Unit = {},
-    private val onSetSpeed: (Float) -> Unit = {}
+    private val onSetSpeed: (Float) -> Unit = {},
+    private val onSwipeFullscreen: (Boolean) -> Unit = {},
+    private val onPanDelta: (Float, Float) -> Unit = { _, _ -> }
 ) : FrameLayout(ctx) {
 
     private data class StoryboardLevel(
@@ -491,11 +493,15 @@ class NativeVideoControlsOverlay(
 
     private var downX = 0f
     private var downY = 0f
-    private var gestureMode = 0 // 0=none, 1=brightness, 2=volume, 3=fullscreenSwipe, 4=speed2x
-    private var startBrightness = 0.5f
-    private var startVolIdx = 0
-    private var maxVolIdx = 15
+    private var lastPanX = 0f
+    private var lastPanY = 0f
+    private var zoomLevelNow = 0
+    private var gestureMode = 0 // 0=none, 3=verticalSwipe(FS/Popup), 4=speed2x, 5=panZoom
     private var swipeHandled = false
+
+    fun setZoomLevel(level: Int) {
+        zoomLevelNow = level.coerceIn(0, 3)
+    }
 
     private val autoHideRunnable = Runnable {
         if (isPlayingNow && !userScrubbing) setControlsVisible(false)
@@ -533,9 +539,9 @@ class NativeVideoControlsOverlay(
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.parseColor("#800C1018"),
-                    Color.parseColor("#2A0C1018"),
-                    Color.parseColor("#9C0C1018")
+                    Color.parseColor("#4D0C1018"),
+                    Color.parseColor("#120C1018"),
+                    Color.parseColor("#660C1018")
                 )
             )
             visibility = View.GONE
@@ -552,7 +558,7 @@ class NativeVideoControlsOverlay(
         }
         fun makeTopBtnBg(active: Boolean) = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (active) Color.parseColor("#E65B63F6") else Color.parseColor("#78141924"))
+            setColor(if (active) Color.parseColor("#E65B63F6") else Color.parseColor("#44141924"))
             setStroke(dp(1), Color.parseColor(if (active) "#CCFFFFFF" else "#24FFFFFF"))
         }
         fun makeMatteOverlayBtn(size: Int, onClick: (ImageView) -> Unit) = ImageView(ctx).apply {
@@ -650,7 +656,7 @@ class NativeVideoControlsOverlay(
             setPadding(dp(8), dp(3), dp(8), dp(3))
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#78111620"))
+                setColor(Color.parseColor("#4C111620"))
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
@@ -660,7 +666,7 @@ class NativeVideoControlsOverlay(
             setImageDrawable(UiIcons.fullscreen(dp(17), Color.WHITE))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#78141924"))
+                setColor(Color.parseColor("#44141924"))
                 setStroke(dp(1), Color.parseColor("#24FFFFFF"))
             }
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
@@ -788,11 +794,11 @@ class NativeVideoControlsOverlay(
         addView(gesturePill)
         addView(speed2xPill)
 
-        // Complete YouTube Gesture Engine:
-        // - Single Tap: Toggle controls
-        // - Double Tap Left/Right: Cumulative -10s / +10s
+        // Complete YouTube Gesture Engine (NO Brightness/Volume):
+        // - Single Tap: Toggle controls | Double Tap Left/Right: Cumulative -10s/+10s
         // - Press & Hold (380ms): 2x Speed
-        // - Vertical Swipe Left: Brightness | Right: Volume | Center: Fullscreen toggle
+        // - Swipe Up: Enter Fullscreen | Swipe Down: Exit Fullscreen or Enter Floating Popup
+        // - 1-Finger Drag when Zoomed (1.6x / 2.3x): Smooth Video Pan!
         setOnTouchListener { _, ev ->
             if (ev.pointerCount >= 2) {
                 cancelHold2x()
@@ -803,13 +809,10 @@ class NativeVideoControlsOverlay(
                 MotionEvent.ACTION_DOWN -> {
                     downX = ev.x
                     downY = ev.y
+                    lastPanX = ev.x
+                    lastPanY = ev.y
                     gestureMode = 0
                     swipeHandled = false
-                    val act = context as? Activity
-                    startBrightness = act?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: 0.5f
-                    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                    maxVolIdx = am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
-                    startVolIdx = am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 5
                     handler.removeCallbacks(hold2xRunnable)
                     handler.postDelayed(hold2xRunnable, 380L)
                     true
@@ -817,41 +820,29 @@ class NativeVideoControlsOverlay(
                 MotionEvent.ACTION_MOVE -> {
                     val dx = ev.x - downX
                     val dy = ev.y - downY
-                    val slop = dp(16).toFloat()
+                    val slop = dp(15).toFloat()
                     if (gestureMode == 0 && (abs(dx) > slop || abs(dy) > slop)) {
                         handler.removeCallbacks(hold2xRunnable)
-                        if (abs(dy) > abs(dx) * 1.25f) {
-                            val w = width.coerceAtLeast(1).toFloat()
-                            gestureMode = when {
-                                downX < w * 0.34f -> 1 // Left: Brightness
-                                downX > w * 0.66f -> 2 // Right: Volume
-                                else -> 3              // Center: Fullscreen swipe
-                            }
+                        gestureMode = if (zoomLevelNow >= 2) {
+                            5 // 1-finger Pan while deep-zoomed
+                        } else if (abs(dy) > abs(dx) * 1.2f) {
+                            3 // YouTube Swipe Up (Fullscreen) / Swipe Down (Normal/Popup)
+                        } else {
+                            0
                         }
                     }
                     when (gestureMode) {
-                        1 -> {
-                            val delta = (-dy / (height.coerceAtLeast(1) * 0.75f))
-                            val nb = (startBrightness + delta).coerceIn(0.02f, 1f)
-                            (context as? Activity)?.window?.let { win ->
-                                val lp = win.attributes
-                                lp.screenBrightness = nb
-                                win.attributes = lp
-                            }
-                            showGesturePill("☀ ${(nb * 100).toInt()}%", 0f, -dp(8).toFloat())
-                        }
-                        2 -> {
-                            val delta = (-dy / (height.coerceAtLeast(1) * 0.70f)) * maxVolIdx
-                            val nv = (startVolIdx + delta).toInt().coerceIn(0, maxVolIdx)
-                            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                            try { am?.setStreamVolume(AudioManager.STREAM_MUSIC, nv, 0) } catch (_: Throwable) {}
-                            val pct = ((nv * 100f) / maxVolIdx).toInt().coerceIn(0, 100)
-                            showGesturePill("🔊 $pct%", 0f, -dp(8).toFloat())
+                        5 -> {
+                            val stepX = ev.x - lastPanX
+                            val stepY = ev.y - lastPanY
+                            lastPanX = ev.x
+                            lastPanY = ev.y
+                            onPanDelta(stepX, stepY)
                         }
                         3 -> {
-                            if (!swipeHandled && abs(dy) > dp(58)) {
+                            if (!swipeHandled && abs(dy) > dp(52)) {
                                 swipeHandled = true
-                                onToggleFullscreen()
+                                onSwipeFullscreen(dy < 0f)
                             }
                         }
                     }
@@ -940,7 +931,7 @@ class NativeVideoControlsOverlay(
         captionsActive = active
         btnCc.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (active) Color.parseColor("#E65B63F6") else Color.parseColor("#78141924"))
+            setColor(if (active) Color.parseColor("#E65B63F6") else Color.parseColor("#44141924"))
             setStroke(dp(1), Color.parseColor(if (active) "#CCFFFFFF" else "#24FFFFFF"))
         }
     }

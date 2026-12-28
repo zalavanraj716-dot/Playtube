@@ -618,8 +618,8 @@ class ObsidianSquigglySeekBar(ctx: Context) : View(ctx) {
         thumbHaloPaint.color = Color.argb(if (isDragging) 128 else 88, Color.red(headColor), Color.green(headColor), Color.blue(headColor))
         canvas.drawCircle(thumbX, cy, if (isDragging) dpF(17.5f) else dpF(13.5f), thumbHaloPaint)
 
-        val pillW = if (isDragging) dpF(9.5f) else dpF(7.8f)
-        val pillH = if (isDragging) dpF(23f) else dpF(19.5f)
+        val pillW = if (isDragging) dpF(14f) else dpF(7.8f)
+        val pillH = if (isDragging) dpF(14f) else dpF(19.5f)
         thumbPaint.color = if (isDarkTheme) Color.WHITE else Color.WHITE
         thumbRect.set(thumbX - pillW / 2f, cy - pillH / 2f, thumbX + pillW / 2f, cy + pillH / 2f)
         canvas.drawRoundRect(thumbRect, pillW, pillW, thumbPaint)

@@ -2185,8 +2185,9 @@ class MusicModeView(
         btnPrev = makeIconBtn(52) { IconMicroAnim.skipNudge(it, false); onPrev() }
         btnPlayPause = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(AppIcons.pause(dp(26)))
-            layoutParams = LinearLayout.LayoutParams(dp(68), dp(68)).apply { setMargins(dp(12), 0, dp(12), 0) }
+            setImageDrawable(AppIcons.pause(dp(28), Color.WHITE))
+            elevation = dp(8).toFloat()
+            layoutParams = LinearLayout.LayoutParams(dp(66), dp(66)).apply { setMargins(dp(12), 0, dp(12), 0) }
             AppTheme.attachBounce(this); setOnClickListener { IconMicroAnim.playPausePop(this); onPlayPause() }
         }
         btnNext = makeIconBtn(52) { IconMicroAnim.skipNudge(it, true); onNext() }
@@ -2307,7 +2308,7 @@ class MusicModeView(
         val p = AppTheme.of(context)
         val pal = meshBg.getPaletteColors()
         val cornerPx = if (playing) dp(21).toFloat() else dp(34).toFloat()
-        btnPlayPause.background = NeumorphStyle.accentRingOval(AppTheme.of(context).isDark)
+        btnPlayPause.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#6B72FF"), Color.parseColor("#4F56E8"))).apply { shape = GradientDrawable.OVAL }
         PremiumGlass.apply3d(btnPlayPause, 10f, p.isDark)
         btnPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(26), NeumorphStyle.accentColor(AppTheme.of(context).isDark)) else AppIcons.play(dp(26), NeumorphStyle.accentColor(AppTheme.of(context).isDark)))
     }

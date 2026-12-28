@@ -1,4 +1,7 @@
 package com.example.playtube
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
 
 import android.app.AlertDialog
 import android.app.Dialog
@@ -48,6 +51,8 @@ data class DialTvDevice(
 object TvCastManager {
     private const val PREF = "playtube_tv_cast"
     private const val KEY_LAST_IP = "last_tv_ip"
+    private const val KEY_LOUNGE_SCREEN_ID = "yt_lounge_screen_id"
+    private const val KEY_LOUNGE_SCREEN_NAME = "yt_lounge_screen_name"
     private val exec = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -303,19 +308,54 @@ object TvCastManager {
                 .show()
         })
 
-        // Option 2: Link with TV Code (YouTube TV official pairing)
+        // Saved YouTube TV (Direct 1-Tap Lounge Cast!)
+        val savedScreenId = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_LOUNGE_SCREEN_ID, "").orEmpty()
+        val savedScreenName = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_LOUNGE_SCREEN_NAME, "Paired YouTube TV").orEmpty()
+        if (savedScreenId.isNotBlank()) {
+            root.addView(makeOptionRow(
+                title = "Cast to $savedScreenName",
+                subtitle = "1-Tap Direct Cast to TV YouTube App",
+                tag = "Play",
+                icon = castIcon(dp(18), accent)
+            ) {
+                Toast.makeText(ctx, "Casting to $savedScreenName...", Toast.LENGTH_SHORT).show()
+                castViaYoutubeLounge(savedScreenId, videoId, posSec) { ok, msg ->
+                    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                    if (ok && dialog.isShowing) dialog.dismiss()
+                }
+            })
+        }
+
+        // Option 2: Link with TV Code (Direct In-App YouTube TV Lounge Pairing!)
         root.addView(makeOptionRow(
-            title = "Link with TV Code",
+            title = "Link with TV Code (YouTube TV)",
             subtitle = "On TV YouTube: Settings → Link with TV code",
             tag = "Pair",
             icon = AppIcons.settings(dp(17), accent)
         ) {
-            try {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/pair")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                dialog.dismiss()
-            } catch (_: Throwable) {
-                Toast.makeText(ctx, "Could not open browser for TV pairing", Toast.LENGTH_SHORT).show()
+            val codeInput = EditText(ctx).apply {
+                hint = "Enter 12-digit TV code (e.g. 123 456 789 012)"
+                inputType = InputType.TYPE_CLASS_PHONE
+                setPadding(dp(16), dp(12), dp(16), dp(12))
             }
+            AlertDialog.Builder(ctx)
+                .setTitle("Link with TV YouTube")
+                .setMessage("Open YouTube on your TV → Settings → Link with TV code, then type the code here:")
+                .setView(codeInput)
+                .setPositiveButton("Connect & Cast") { _, _ ->
+                    val cleanCode = codeInput.text.toString().replace(Regex("[^0-9]"), "")
+                    if (cleanCode.length < 9) {
+                        Toast.makeText(ctx, "Enter valid 12-digit TV code", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    Toast.makeText(ctx, "Pairing with TV YouTube...", Toast.LENGTH_SHORT).show()
+                    pairAndCastLoungeCode(ctx, cleanCode, videoId, posSec) { ok, msg ->
+                        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                        if (ok && dialog.isShowing) dialog.dismiss()
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         })
 
         // Option 3: Wireless Screencast / Smart View
@@ -537,6 +577,121 @@ object TvCastManager {
             } finally {
                 conn?.disconnect()
             }
+        }
+    }
+
+    private fun pairAndCastLoungeCode(ctx: Context, code: String, videoId: String, posSec: Long, onDone: (Boolean, String) -> Unit) {
+        val appCtx = ctx.applicationContext
+        exec.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                val u = URL("https://www.youtube.com/api/lounge/pairing/get_screen?pairing_code=${URLEncoder.encode(code, "UTF-8")}")
+                conn = (u.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000; readTimeout = 6000
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+                }
+                if (conn.responseCode !in 200..299) {
+                    mainHandler.post { onDone(false, "Invalid or expired TV code (HTTP ${conn.responseCode})") }
+                    return@execute
+                }
+                val raw = conn.inputStream.bufferedReader().use { it.readText() }
+                val root = JSONObject(raw)
+                val screen = root.optJSONObject("screen")
+                val screenId = screen?.optString("screenId").orEmpty()
+                val screenName = screen?.optString("name").orEmpty().ifBlank { "YouTube TV" }
+                val loungeToken = screen?.optString("loungeToken").orEmpty()
+                if (screenId.isBlank()) {
+                    mainHandler.post { onDone(false, "TV code not recognized — refresh code on TV YouTube") }
+                    return@execute
+                }
+                appCtx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+                    .putString(KEY_LOUNGE_SCREEN_ID, screenId)
+                    .putString(KEY_LOUNGE_SCREEN_NAME, screenName)
+                    .apply()
+                if (loungeToken.isNotBlank()) {
+                    sendLoungePlay(loungeToken, videoId, posSec, screenName, onDone)
+                } else {
+                    castViaYoutubeLounge(screenId, videoId, posSec, onDone)
+                }
+            } catch (t: Throwable) {
+                mainHandler.post { onDone(false, "TV pairing error (${t.javaClass.simpleName})") }
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
+
+    private fun castViaYoutubeLounge(screenId: String, videoId: String, posSec: Long, onDone: (Boolean, String) -> Unit) {
+        exec.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                val u = URL("https://www.youtube.com/api/lounge/pairing/get_lounge_token_batch")
+                conn = (u.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; doOutput = true
+                    connectTimeout = 5000; readTimeout = 6000
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+                }
+                val body = "screen_ids=${URLEncoder.encode(screenId, "UTF-8")}"
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode !in 200..299) {
+                    mainHandler.post { onDone(false, "TV session expired — re-link TV code") }
+                    return@execute
+                }
+                val raw = conn.inputStream.bufferedReader().use { it.readText() }
+                val arr = JSONObject(raw).optJSONArray("screens")
+                val obj = if (arr != null && arr.length() > 0) arr.optJSONObject(0) else null
+                val token = obj?.optString("loungeToken").orEmpty()
+                if (token.isBlank()) {
+                    mainHandler.post { onDone(false, "Could not get TV token — open YouTube on TV") }
+                    return@execute
+                }
+                sendLoungePlay(token, videoId, posSec, "TV YouTube", onDone)
+            } catch (t: Throwable) {
+                mainHandler.post { onDone(false, "TV cast error (${t.javaClass.simpleName})") }
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
+
+    private fun sendLoungePlay(loungeToken: String, videoId: String, posSec: Long, tvName: String, onDone: (Boolean, String) -> Unit) {
+        var c1: HttpURLConnection? = null
+        var c2: HttpURLConnection? = null
+        try {
+            val baseParams = "device=REMOTE_CONTROL&id=playtube_remote_1&name=PlayTube&mdx-version=3&loungeIdToken=${URLEncoder.encode(loungeToken, "UTF-8")}&VER=8&v=2&RID=1337&CVER=1"
+            c1 = (URL("https://www.youtube.com/api/lounge/bc/bind?$baseParams").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true
+                connectTimeout = 5000; readTimeout = 6000
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            }
+            c1.outputStream.use { it.write("count=0".toByteArray(Charsets.UTF_8)) }
+            val resp1 = c1.inputStream.bufferedReader().use { it.readText() }
+            val sid = Regex("\\[\"c\",\"([^\"]+)\"").find(resp1)?.groupValues?.get(1).orEmpty()
+            val gsid = Regex("\\[\"S\",\"([^\"]+)\"").find(resp1)?.groupValues?.get(1).orEmpty()
+            if (sid.isBlank()) {
+                mainHandler.post { onDone(false, "Open YouTube app on TV first, then tap Cast again") }
+                return
+            }
+            val bindUrl = "https://www.youtube.com/api/lounge/bc/bind?$baseParams&SID=${URLEncoder.encode(sid, "UTF-8")}" +
+                (if (gsid.isNotBlank()) "&gsessionid=${URLEncoder.encode(gsid, "UTF-8")}" else "") + "&AID=0&ofs=1"
+            c2 = (URL(bindUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true
+                connectTimeout = 5000; readTimeout = 6000
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            }
+            val cmd = "count=1&ofs=0&req0__sc=setPlaylist&req0_videoId=${URLEncoder.encode(videoId, "UTF-8")}&req0_currentTime=${posSec.coerceAtLeast(0L)}"
+            c2.outputStream.use { it.write(cmd.toByteArray(Charsets.UTF_8)) }
+            val code = c2.responseCode
+            if (code in 200..299) {
+                mainHandler.post { onDone(true, "Playing on $tvName ✓") }
+            } else {
+                mainHandler.post { onDone(false, "TV rejected video (HTTP $code)") }
+            }
+        } catch (t: Throwable) {
+            mainHandler.post { onDone(false, "Lounge cast failed (${t.javaClass.simpleName})") }
+        } finally {
+            c1?.disconnect(); c2?.disconnect()
         }
     }
 }

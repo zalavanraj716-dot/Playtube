@@ -431,7 +431,7 @@ object MusicFoldersSheet {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(14))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
+            background = NeumorphStyle.raised(dp(26).toFloat(), p.isDark)
         }
 
         val hdr = LinearLayout(ctx).apply {
@@ -490,9 +490,9 @@ object MusicFoldersSheet {
                     val fg = if (active) p.chipSelText else p.textPrimary
                     val subFg = if (active) p.chipSelText else p.textSecondary
                     row.background = if (active) {
-                        GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+                        NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
                     } else {
-                        PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
+                        NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
                     }
                     folderIcon.setImageDrawable(UiIcons.folder(dp(16), fg))
                     nameTv.setTextColor(fg)
@@ -538,6 +538,7 @@ object MusicFoldersSheet {
         root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
+        NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
         dialog.setOnDismissListener { onDismiss() }
         dialog.show()
         root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
@@ -559,7 +560,7 @@ object LocalQueueSheet {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(14))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
+            background = NeumorphStyle.raised(dp(26).toFloat(), p.isDark)
         }
         val hdr = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -582,7 +583,7 @@ object LocalQueueSheet {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(7), dp(8), dp(7))
                 background = if (active) {
-                    GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+                    NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
                 } else {
                     PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(13).toFloat(), dp(1), p.isDark)
                 }
@@ -618,6 +619,7 @@ object LocalQueueSheet {
         root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
+        NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
         dialog.show()
         root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
@@ -1023,12 +1025,9 @@ class LocalMusicAdapter(
         val isActive = (song.id == playingSongId)
 
         holder.card.background = if (isActive) {
-            PremiumGlass.rect(
-                if (p.isDark) Color.parseColor("#426366F1") else Color.parseColor("#2A6366F1"),
-                p.cardBot, Color.parseColor("#AA8B7BFF"), dp(17).toFloat(), dp(1), p.isDark
-            )
+            NeumorphStyle.chipSelected(dp(17).toFloat(), p.isDark)
         } else {
-            PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(17).toFloat(), dp(1), p.isDark)
+            NeumorphStyle.raised(dp(17).toFloat(), p.isDark)
         }
 
         holder.artBox.setBackgroundColor(if (p.isDark) Color.parseColor("#1D2030") else Color.parseColor("#E3E9F5"))
@@ -1038,7 +1037,7 @@ class LocalMusicAdapter(
         holder.eqBars.active = isActive && isPlaybackActive
 
         holder.titleTv.text = song.title
-        holder.titleTv.setTextColor(if (isActive) Color.parseColor("#FF4D6D") else p.textPrimary)
+        holder.titleTv.setTextColor(if (isActive) NeumorphStyle.accentColor(p.isDark) else p.textPrimary)
         val extTag = song.displayName.substringAfterLast('.', "").uppercase(Locale.US).take(4)
         val badge = if (extTag.isNotBlank()) " • $extTag" else ""
         holder.subTv.text = "${song.artist}  •  ${formatDur(song.durationMs)}$badge"
@@ -1446,7 +1445,7 @@ class LocalMusicPanelView(
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(14))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
+            background = NeumorphStyle.raised(dp(26).toFloat(), p.isDark)
         }
         root.addView(TextView(context).apply {
             text = song.title; textSize = 13.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
@@ -1462,7 +1461,7 @@ class LocalMusicPanelView(
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+                background = NeumorphStyle.raised(dp(14).toFloat(), p.isDark)
                 PremiumGlass.apply3d(this, 4f, p.isDark)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
                 AppTheme.attachBounce(this)
@@ -1524,7 +1523,7 @@ class LocalMusicPanelView(
                 val cr = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(16), dp(15), dp(16), dp(16))
-                    background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
+                    background = NeumorphStyle.raised(dp(26).toFloat(), p.isDark)
                 }
                 cr.addView(TextView(context).apply {
                     text = "Delete Song?"; textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
@@ -1539,7 +1538,7 @@ class LocalMusicPanelView(
                 val bCancel = TextView(context).apply {
                     text = "Cancel"; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
                     gravity = Gravity.CENTER; setPadding(dp(12), dp(9), dp(12), dp(9))
-                    background = PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
+                    background = NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
                     AppTheme.attachBounce(this); setOnClickListener { confirm.dismiss() }
                 }
@@ -1567,6 +1566,7 @@ class LocalMusicPanelView(
         root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(context, dialog.window)
+        NeumorphStyle.applyPopupBlur(context, dialog.window, bottomSheet = true)
         dialog.show()
         root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
@@ -1634,9 +1634,9 @@ class LocalMusicPanelView(
             val sel = (mode == activeSortMode)
             tv.setTextColor(if (sel) p.chipSelText else p.textPrimary)
             tv.background = if (sel) {
-                GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(p.chipSelBg) }
+                NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
             } else {
-                PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
+                NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
             }
         }
     }
@@ -1698,7 +1698,7 @@ class LocalMusicPanelView(
         refreshSubTabUi()
         val p = AppTheme.of(context)
         setBackgroundColor(p.bg)
-        heroCard.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
+        heroCard.background = NeumorphStyle.raised(dp(22).toFloat(), p.isDark)
         titleTv.setTextColor(p.textPrimary)
         countTv.setTextColor(p.textSecondary)
         PremiumGlass.apply3d(heroCard, 7f, p.isDark)
@@ -1722,12 +1722,12 @@ class LocalMusicPanelView(
             UiIcons.shuffle(dp(14), p.textPrimary),
             "Shuffle",
             p.textPrimary,
-            PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(15).toFloat(), dp(1), p.isDark)
+            NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
         )
 
         filterInput.setTextColor(p.textPrimary)
         filterInput.setHintTextColor(p.textMuted)
-        filterInput.background = PremiumGlass.rect(p.inputBg, p.inputBg, p.chipStroke, dp(16).toFloat(), dp(1), p.isDark)
+        filterInput.background = NeumorphStyle.inset(dp(16).toFloat(), p.isDark)
         refreshChipStyles()
         emptyMsgTv.setTextColor(p.textSecondary)
         btnGrantPerm.update(

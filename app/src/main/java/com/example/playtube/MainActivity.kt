@@ -692,13 +692,38 @@ class MainActivity : AppCompatActivity() {
         applyFullscreenZoomLevel(if (zoomed) 1 else 0)
     }
 
-    private fun applyFullscreenZoomLevel(level: Int) {
-        val fill = if (level >= 1) "true" else "false"
-        val deep = if (level >= 2) "true" else "false"
+    private var currentZoomLevel = 0
+    private var videoPanX = 0f
+    private var videoPanY = 0f
+
+    private fun applyZoomPanToWeb() {
+        val scale = when (currentZoomLevel) {
+            2 -> 1.60f
+            3 -> 2.30f
+            else -> 1.0f
+        }
+        val fill = if (currentZoomLevel >= 1) "true" else "false"
+        val deep = if (currentZoomLevel >= 2) "true" else "false"
+        val px = videoPanX
+        val py = videoPanY
         playerWebView.evaluateJavascript(
-            "(function(){var d=document.documentElement.classList;d.toggle('pt-zoom-fill',$fill);d.toggle('pt-zoom-deep',$deep);window.dispatchEvent(new Event('resize'));})();",
+            "(function(){var d=document.documentElement.classList;d.toggle('pt-zoom-fill',$fill);d.toggle('pt-zoom-deep',$deep);" +
+                "document.querySelectorAll('video,.html5-main-video').forEach(function(v){" +
+                "if($currentZoomLevel>=2){v.style.setProperty('object-fit','cover','important');v.style.setProperty('transform','translate(${px}px,${py}px) scale($scale)','important');}" +
+                "else{v.style.removeProperty('transform');v.style.removeProperty('object-fit');}" +
+                "});window.dispatchEvent(new Event('resize'));})();",
             null
         )
+    }
+
+    private fun applyFullscreenZoomLevel(level: Int) {
+        currentZoomLevel = level.coerceIn(0, 3)
+        if (currentZoomLevel < 2) {
+            videoPanX = 0f
+            videoPanY = 0f
+        }
+        if (::nativeVideoControls.isInitialized) nativeVideoControls.setZoomLevel(currentZoomLevel)
+        applyZoomPanToWeb()
     }
 
     private fun openAppSettingsSheet() {
@@ -2488,6 +2513,7 @@ private fun openSearchOverlay() {
                                 currentWatchVid = videoId
                                 if (::nativeVideoControls.isInitialized) nativeVideoControls.setCaptionsActive(false)
                                 fsGestures?.resetZoom()
+                                FastNativeDownloader.prefetchYouTubeAsync(videoId)
                                 expectedWatchVid = videoId
                                 currentWatchItem = VideoItem(
                                     id = videoId,
@@ -2775,6 +2801,31 @@ private fun openSearchOverlay() {
             },
             onSetSpeed = { spd ->
                 playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){try{v.playbackRate=$spd;}catch(e){}}})();", null)
+            },
+            onSwipeFullscreen = { enterFs ->
+                if (enterFs) {
+                    if (!isNativeFullscreen) {
+                        toggleNativeFullscreen(true)
+                        syncNativeVideoControlsLayout()
+                    }
+                } else {
+                    if (isNativeFullscreen) {
+                        toggleNativeFullscreen(false)
+                        syncNativeVideoControlsLayout()
+                    } else if (::btnWatchMinimize.isInitialized) {
+                        btnWatchMinimize.performClick()
+                    }
+                }
+            },
+            onPanDelta = { dx, dy ->
+                if (currentZoomLevel >= 2) {
+                    val scale = if (currentZoomLevel >= 3) 2.30f else 1.60f
+                    val maxX = (rootW() * (scale - 1f) * 0.45f).coerceAtLeast(dp(60).toFloat())
+                    val maxY = (rootH() * (scale - 1f) * 0.45f).coerceAtLeast(dp(60).toFloat())
+                    videoPanX = (videoPanX + dx * 0.85f).coerceIn(-maxX, maxX)
+                    videoPanY = (videoPanY + dy * 0.85f).coerceIn(-maxY, maxY)
+                    applyZoomPanToWeb()
+                }
             },
             onToggleFullscreen = {
                 toggleNativeFullscreen(!isNativeFullscreen)

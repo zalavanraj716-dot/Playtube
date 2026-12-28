@@ -126,20 +126,20 @@ class FullscreenGestureController(
         }
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             factor *= detector.scaleFactor
-            if (!steppedThisPinch && factor > 1.10f && zoomLevel < 2) {
+            if (!steppedThisPinch && factor > 1.09f && zoomLevel < 3) {
                 zoomLevel += 1
                 isZoomed = zoomLevel > 0
                 steppedThisPinch = true
                 onZoomChanged(isZoomed)
                 onZoomLevelChanged?.invoke(zoomLevel)
-                showHud(if (zoomLevel == 1) "Fit to screen" else "Zoomed 1.4x")
-            } else if (!steppedThisPinch && factor < 0.90f && zoomLevel > 0) {
+                showHud(when (zoomLevel) { 1 -> "Fit to screen"; 2 -> "Zoomed 1.6x"; else -> "Zoomed 2.3x" })
+            } else if (!steppedThisPinch && factor < 0.91f && zoomLevel > 0) {
                 zoomLevel -= 1
                 isZoomed = zoomLevel > 0
                 steppedThisPinch = true
                 onZoomChanged(isZoomed)
                 onZoomLevelChanged?.invoke(zoomLevel)
-                showHud(if (zoomLevel == 1) "Fit to screen" else "Original")
+                showHud(when (zoomLevel) { 2 -> "Zoomed 1.6x"; 1 -> "Fit to screen"; else -> "Original" })
             }
             return true
         }
@@ -264,7 +264,7 @@ object PlayTubeSettingsSheet {
                 background = if (active) {
                     NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
                 } else {
-                    AppTheme.glassRect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1))
+                    NeumorphStyle.raised(dp(14).toFloat(), p.isDark)
                 }
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
                 addView(ImageView(ctx).apply {
@@ -332,8 +332,8 @@ object PlayTubeSettingsSheet {
             qualBtns.forEach { (k, tv) ->
                 val sel = k == cur
                 tv.setTextColor(if (sel) p.chipSelText else p.textPrimary)
-                tv.background = if (sel) GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(p.chipSelBg) }
-                else AppTheme.glassRect(p.chipTop, p.chipBot, p.chipStroke, dp(11).toFloat(), dp(1))
+                tv.background = if (sel) NeumorphStyle.chipSelected(dp(11).toFloat(), p.isDark)
+                else NeumorphStyle.raised(dp(11).toFloat(), p.isDark)
             }
         }
         qualOpts.forEach { (code, label) ->
@@ -359,8 +359,8 @@ object PlayTubeSettingsSheet {
             sleepBtns.forEach { (m, tv) ->
                 val sel = m == cur
                 tv.setTextColor(if (sel) p.chipSelText else p.textPrimary)
-                tv.background = if (sel) GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(p.chipSelBg) }
-                else AppTheme.glassRect(p.chipTop, p.chipBot, p.chipStroke, dp(11).toFloat(), dp(1))
+                tv.background = if (sel) NeumorphStyle.chipSelected(dp(11).toFloat(), p.isDark)
+                else NeumorphStyle.raised(dp(11).toFloat(), p.isDark)
             }
         }
         sleepOpts.forEach { (mins, label) ->

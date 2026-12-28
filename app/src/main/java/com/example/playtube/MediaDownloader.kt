@@ -1,4 +1,6 @@
 package com.example.playtube
+import android.app.PendingIntent
+import android.content.Intent
 
 import android.app.Dialog
 import android.app.NotificationChannel
@@ -1050,7 +1052,46 @@ object MediaDownloadManager {
                 .setOngoing(!done && !failed && !paused)
                 .setAutoCancel(done || failed || paused)
             if (speed.isNotBlank() && !done && !failed && !paused) b.setSubText(speed)
-            if (!done && !failed && !paused) b.setProgress(100, pct.coerceIn(0, 100), pct < 0)
+            if (!done && !failed && !paused) {
+                b.setProgress(100, pct.coerceIn(0, 100), pct < 0)
+                val pausePi = PendingIntent.getBroadcast(
+                    appCtx, notifId * 10 + 1,
+                    Intent(appCtx, DownloadActionReceiver::class.java).apply {
+                        action = DownloadActionReceiver.ACTION_PAUSE
+                        putExtra(DownloadActionReceiver.EXTRA_JOB_ID, notifId)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val cancelPi = PendingIntent.getBroadcast(
+                    appCtx, notifId * 10 + 2,
+                    Intent(appCtx, DownloadActionReceiver::class.java).apply {
+                        action = DownloadActionReceiver.ACTION_CANCEL
+                        putExtra(DownloadActionReceiver.EXTRA_JOB_ID, notifId)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                b.addAction(android.R.drawable.ic_media_pause, "Pause", pausePi)
+                b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelPi)
+            } else if (paused || failed) {
+                val resumePi = PendingIntent.getBroadcast(
+                    appCtx, notifId * 10 + 3,
+                    Intent(appCtx, DownloadActionReceiver::class.java).apply {
+                        action = DownloadActionReceiver.ACTION_RESUME
+                        putExtra(DownloadActionReceiver.EXTRA_JOB_ID, notifId)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val cancelPi = PendingIntent.getBroadcast(
+                    appCtx, notifId * 10 + 2,
+                    Intent(appCtx, DownloadActionReceiver::class.java).apply {
+                        action = DownloadActionReceiver.ACTION_CANCEL
+                        putExtra(DownloadActionReceiver.EXTRA_JOB_ID, notifId)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                b.addAction(android.R.drawable.ic_media_play, if (failed) "Retry" else "Resume", resumePi)
+                b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelPi)
+            }
             try { nm.notify(notifId, b.build()) } catch (_: Exception) {}
 
             DownloadProgressBus.publish(

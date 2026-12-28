@@ -642,6 +642,7 @@ class DownloadHubPanelView(
     }
 
     override fun onDetachedFromWindow() {
+        mainHandler.removeCallbacksAndMessages(null)
         DownloadProgressBus.removeListener(busListener)
         super.onDetachedFromWindow()
     }

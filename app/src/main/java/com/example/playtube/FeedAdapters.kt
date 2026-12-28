@@ -43,6 +43,14 @@ class VideoFeedAdapter(
     private var headerView: View? = null
     private var lastAnimatedPos = -1
 
+    init { setHasStableIds(true) }
+
+    override fun getItemId(position: Int): Long {
+        if (headerView != null && position == 0) return -1L
+        val idx = position - (if (headerView != null) 1 else 0)
+        return items.getOrNull(idx)?.id?.hashCode()?.toLong() ?: RecyclerView.NO_ID
+    }
+
     fun setHeaderView(v: View?) {
         headerView = v
         notifyDataSetChanged()
@@ -202,7 +210,7 @@ class VideoFeedAdapter(
         val ctx = h.card.context
         val p = AppTheme.palette(isDark)
         val item = items[idx]
-        h.card.background = AppTheme.glassRect(p.cardTop, p.cardBot, p.cardStroke, dp(ctx, 18).toFloat(), dp(ctx, 1))
+        h.card.background = NeumorphStyle.raised(dp(ctx, 18).toFloat(), isDark)
         h.thumbBox.setBackgroundColor(p.thumbBg)
         h.avatarBox.setBackgroundColor(p.avatarBg)
         h.avatarLetter.setTextColor(p.textPrimary)
@@ -214,6 +222,8 @@ class VideoFeedAdapter(
         h.avatarLetter.text = item.channel.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
         h.badge.visibility = if (item.duration.isNotBlank()) View.VISIBLE else View.GONE
         if (item.duration.isNotBlank()) h.badge.text = item.duration
+        if (h.thumb.tag != item.thumbUrl) h.thumb.setImageDrawable(null)
+        if (h.avatarImg.tag != item.channelThumbUrl) h.avatarImg.setImageDrawable(null)
         ThumbLoader.load(item.thumbUrl, h.thumb)
         ThumbLoader.load(item.channelThumbUrl, h.avatarImg)
         h.card.setOnClickListener { onClick(item) }
