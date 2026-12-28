@@ -147,12 +147,13 @@ object TouchSoundEngine {
         view.setTag(TAG_SOUND_TYPE, type)
     }
 
-    fun play(ctx: Context? = null, type: SoundType = SoundType.TAP, force: Boolean = false) {
+    fun play(ctx: Context? = null, type: SoundType = SoundType.TAP, force: Boolean = false, forcePreview: Boolean = false) {
         val c = ctx?.applicationContext ?: appCtx ?: return
         if (!initialized) init(c)
-        if (!force && !AppPrefs.isTouchSoundEnabled(c)) return
+        val forced = force || forcePreview
+        if (!forced && !AppPrefs.isTouchSoundEnabled(c)) return
         val now = SystemClock.uptimeMillis()
-        if (!force && now - lastPlayedMs < 58L) return
+        if (!forced && now - lastPlayedMs < 58L) return
         lastPlayedMs = now
         val sp = soundPool ?: return
         val sid = soundIds[type] ?: soundIds[SoundType.TAP] ?: return

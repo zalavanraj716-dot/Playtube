@@ -475,7 +475,6 @@ object PlayTubeSettingsSheet {
             btnOn.setOnClickListener {
                 AppPrefs.setTouchSoundEnabled(ctx, true); TouchSoundEngine.play(ctx, TouchSoundEngine.SoundType.TOGGLE_ON, force = true)
                 refreshSoundBtns()
-                TouchSoundEngine.play(ctx, forcePreview = true)
             }
             btnOff.setOnClickListener {
                 AppPrefs.setTouchSoundEnabled(ctx, false)

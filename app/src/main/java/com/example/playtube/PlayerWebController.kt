@@ -1219,7 +1219,7 @@ object VideoSettingsSheet {
         actRow.addView(makeIconChip(tsIc, if (tsOn) "Touch Sound" else "Sound Off", tsOn) {
             val next = !AppPrefs.isTouchSoundEnabled(ctx)
             AppPrefs.setTouchSoundEnabled(ctx, next)
-            if (next) TouchSoundEngine.play(ctx, forcePreview = true)
+            if (next) TouchSoundEngine.play(ctx, TouchSoundEngine.SoundType.TOGGLE_ON, force = true)
             Toast.makeText(ctx, if (next) "Touch Sound ON" else "Touch Sound OFF", Toast.LENGTH_SHORT).show()
             dialog.dismiss()
         })
