@@ -210,6 +210,9 @@ class VideoFeedAdapter(
         val ctx = h.card.context
         val p = AppTheme.palette(isDark)
         val item = items[idx]
+        h.card.animate().cancel()
+        h.card.scaleX = 1f; h.card.scaleY = 1f; h.card.alpha = 1f; h.card.translationX = 0f; h.card.translationY = 0f
+        PremiumGlass.apply3d(h.thumbBox, 6f, isDark)
         h.card.background = NeumorphStyle.raised(dp(ctx, 18).toFloat(), isDark)
         h.thumbBox.setBackgroundColor(p.thumbBg)
         h.avatarBox.setBackgroundColor(p.avatarBg)
@@ -225,7 +228,13 @@ class VideoFeedAdapter(
         if (h.thumb.tag != item.thumbUrl) h.thumb.setImageDrawable(null)
         if (h.avatarImg.tag != item.channelThumbUrl) h.avatarImg.setImageDrawable(null)
         ThumbLoader.load(item.thumbUrl, h.thumb)
-        ThumbLoader.load(item.channelThumbUrl, h.avatarImg)
+        if (item.channelThumbUrl.startsWith("http")) {
+            h.avatarImg.visibility = View.VISIBLE
+            ThumbLoader.load(item.channelThumbUrl, h.avatarImg)
+        } else {
+            h.avatarImg.visibility = View.GONE
+            h.avatarImg.setImageDrawable(null)
+        }
         h.card.setOnClickListener { onClick(item) }
         if (onMoreClick != null) {
             h.moreBtn.visibility = View.VISIBLE

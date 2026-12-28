@@ -256,6 +256,11 @@ class MainActivity : AppCompatActivity() {
     private var nextEndpoint = "browse"
     private var isLoadingMore = false
     private var feedRequestId = 0
+    private var userPullRefreshing = false
+    private val refreshSafetyRunnable = Runnable {
+        userPullRefreshing = false
+        if (::swipeRefresh.isInitialized) swipeRefresh.isRefreshing = false
+    }
     private val loadedFeedIds = HashSet<String>()
     private var infinitePageStep = 0
     private var loadMoreStartedAtMs = 0L
@@ -829,10 +834,10 @@ class MainActivity : AppCompatActivity() {
                 if (prevPos > 0) feedRecycler.scrollToPosition(prevPos)
             }
             val applyPortPad = {
-                val h = if (browseHeaderBox.height > 0) browseHeaderBox.height else dp(108)
+                val h = if (browseHeaderBox.height > 0) browseHeaderBox.height else dp(120)
                 feedRecycler.setPadding(0, h, 0, dp(74))
                 feedShimmer.setPadding(0, h, 0, 0)
-                swipeRefresh.setProgressViewOffset(false, h, h + dp(52))
+                swipeRefresh.setProgressViewOffset(true, h + dp(4), h + dp(66))
             }
             applyPortPad()
             browseHeaderBox.post { if (!isLandscapeNow()) applyPortPad() }
@@ -841,7 +846,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setFeedLoading(loading: Boolean) {
-        swipeRefresh.isRefreshing = loading && videoAdapter.itemCount > 0
+        if (!loading) {
+            userPullRefreshing = false
+            mainHandler.removeCallbacks(refreshSafetyRunnable)
+        }
+        swipeRefresh.isRefreshing = loading && (userPullRefreshing || videoAdapter.itemCount > 0)
         if (loading && videoAdapter.itemCount == 0) {
             feedShimmer.animate().cancel()
             feedShimmer.alpha = 1f
@@ -884,7 +893,9 @@ class MainActivity : AppCompatActivity() {
 
         swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            setColorSchemeColors(Color.RED, Color.parseColor("#6366F1"))
+            setColorSchemeColors(Color.parseColor("#5B63F6"), Color.parseColor("#FF3B5C"), Color.parseColor("#10B981"))
+            setSlingshotDistance(dp(84))
+            setDistanceToTriggerSync(dp(64))
         }
 
         val feedBox = FrameLayout(this).apply {
@@ -896,8 +907,7 @@ class MainActivity : AppCompatActivity() {
         feedRecycler = RecyclerView(this).apply {
             setHasFixedSize(true)
             setItemViewCacheSize(12)
-            recycledViewPool.setMaxRecycledViews(0, 16)
-            RubberBandPhysics.attach(this)
+            recycledViewPool.setMaxRecycledViews(1, 16)
             layoutManager = if (isLandscapeNow()) GridLayoutManager(this@MainActivity, 2) else LinearLayoutManager(this@MainActivity)
             adapter = videoAdapter
             clipToPadding = false
@@ -921,7 +931,7 @@ class MainActivity : AppCompatActivity() {
 
         feedBox.addView(feedRecycler); feedBox.addView(feedShimmer); feedBox.addView(statusLabel)
         swipeRefresh.addView(feedBox)
-        swipeRefresh.setOnChildScrollUpCallback { _, _ -> feedRecycler.canScrollVertically(-1) }
+        swipeRefresh.setOnChildScrollUpCallback { _, _ -> activeTab != "home" || feedRecycler.canScrollVertically(-1) }
 
         feedRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
@@ -966,6 +976,10 @@ class MainActivity : AppCompatActivity() {
         })
 
         swipeRefresh.setOnRefreshListener {
+            userPullRefreshing = true
+            swipeRefresh.isRefreshing = true
+            mainHandler.removeCallbacks(refreshSafetyRunnable)
+            mainHandler.postDelayed(refreshSafetyRunnable, 12_000L)
             if (currentSearchQuery.isNotBlank()) runNativeSearch(currentSearchQuery)
             else loadChip(activeChip, forceRefresh = true)
         }
@@ -1082,6 +1096,16 @@ class MainActivity : AppCompatActivity() {
         chipScroll.addView(chipsRow)
         browseHeaderBox.addView(chipScroll)
         nativeShell.addView(browseHeaderBox)
+        browseHeaderBox.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (!isLandscapeNow() && v.height > 0) {
+                val h = v.height
+                if (feedRecycler.paddingTop != h) {
+                    feedRecycler.setPadding(0, h, 0, dp(74))
+                    feedShimmer.setPadding(0, h, 0, 0)
+                }
+                swipeRefresh.setProgressViewOffset(true, h + dp(4), h + dp(66))
+            }
+        }
 
         localMusicPanel = LocalMusicPanelView(
             ctx = this,
@@ -1432,6 +1456,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateNavTabs(tab: String, animate: Boolean = true) {
         activeTab = tab
+        if (::swipeRefresh.isInitialized) swipeRefresh.isEnabled = (tab == "home")
         val p = AppTheme.of(this)
         val homeActive = (tab == "home")
         val musicActive = (tab == "music")
@@ -1827,7 +1852,8 @@ private fun openSearchOverlay() {
         currentSearchQuery = ""
         if (::btnExitSearch.isInitialized) btnExitSearch.visibility = View.GONE
         activeChip = name; topTitle.text = "PlayTube"; updateChipStyles(animate = true)
-        if (!forceRefresh) videoAdapter.submit(emptyList())
+        if (!forceRefresh) if (forceRefresh) feedRecycler.scrollToPosition(0)
+                    videoAdapter.submit(emptyList())
         setFeedLoading(true)
         statusLabel.visibility = View.GONE
         nextContinuation = null; isLoadingMore = false; loadedFeedIds.clear(); infinitePageStep = 0

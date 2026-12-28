@@ -1,4 +1,6 @@
 package com.example.playtube
+import android.os.SystemClock
+import androidx.core.content.FileProvider
 
 import android.app.Dialog
 import android.content.ClipboardManager
@@ -241,15 +243,46 @@ class DownloadHubPanelView(
     private var dismissedClipUrl = ""
     private var cachedFiles: List<SavedDownloadFile> = emptyList()
     private var lastDoneCount = 0
+    private var lastUiRefreshMs = 0L
+    private var lastQueueSig = ""
+    private var pendingRefreshRunnable: Runnable? = null
+
+    private fun safeContentUri(uri: Uri): Uri {
+        return if (uri.scheme == "file") {
+            try {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(uri.path.orEmpty()))
+            } catch (_: Throwable) { uri }
+        } else uri
+    }
 
     private val busListener: () -> Unit = {
         mainHandler.post {
             if (!isAttachedToWindow) return@post
-            refreshDownloads()
-            val curDone = DownloadProgressBus.getRecentDownloads().count { it.done }
+            val act = DownloadProgressBus.getActiveDownloads()
+            val rec = DownloadProgressBus.getRecentDownloads()
+            val sig = "${act.size}:${act.joinToString(",") { "${it.jobId}" }}|${rec.count { it.paused || it.failed }}|${rec.count { it.done }}"
+            val now = SystemClock.uptimeMillis()
+            if (sig != lastQueueSig || now - lastUiRefreshMs >= 420L) {
+                lastQueueSig = sig
+                lastUiRefreshMs = now
+                pendingRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+                refreshDownloads()
+            } else if (pendingRefreshRunnable == null) {
+                val r = Runnable {
+                    pendingRefreshRunnable = null
+                    if (isAttachedToWindow) {
+                        lastUiRefreshMs = SystemClock.uptimeMillis()
+                        refreshDownloads()
+                    }
+                }
+                pendingRefreshRunnable = r
+                mainHandler.postDelayed(r, 420L)
+            }
+            val curDone = rec.count { it.done }
             if (curDone != lastDoneCount) {
                 lastDoneCount = curDone
                 scanSavedDownloadsAsync()
+                mainHandler.postDelayed({ if (isAttachedToWindow) scanSavedDownloadsAsync() }, 1250L)
             }
         }
     }
@@ -603,6 +636,8 @@ class DownloadHubPanelView(
                 }
                 if (deleted) {
                     Toast.makeText(context, "Deleted ${file.name}", Toast.LENGTH_SHORT).show()
+                    cachedFiles = cachedFiles.filterNot { it.id == file.id && it.name == file.name }
+                    renderSavedFolderSection()
                     freeSpacePill.text = formatFreeSpace()
                     scanSavedDownloadsAsync()
                     if (file.category == "audio") onAudioSaved()
@@ -676,7 +711,7 @@ class DownloadHubPanelView(
                         )
                     }
                     val sel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
                     } else {
                         @Suppress("DEPRECATION")
                         "${MediaStore.MediaColumns.DATA} LIKE ?"
@@ -747,7 +782,7 @@ class DownloadHubPanelView(
 
             found.sortByDescending { it.dateAddedSec }
             mainHandler.post {
-                cachedFiles = found.take(80)
+                cachedFiles = found.take(150)
                 renderSavedFolderSection()
             }
         }
@@ -825,7 +860,7 @@ class DownloadHubPanelView(
                     } else {
                         try {
                             val openIntent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(f.uri, f.mimeType)
+                                setDataAndType(safeContentUri(f.uri), f.mimeType)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                             context.startActivity(Intent.createChooser(openIntent, "Open ${f.name}"))
@@ -872,7 +907,7 @@ class DownloadHubPanelView(
                     try {
                         val si = Intent(Intent.ACTION_SEND).apply {
                             type = f.mimeType
-                            putExtra(Intent.EXTRA_STREAM, f.uri)
+                            putExtra(Intent.EXTRA_STREAM, safeContentUri(f.uri))
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(Intent.createChooser(si, "Share ${f.name}"))

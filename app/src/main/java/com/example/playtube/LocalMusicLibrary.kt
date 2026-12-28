@@ -1,4 +1,7 @@
 package com.example.playtube
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 
 import android.app.Dialog
 import android.content.ContentUris
@@ -146,7 +149,7 @@ object LocalArtLoader {
 
     fun load(ctx: Context, song: LocalSong, target: ImageView, onBitmap: ((Bitmap?) -> Unit)? = null) {
         target.tag = song.id
-        cache.get(song.id)?.let { bmp ->
+        cache.get(song.id)?.takeIf { !it.isRecycled }?.let { bmp ->
             target.scaleType = ImageView.ScaleType.CENTER_CROP
             target.setImageBitmap(bmp)
             onBitmap?.invoke(bmp)
@@ -161,7 +164,7 @@ object LocalArtLoader {
             if (bmp != null) cache.put(song.id, bmp)
             mainHandler.post {
                 if (target.tag == song.id) {
-                    if (bmp != null) {
+                    if (bmp != null && !bmp.isRecycled) {
                         target.scaleType = ImageView.ScaleType.CENTER_CROP
                         target.setImageBitmap(bmp)
                     } else {
@@ -1030,6 +1033,13 @@ class LocalMusicAdapter(
         val ctx = holder.card.context
         val p = AppTheme.of(ctx)
         fun dp(v: Int) = AppTheme.dp(ctx, v)
+        holder.card.animate().cancel()
+        holder.card.translationX = 0f
+        holder.card.translationY = 0f
+        holder.card.translationZ = 0f
+        holder.card.alpha = 1f
+        holder.card.scaleX = 1f
+        holder.card.scaleY = 1f
         val isActive = (song.id == playingSongId)
 
         holder.card.background = if (isActive) {
@@ -1295,10 +1305,54 @@ class LocalMusicPanelView(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN,
             ItemTouchHelper.END
         ) {
+            private val swipeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#5B63F6")
+                style = Paint.Style.FILL
+            }
+            private val swipeTxtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = dp(12).toFloat()
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.LEFT
+            }
+
             override fun isLongPressDragEnabled(): Boolean =
                 filterText.isBlank() && musicSubTab == "songs" && (adapterRef?.itemCount ?: 0) > 1
 
             override fun isItemViewSwipeEnabled(): Boolean = !dragOrderDirty
+
+            override fun getSwipeThreshold(viewHolder: RecyclerView.ViewHolder): Float = 0.26f
+
+            override fun getSwipeEscapeVelocity(defaultValue: Float): Float = defaultValue * 2.5f
+
+            override fun onChildDraw(
+                c: Canvas,
+                rv: RecyclerView,
+                vh: RecyclerView.ViewHolder,
+                dX: Float,
+                dY: Float,
+                actionState: Int,
+                isCurrentlyActive: Boolean
+            ) {
+                if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE) {
+                    val v = vh.itemView
+                    val maxSwipe = (v.width * 0.36f).coerceAtLeast(dp(96).toFloat())
+                    val clampedDx = dX.coerceIn(0f, maxSwipe)
+                    if (clampedDx > dp(6)) {
+                        val left = v.left.toFloat()
+                        val top = v.top.toFloat() + dp(4)
+                        val right = (left + clampedDx + dp(14)).coerceAtMost(v.right.toFloat())
+                        val bottom = v.bottom.toFloat() - dp(4)
+                        val rad = dp(17).toFloat()
+                        c.drawRoundRect(RectF(left, top, right, bottom), rad, rad, swipeBgPaint)
+                        val ty = (top + bottom) * 0.5f - (swipeTxtPaint.descent() + swipeTxtPaint.ascent()) * 0.5f
+                        c.drawText("Play Next", left + dp(16), ty, swipeTxtPaint)
+                    }
+                    v.translationX = clampedDx
+                    return
+                }
+                super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive)
+            }
 
             override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
                 super.onSelectedChanged(vh, actionState)
@@ -1321,8 +1375,13 @@ class LocalMusicPanelView(
             override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
                 super.clearView(rv, vh)
                 RubberBandPhysics.setPaused(rv, false)
-                vh.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(110L).start()
+                vh.itemView.animate().cancel()
+                vh.itemView.translationX = 0f
+                vh.itemView.translationY = 0f
                 vh.itemView.translationZ = 0f
+                vh.itemView.scaleX = 1f
+                vh.itemView.scaleY = 1f
+                vh.itemView.alpha = 1f
                 if (dragOrderDirty) {
                     dragOrderDirty = false
                     val snap = masterSongs.toList()
@@ -1336,11 +1395,34 @@ class LocalMusicPanelView(
             override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
                 val pos = vh.bindingAdapterPosition
                 val swiped = adapter.getItemAt(pos)
+                vh.itemView.animate().cancel()
+                vh.itemView.translationX = 0f
+                vh.itemView.translationY = 0f
+                vh.itemView.alpha = 1f
                 if (swiped != null) {
                     queueSongNextInOrder(swiped)
                     onPlayNextSong(swiped)
+                    Toast.makeText(context, "Up Next: ${swiped.title}", Toast.LENGTH_SHORT).show()
+                }
+                if (pos != RecyclerView.NO_POSITION) {
+                    adapter.notifyItemChanged(pos)
                 }
                 applyFilter()
+                // Flush ItemTouchHelper recover state & guarantee every visible card is back at translationX = 0f!
+                rvRef?.post {
+                    val rv = rvRef ?: return@post
+                    helperRef.attachToRecyclerView(null)
+                    helperRef.attachToRecyclerView(rv)
+                    for (i in 0 until rv.childCount) {
+                        val child = rv.getChildAt(i)
+                        child.animate().cancel()
+                        child.translationX = 0f
+                        child.translationY = 0f
+                        child.alpha = 1f
+                        child.scaleX = 1f
+                        child.scaleY = 1f
+                    }
+                }
             }
         })
         touchHelper = helperRef
@@ -1491,10 +1573,10 @@ class LocalMusicPanelView(
         }
         val canReorder = filterText.isBlank() && activeSortMode == "Custom"
         if (canReorder && pos > 0) {
-            addRow(UiIcons.arrowUp(dp(16), p.textPrimary), "Move Up") { adapter.swapItems(pos, pos - 1) }
+            addRow(UiIcons.arrowUp(dp(16), p.textPrimary), "Move Up") { if (adapter.swapItems(pos, pos - 1)) { val snap = masterSongs.toList(); lastFilteredSongs = snap; Thread { LocalMusicStore.saveOrder(context.applicationContext, snap) }.start(); onOrderChanged(snap) } }
         }
         if (canReorder && pos in 0 until total - 1) {
-            addRow(UiIcons.arrowDown(dp(16), p.textPrimary), "Move Down") { adapter.swapItems(pos, pos + 1) }
+            addRow(UiIcons.arrowDown(dp(16), p.textPrimary), "Move Down") { if (adapter.swapItems(pos, pos + 1)) { val snap = masterSongs.toList(); lastFilteredSongs = snap; Thread { LocalMusicStore.saveOrder(context.applicationContext, snap) }.start(); onOrderChanged(snap) } }
         }
         val isFavNow = LocalMusicFavStore.isFav(context, song.id)
         addRow(UiIcons.heart(dp(16), if (isFavNow) Color.parseColor("#FF3B5C") else p.textPrimary, isFavNow), if (isFavNow) "Remove from Favorites" else "Add to Favorites") {
@@ -1664,8 +1746,8 @@ class LocalMusicPanelView(
             else -> outList
         }
         lastFilteredSongs = outList
-        adapter.submit(outList, allowReorder = filterText.isBlank() && musicSubTab == "songs")
-        if (filtered.isEmpty()) {
+        adapter.submit(outList, allowReorder = allowReorder && musicSubTab == "songs")
+        if (outList.isEmpty()) {
             recycler.visibility = View.GONE
             emptyBox.visibility = View.VISIBLE
             btnGrantPerm.visibility = View.GONE
