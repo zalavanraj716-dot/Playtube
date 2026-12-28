@@ -891,6 +891,10 @@ object MediaDownloadManager {
     fun pauseDownload(jobId: Int) {
         pauseFlags[jobId]?.set(true)
         try { YoutubeDL.getInstance().destroyProcessById("pt_dl_$jobId") } catch (_: Throwable) {}
+    
+        DownloadProgressBus.getActiveDownloads().firstOrNull { it.jobId == jobId }?.let { cur ->
+            DownloadProgressBus.publish(cur.copy(active = false, paused = true, speedText = "", statusText = "Paused — tap ▶ to resume"))
+        }
     }
 
     fun resumeOrRetryDownload(ctx: Context, st: DownloadProgressState) {
@@ -950,6 +954,8 @@ object MediaDownloadManager {
     fun cancelDownload(jobId: Int) {
         cancelFlags[jobId]?.set(true)
         try { YoutubeDL.getInstance().destroyProcessById("pt_dl_$jobId") } catch (_: Throwable) {}
+    
+        DownloadProgressBus.removeJob(jobId)
     }
     private val sizeRegex = Regex("of\\s+~?\\s*([0-9.]+)\\s*(GiB|MiB|KiB|GB|MB|KB|B)", RegexOption.IGNORE_CASE)
     private val speedRegex = Regex("at\\s+([0-9.]+\\s*(?:GiB|MiB|KiB|GB|MB|KB|B)/s)", RegexOption.IGNORE_CASE)

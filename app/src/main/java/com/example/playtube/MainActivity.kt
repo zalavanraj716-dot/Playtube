@@ -1264,8 +1264,20 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
             AppTheme.attachBounce(this)
             setOnClickListener {
-                // Pressing X on bottom music mini-bar STOPS local music cleanly!
-                handleLocalMediaCommand("STOP", 0L)
+                LocalAudioPlayer.stop()
+                isPlayingLocalAudio = false
+                isLocalMiniHidden = false
+                isMusicMode = false
+                PlayBridge.updatePlayStateImmediate(false)
+                stopBackgroundService()
+                localMiniBar.visibility = View.GONE
+                localMiniShadow.visibility = View.GONE
+                if (::localMusicPanel.isInitialized) {
+                    localMusicPanel.setPlayingSongId(-1L)
+                    localMusicPanel.setPlaybackPlaying(false)
+                }
+                if (::btnNowPlayingBg.isInitialized) btnNowPlayingBg.visibility = View.GONE
+                refreshMusicAndActionUi()
             }
         }
         localMiniBar.addView(miniArtWrap); localMiniBar.addView(miniInfo)
@@ -2756,8 +2768,18 @@ private fun openSearchOverlay() {
                                 refreshMusicAndActionUi()
                             },
                             onToggleCaptions = {
-                                playerWebView.evaluateJavascript("window.__ptToggleCaptions&&window.__ptToggleCaptions();", null)
-                            },
+                playerWebView.evaluateJavascript("(function(){return window.__ptToggleCaptions ? window.__ptToggleCaptions() : 'NONE';})();") { raw ->
+                    val res = raw?.trim()?.trim('"').orEmpty()
+                    val isOn = res.startsWith("ON")
+                    if (::nativeVideoControls.isInitialized) nativeVideoControls.setCaptionsActive(isOn)
+                    val msg = when {
+                        isOn -> "Captions ON" + res.removePrefix("ON").takeIf { it.length > 1 }?.let { " ($it)".replace("(:", "(") }.orEmpty()
+                        res == "OFF" -> "Captions OFF"
+                        else -> "No captions available for this video"
+                    }
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                }
+            },
                             onRunControl = { cmd ->
                                 when (cmd) {
                                     "next" -> executeMediaCommand("NEXT", 0L)
@@ -3601,6 +3623,15 @@ private fun openSearchOverlay() {
     }
 
     private fun openVideoInPlayer(url: String, item: VideoItem? = null, recordHistory: Boolean = true) {
+        if (::nativeVideoControls.isInitialized) nativeVideoControls.setCaptionsActive(false)
+        if (::playerWebView.isInitialized) playerWebView.evaluateJavascript("window.__ptCaptionsOn=false;document.documentElement.classList.remove('pt-cc-off');", null)
+        if (isPlayingLocalAudio) {
+            LocalAudioPlayer.stop()
+            isPlayingLocalAudio = false
+            isLocalMiniHidden = false
+            if (::localMiniBar.isInitialized) localMiniBar.visibility = View.GONE
+            if (::localMiniShadow.isInitialized) localMiniShadow.visibility = View.GONE
+        }
         autoResumedVids.clear()
         if (::nativeVideoControls.isInitialized) {
             nativeVideoControls.visibility = View.VISIBLE
@@ -3999,6 +4030,10 @@ private fun openSearchOverlay() {
                 if (::nativeVideoControls.isInitialized) nativeVideoControls.updatePlayback(false, PlayBridge.positionMs, PlayBridge.durationMs)
                 playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=true;window.__ptShouldKeepPlaying=false;window.__ptTransitionLockUntil=0;var p=document.querySelector('#movie_player,.html5-video-player');if(p&&typeof p.pauseVideo==='function'){try{p.pauseVideo();}catch(e){}}var v=document.querySelector('video');if(v&&!v.paused)v.pause();})();", null)
                 if (isMusicMode) refreshMusicAndActionUi()
+            
+                if (isPlayingLocalAudio) { LocalAudioPlayer.pause(); if (::localMusicPanel.isInitialized) localMusicPanel.setPlaybackPlaying(false) }
+                if (::nativeVideoControls.isInitialized) nativeVideoControls.updatePlayback(false, PlayBridge.positionMs, PlayBridge.durationMs)
+                refreshMusicAndActionUi()
             }
             "NEXT" -> playNextSmart()
             "PREV" -> {

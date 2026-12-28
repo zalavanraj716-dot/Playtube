@@ -17,7 +17,12 @@ class DownloadActionReceiver : BroadcastReceiver() {
         if (jobId < 0) return
         when (intent?.action) {
             ACTION_PAUSE -> MediaDownloadManager.pauseDownload(jobId)
-            ACTION_CANCEL -> MediaDownloadManager.cancelDownload(jobId)
+            ACTION_CANCEL -> {
+                MediaDownloadManager.cancelDownload(jobId)
+                try {
+                    (context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager)?.cancel(jobId)
+                } catch (_: Throwable) {}
+            }
             ACTION_RESUME -> {
                 val st = DownloadProgressBus.getRecentDownloads().firstOrNull { it.jobId == jobId }
                     ?: DownloadProgressBus.getActiveDownloads().firstOrNull { it.jobId == jobId }
