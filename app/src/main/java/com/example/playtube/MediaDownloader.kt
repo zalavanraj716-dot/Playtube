@@ -428,8 +428,12 @@ object YoutubeStreamExtractor {
     private val urlRegex = Regex("https?://[^\\s\"'<>]+")
 
     fun extractFirstUrl(raw: String): String {
-        val m = urlRegex.find(raw.trim())
-        return m?.value?.trimEnd('.', ',', ')', ']', ';') ?: raw.trim()
+        val cleaned = raw.trim()
+        val m = Regex("https?://[^\\s<>\"'\\]\\)]+", RegexOption.IGNORE_CASE).find(cleaned)
+        if (m != null) return m.value.trimEnd('.', ',', ';', '!', '?', ')', ']')
+        val bare = Regex("(?:www\\.|instagram\\.com|instagr\\.am|youtu\\.be|youtube\\.com|facebook\\.com|fb\\.watch|x\\.com|twitter\\.com|threads\\.net|pin\\.it|reddit\\.com)[^\\s<>\"'\\]\\)]+", RegexOption.IGNORE_CASE).find(cleaned)
+        if (bare != null) return "https://" + bare.value.trimEnd('.', ',', ';', '!', '?', ')', ']')
+        return ""
     }
 
     fun isYouTubeUrl(url: String): Boolean {
@@ -630,12 +634,15 @@ object YoutubeStreamExtractor {
         hintThumb: String
     ): ResolvedMediaInfo? {
         return try {
+            if (!isYouTubeUrl(targetUrl)) {
+                UniversalMediaResolver.resolve(targetUrl, hintTitle, hintArtist, hintThumb)?.let { return it }
+            }
             val req = YoutubeDLRequest(targetUrl).apply {
                 addOption("--dump-single-json")
                 addOption("--no-playlist")
                 addOption("--no-warnings")
                 addOption("--skip-download")
-                addOption("--force-ipv4")
+                addOption("--geo-bypass")
                 addOption("--no-check-certificates")
                 addOption("--socket-timeout", "12")
             }
@@ -1189,7 +1196,7 @@ object MediaDownloadManager {
                         addOption("--no-mtime")
                         addOption("--continue")
                         addOption("--no-warnings")
-                        addOption("--force-ipv4")
+                        addOption("--geo-bypass")
                         addOption("--no-check-certificates")
                         addOption("--add-metadata")
                         addOption("--concurrent-fragments", "12")
@@ -1201,7 +1208,7 @@ object MediaDownloadManager {
                         if (useFastMobileClient && YoutubeStreamExtractor.isYouTubeUrl(resolvedUrl)) {
                             addOption("--extractor-args", "youtube:player_client=android_vr,ios,tv_embedded,web_embedded")
                         }
-                        addOption("-f", opt.formatSelector)
+                        addOption("-f", if (UniversalMediaResolver.isDirectOption(opt.formatSelector)) (if (opt.isAudio) "bestaudio/best" else "best[ext=mp4]/best") else opt.formatSelector)
                         if (opt.isAudio) {
                             addOption("-x")
                             addOption("--audio-format", opt.audioCodec ?: "m4a")
@@ -1351,6 +1358,36 @@ object MediaDownloadManager {
                         backup
                         }
                     }
+                }
+                if (outFile == null && !myCancelFlag.get() && !myPauseFlag.get() && (UniversalMediaResolver.isDirectOption(opt.formatSelector) || !YoutubeStreamExtractor.isYouTubeUrl(resolvedUrl))) {
+                    outFile = UniversalMediaResolver.downloadUniversalFast(
+                        ctx = appCtx,
+                        sourceUrl = resolvedUrl,
+                        title = safeTitle,
+                        artist = cleanArtist,
+                        thumbUrl = thumbUrl,
+                        opt = opt,
+                        jobDir = jobDir,
+                        cancelFlag = myCancelFlag,
+                        pauseFlag = myPauseFlag
+                    ) { p, dlB, totB, spdBps, etaSec, stage ->
+                            lastKnownPct = p
+                            val dlMb = dlB / (1024.0 * 1024.0)
+                            val totMb = totB / (1024.0 * 1024.0)
+                            if (totMb > 0.0) finalTotalMb = totMb
+                            val remMb = (totMb - dlMb).coerceAtLeast(0.0)
+                            val spdStr = formatSpeedBps(spdBps)
+                            val etaStr = formatEta(etaSec)
+                            val spdPart = if (spdStr.isNotBlank()) " • $spdStr" else ""
+                            val etaPart = if (etaStr.isNotBlank()) " • $etaStr left" else ""
+                            val shortLine = if (p >= 95) "$p% • $stage"
+                            else if (totMb > 0.0) "$p% • ${formatMb(dlMb)} / ${formatMb(totMb)} (${formatMb(remMb)} left)"
+                            else "$p% • $stage$spdPart"
+                            val fullLine = if (p >= 95) "$stage"
+                            else if (totMb > 0.0) "$stage: ${formatMb(dlMb)} / ${formatMb(totMb)}\nRemaining: ${formatMb(remMb)}$spdPart$etaPart"
+                            else "$stage...$spdPart"
+                            pushState(p, dlMb, totMb, spdStr, etaStr, shortLine, fullLine, done = false, failed = false)
+                        }
                 }
 
                 // If internet dropped mid-download, wait automatically up to 45s & resume cleanly!
