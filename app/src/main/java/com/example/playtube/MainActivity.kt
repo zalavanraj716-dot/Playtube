@@ -2428,6 +2428,17 @@ private fun openSearchOverlay() {
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
             addJavascriptInterface(object {
                 @JavascriptInterface
+                fun onStoryboardSpec(videoId: String, spec: String) {
+                    if (videoId.length == 11 && spec.isNotBlank()) {
+                        runOnUiThread {
+                            if (::nativeVideoControls.isInitialized) {
+                                nativeVideoControls.setStoryboardSpec(videoId, spec)
+                            }
+                        }
+                    }
+                }
+
+                @JavascriptInterface
                 fun onVideoState(videoId: String, title: String, channel: String, playing: Boolean, posMs: Long, durMs: Long, avatarUrl: String, desc: String) {
                     if (!isPlayerVisible) return
                     val switching = expectedWatchVid.length == 11 && SystemClock.uptimeMillis() < videoSwitchUntilMs
@@ -2444,6 +2455,13 @@ private fun openSearchOverlay() {
                         }
                         btnPopupPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
                         updatePopupProgress(posMs, durMs)
+                        if (::nativeVideoControls.isInitialized && !isPlayingLocalAudio) {
+                            syncNativeVideoControlsLayout()
+                            if (nativeVideoControls.visibility == View.VISIBLE) {
+                                nativeVideoControls.setCurrentVideoId(videoId)
+                                nativeVideoControls.updatePlayback(playing, posMs, durMs)
+                            }
+                        }
                         if (playing && !PlayBridge.serviceRunning) startBackgroundService()
                         if (!isPopupMode && !url.orEmpty().contains("/shorts/") && videoId.length == 11) {
                             if (title.isNotBlank() && title != "PlayTube" && title != "YouTube") {
@@ -2462,6 +2480,7 @@ private fun openSearchOverlay() {
                             }
                             if (videoId != currentWatchVid) {
                                 currentWatchVid = videoId
+                                if (::nativeVideoControls.isInitialized) nativeVideoControls.setCaptionsActive(false)
                                 expectedWatchVid = videoId
                                 currentWatchItem = VideoItem(
                                     id = videoId,
@@ -2712,13 +2731,41 @@ private fun openSearchOverlay() {
             onPrev = { executeMediaCommand("PREV", 0L) },
             onSeekMs = { ms -> executeMediaCommand("SEEK", ms) },
             onSeekDeltaSec = { sec ->
-                playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration))v.currentTime=Math.max(0,Math.min(v.duration,v.currentTime+(" + sec + ")));})()", null)
+                val msDelta = kotlin.math.abs(sec).toLong() * 1000L
+                executeMediaCommand(if (sec >= 0) "FWD" else "REW", msDelta)
             },
             onToggleCaptions = {
-                playerWebView.evaluateJavascript("(function(){var b=document.querySelector('.ytm-closed-captioning-button, .ytp-subtitles-button, button[aria-label*=\"Captions\" i]');if(b){b.click();}else{var v=document.querySelector('video');if(v&&v.textTracks&&v.textTracks.length){var t=v.textTracks[0];t.mode=(t.mode==='showing')?'disabled':'showing';}}})()", null)
+                playerWebView.evaluateJavascript("(function(){return window.__ptToggleCaptions?window.__ptToggleCaptions():'NONE';})()") { raw ->
+                    val res = raw.orEmpty().trim().trim('"')
+                    runOnUiThread {
+                        when {
+                            res.startsWith("ON") -> {
+                                val lang = res.substringAfter(":", "").ifBlank { "ON" }
+                                nativeVideoControls.setCaptionsActive(true)
+                                nativeVideoControls.showActionFeedback("CC ON • $lang")
+                            }
+                            res == "OFF" -> {
+                                nativeVideoControls.setCaptionsActive(false)
+                                nativeVideoControls.showActionFeedback("CC OFF")
+                            }
+                            else -> {
+                                nativeVideoControls.setCaptionsActive(false)
+                                nativeVideoControls.showActionFeedback("No captions available")
+                            }
+                        }
+                    }
+                }
             },
             onOpenAudioOutput = { AudioOutputSheet.show(this) },
             onOpenSettings = { playerWebView.evaluateJavascript("window.__ptOpenNativeSettings&&window.__ptOpenNativeSettings();", null) },
+            onOpenCast = {
+                TvCastManager.show(
+                    this,
+                    currentWatchVid,
+                    currentWatchTitle.ifBlank { PlayBridge.title },
+                    (PlayBridge.positionMs / 1000L).coerceAtLeast(0L)
+                )
+            },
             onToggleFullscreen = {
                 toggleNativeFullscreen(!isNativeFullscreen)
                 syncNativeVideoControlsLayout()
@@ -3715,15 +3762,17 @@ private fun openSearchOverlay() {
             "PLAY" -> {
                 PlayBridge.updatePlayStateImmediate(true)
                 btnPopupPlayPause.setImageDrawable(AppIcons.pause(dp(18)))
+                if (::nativeVideoControls.isInitialized) nativeVideoControls.updatePlayback(true, PlayBridge.positionMs, PlayBridge.durationMs)
                 playerWebView.onResume()
                 playerWebView.resumeTimers()
-                playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=false;window.__ptShouldKeepPlaying=true;window.__ptTransitionLockUntil=Date.now()+4000;if(window.__ptSafePlay)window.__ptSafePlay();})();", null)
+                playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=false;window.__ptShouldKeepPlaying=true;window.__ptTransitionLockUntil=Date.now()+4000;if(window.__ptSafePlay)window.__ptSafePlay();var v=document.querySelector('video');if(v&&v.paused){try{v.play();}catch(e){}}})();", null)
                 if (isMusicMode) refreshMusicAndActionUi()
             }
             "PAUSE" -> {
                 PlayBridge.updatePlayStateImmediate(false)
                 btnPopupPlayPause.setImageDrawable(AppIcons.play(dp(18)))
-                playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=true;window.__ptShouldKeepPlaying=false;window.__ptTransitionLockUntil=0;var p=document.querySelector('#movie_player,.html5-video-player');if(p&&typeof p.pauseVideo==='function'){try{p.pauseVideo();return;}catch(e){}}var v=document.querySelector('video');if(v)v.pause();})();", null)
+                if (::nativeVideoControls.isInitialized) nativeVideoControls.updatePlayback(false, PlayBridge.positionMs, PlayBridge.durationMs)
+                playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=true;window.__ptShouldKeepPlaying=false;window.__ptTransitionLockUntil=0;var p=document.querySelector('#movie_player,.html5-video-player');if(p&&typeof p.pauseVideo==='function'){try{p.pauseVideo();}catch(e){}}var v=document.querySelector('video');if(v&&!v.paused)v.pause();})();", null)
                 if (isMusicMode) refreshMusicAndActionUi()
             }
             "NEXT" -> playNextSmart()
@@ -3738,19 +3787,28 @@ private fun openSearchOverlay() {
                 }
             }
             "SEEK" -> {
-                PlayBridge.updatePositionImmediate(argMs)
-                playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=${argMs / 1000.0};}})();", null)
+                val clamped = argMs.coerceAtLeast(0L)
+                PlayBridge.updatePositionImmediate(clamped)
+                if (::nativeVideoControls.isInitialized) nativeVideoControls.updatePlayback(PlayBridge.isPlaying, clamped, PlayBridge.durationMs)
+                val sec = clamped / 1000.0
+                playerWebView.evaluateJavascript("(function(){var t=$sec;var p=document.querySelector('#movie_player,.html5-video-player');if(p&&typeof p.seekTo==='function'){try{p.seekTo(t,true);}catch(e){}}var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=Math.max(0,Math.min(v.duration-0.2,t));}})();", null)
                 if (isMusicMode) refreshMusicAndActionUi()
             }
             "FWD" -> {
-                val target = (PlayBridge.positionMs + 10_000L).coerceAtMost(PlayBridge.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
+                val step = if (argMs > 0L) argMs else 10_000L
+                val target = (PlayBridge.positionMs + step).coerceAtMost(PlayBridge.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
                 PlayBridge.updatePositionImmediate(target)
-                playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&isFinite(v.duration)){v.currentTime=Math.min(v.duration,v.currentTime+10);}})();", null)
+                if (::nativeVideoControls.isInitialized) nativeVideoControls.updatePlayback(PlayBridge.isPlaying, target, PlayBridge.durationMs)
+                val dSec = step / 1000.0
+                playerWebView.evaluateJavascript("(function(){var p=document.querySelector('#movie_player,.html5-video-player');var v=document.querySelector('video');var cur=(p&&typeof p.getCurrentTime==='function')?p.getCurrentTime():(v?v.currentTime:0);var dur=(p&&typeof p.getDuration==='function')?p.getDuration():(v&&isFinite(v.duration)?v.duration:0);var t=(dur>0)?Math.min(dur-0.2,cur+$dSec):(cur+$dSec);if(p&&typeof p.seekTo==='function'){try{p.seekTo(t,true);}catch(e){}}if(v&&isFinite(v.duration)){v.currentTime=Math.max(0,Math.min(v.duration-0.2,t));}})();", null)
             }
             "REW" -> {
-                val target = (PlayBridge.positionMs - 10_000L).coerceAtLeast(0L)
+                val step = if (argMs > 0L) argMs else 10_000L
+                val target = (PlayBridge.positionMs - step).coerceAtLeast(0L)
                 PlayBridge.updatePositionImmediate(target)
-                playerWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.currentTime=Math.max(0,v.currentTime-10);}})();", null)
+                if (::nativeVideoControls.isInitialized) nativeVideoControls.updatePlayback(PlayBridge.isPlaying, target, PlayBridge.durationMs)
+                val dSec = step / 1000.0
+                playerWebView.evaluateJavascript("(function(){var p=document.querySelector('#movie_player,.html5-video-player');var v=document.querySelector('video');var cur=(p&&typeof p.getCurrentTime==='function')?p.getCurrentTime():(v?v.currentTime:0);var t=Math.max(0,cur-$dSec);if(p&&typeof p.seekTo==='function'){try{p.seekTo(t,true);}catch(e){}}if(v){v.currentTime=t;}})();", null)
             }
         }
     }

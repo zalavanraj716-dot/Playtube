@@ -4,6 +4,12 @@ import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
+import java.net.URLEncoder
+import android.view.ViewOutlineProvider
+import android.util.LruCache
+import android.graphics.Outline
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
@@ -314,7 +320,7 @@ object RubberBandPhysics {
     }
 }
 
-// 3. Instant 0ms Native Matte Video Controls Overlay (Replaces delayed YouTube web buttons!)
+// 3. Instant 0ms Native Matte Video Controls Overlay (With Cast, Active CC, ±10s, Visual Feedback & Seekbar Frame Preview!)
 class NativeVideoControlsOverlay(
     ctx: Context,
     private val onPlayPause: () -> Unit,
@@ -325,18 +331,37 @@ class NativeVideoControlsOverlay(
     private val onToggleCaptions: () -> Unit,
     private val onOpenAudioOutput: () -> Unit,
     private val onOpenSettings: () -> Unit,
-    private val onToggleFullscreen: () -> Unit
+    private val onToggleFullscreen: () -> Unit,
+    private val onOpenCast: () -> Unit = {}
 ) : FrameLayout(ctx) {
+
+    private data class StoryboardLevel(
+        val baseUrl: String,
+        val levelIdx: Int,
+        val frameW: Int,
+        val frameH: Int,
+        val count: Int,
+        val cols: Int,
+        val rows: Int,
+        val intervalMs: Long,
+        val nameTpl: String,
+        val sigh: String
+    )
 
     private fun dp(v: Int) = AppTheme.dp(context, v)
     private val handler = Handler(Looper.getMainLooper())
+    private val previewExec = Executors.newFixedThreadPool(2)
+    private val previewCache = object : LruCache<String, Bitmap>(8) {}
 
     private val controlsLayer: FrameLayout
+    private val btnCast: ImageView
     private val btnCc: ImageView
     private val btnAudio: ImageView
     private val btnSettings: ImageView
     private val btnPrev: ImageView
+    private val btnRew10: TextView
     private val btnPlayPause: ImageView
+    private val btnFwd10: TextView
     private val btnNext: ImageView
     private val btnFull: ImageView
     private val timeTv: TextView
@@ -345,11 +370,21 @@ class NativeVideoControlsOverlay(
     private val miniProgressTrack: FrameLayout
     private val miniProgressFill: View
 
+    // Seekbar Floating Thumbnail Preview Popup
+    private val previewCard: FrameLayout
+    private val previewImg: ImageView
+    private val previewTimeTv: TextView
+
     private var controlsVisible = false
     private var isPlayingNow = false
+    private var captionsActive = false
     private var curPosMs = 0L
     private var curDurMs = 0L
     private var userScrubbing = false
+    private var pendingSeekMs = -1L
+    private var currentVideoId = ""
+    @Volatile private var storyboardLevel: StoryboardLevel? = null
+    @Volatile private var lastRequestedPreviewKey = ""
 
     private var lastTapMs = 0L
     private var lastTapX = 0f
@@ -359,11 +394,19 @@ class NativeVideoControlsOverlay(
         if (isPlayingNow && !userScrubbing) setControlsVisible(false)
     }
 
+    private val scrubReleaseRunnable = Runnable {
+        finishScrubbing(commit = true)
+    }
+
     init {
         isClickable = true
         isFocusable = true
+        clipChildren = false
+        clipToPadding = false
 
         controlsLayer = FrameLayout(ctx).apply {
+            clipChildren = false
+            clipToPadding = false
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
@@ -377,20 +420,21 @@ class NativeVideoControlsOverlay(
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        // Top-right clean matte controls: CC | Audio Output | Quality/Speed
+        // Top-right clean matte controls: Cast | CC | Audio Output | Quality/Speed
         val topRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
             setPadding(dp(10), dp(8), dp(10), dp(4))
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
         }
-        fun makeMatteOverlayBtn(size: Int, iconSize: Int, onClick: (ImageView) -> Unit) = ImageView(ctx).apply {
+        fun makeTopBtnBg(active: Boolean) = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(if (active) Color.parseColor("#DD5B63F6") else Color.parseColor("#99202634"))
+            setStroke(dp(1), Color.parseColor(if (active) "#AAFFFFFF" else "#2AFFFFFF"))
+        }
+        fun makeMatteOverlayBtn(size: Int, onClick: (ImageView) -> Unit) = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            background = GradientDrawable().apply {
-                cornerRadius = dp(13).toFloat()
-                setColor(Color.parseColor("#99202634"))
-                setStroke(dp(1), Color.parseColor("#2AFFFFFF"))
-            }
+            background = makeTopBtnBg(false)
             layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { marginStart = dp(8) }
             AppTheme.attachBounce(this)
             setOnClickListener {
@@ -398,58 +442,121 @@ class NativeVideoControlsOverlay(
                 onClick(this)
             }
         }
-        btnCc = makeMatteOverlayBtn(34, 18) { IconMicroAnim.softPop(it); onToggleCaptions() }
-        btnAudio = makeMatteOverlayBtn(34, 17) { IconMicroAnim.softPop(it); onOpenAudioOutput() }
-        btnSettings = makeMatteOverlayBtn(34, 17) { IconMicroAnim.gearTurn(it); onOpenSettings() }
+        btnCast = makeMatteOverlayBtn(34) {
+            IconMicroAnim.softPop(it)
+            showActionFeedback("Cast to TV")
+            onOpenCast()
+        }
+        btnCc = makeMatteOverlayBtn(34) {
+            IconMicroAnim.softPop(it)
+            onToggleCaptions()
+        }
+        btnAudio = makeMatteOverlayBtn(34) {
+            IconMicroAnim.softPop(it)
+            showActionFeedback("Audio Output")
+            onOpenAudioOutput()
+        }
+        btnSettings = makeMatteOverlayBtn(34) {
+            IconMicroAnim.gearTurn(it)
+            onOpenSettings()
+        }
+        btnCast.setImageDrawable(TvCastManager.castIcon(dp(17), Color.WHITE))
         btnCc.setImageDrawable(UiIcons.captions(dp(18), Color.WHITE))
         btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(17), Color.WHITE))
         btnSettings.setImageDrawable(AppIcons.settings(dp(17), Color.WHITE))
-        topRow.addView(btnCc); topRow.addView(btnAudio); topRow.addView(btnSettings)
+        topRow.addView(btnCast); topRow.addView(btnCc); topRow.addView(btnAudio); topRow.addView(btnSettings)
         controlsLayer.addView(topRow)
 
-        // Center Prev / Play-Pause / Next
+        // Center Row: Prev | -10s | Play/Pause | +10s | Next
         val centerRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         }
+        fun makeCircleBg(alphaHex: String = "#991F2533", strokeHex: String = "#26FFFFFF") = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor(alphaHex))
+            setStroke(dp(1), Color.parseColor(strokeHex))
+        }
         btnPrev = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(UiIcons.skipPrev(dp(22), Color.WHITE))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#991F2533"))
-                setStroke(dp(1), Color.parseColor("#26FFFFFF"))
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(24) }
+            setImageDrawable(UiIcons.skipPrev(dp(20), Color.WHITE))
+            background = makeCircleBg()
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) }
             AppTheme.attachBounce(this)
-            setOnClickListener { IconMicroAnim.skipNudge(this, false); resetAutoHide(); onPrev() }
+            setOnClickListener {
+                IconMicroAnim.skipNudge(this, false)
+                resetAutoHide()
+                showActionFeedback("⏮ Previous")
+                onPrev()
+            }
+        }
+        btnRew10 = TextView(ctx).apply {
+            text = "-10"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = makeCircleBg()
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(14) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                IconMicroAnim.skipNudge(this, false)
+                resetAutoHide()
+                onSeekDeltaSec(-10)
+                showSeekPill("« -10s", false)
+            }
         }
         btnPlayPause = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(AppIcons.pause(dp(28)))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#D8232A3A"))
-                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+            background = makeCircleBg("#D8232A3A", "#44FFFFFF")
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
             AppTheme.attachBounce(this)
-            setOnClickListener { IconMicroAnim.playPausePop(this); resetAutoHide(); onPlayPause() }
+            setOnClickListener {
+                IconMicroAnim.playPausePop(this)
+                val willPlay = !isPlayingNow
+                isPlayingNow = willPlay
+                setImageDrawable(if (willPlay) AppIcons.pause(dp(28)) else AppIcons.play(dp(28)))
+                showActionFeedback(if (willPlay) "▶ Playing" else "❚❚ Paused")
+                resetAutoHide()
+                onPlayPause()
+            }
+        }
+        btnFwd10 = TextView(ctx).apply {
+            text = "+10"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = makeCircleBg()
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginStart = dp(14) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                IconMicroAnim.skipNudge(this, true)
+                resetAutoHide()
+                onSeekDeltaSec(10)
+                showSeekPill("+10s »", true)
+            }
         }
         btnNext = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(UiIcons.skipNext(dp(22), Color.WHITE))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#991F2533"))
-                setStroke(dp(1), Color.parseColor("#26FFFFFF"))
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(24) }
+            setImageDrawable(UiIcons.skipNext(dp(20), Color.WHITE))
+            background = makeCircleBg()
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(10) }
             AppTheme.attachBounce(this)
-            setOnClickListener { IconMicroAnim.skipNudge(this, true); resetAutoHide(); onNext() }
+            setOnClickListener {
+                IconMicroAnim.skipNudge(this, true)
+                resetAutoHide()
+                showActionFeedback("Next ⏭")
+                onNext()
+            }
         }
-        centerRow.addView(btnPrev); centerRow.addView(btnPlayPause); centerRow.addView(btnNext)
+        centerRow.addView(btnPrev)
+        centerRow.addView(btnRew10)
+        centerRow.addView(btnPlayPause)
+        centerRow.addView(btnFwd10)
+        centerRow.addView(btnNext)
         controlsLayer.addView(centerRow)
 
         // Bottom Bar: Time + Instant Matte SeekBar + Fullscreen
@@ -484,7 +591,11 @@ class NativeVideoControlsOverlay(
             }
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(32))
             AppTheme.attachBounce(this)
-            setOnClickListener { IconMicroAnim.softPop(this); resetAutoHide(); onToggleFullscreen() }
+            setOnClickListener {
+                IconMicroAnim.softPop(this)
+                resetAutoHide()
+                onToggleFullscreen()
+            }
         }
         metaRow.addView(timeTv); metaRow.addView(spacer); metaRow.addView(btnFull)
 
@@ -500,27 +611,86 @@ class NativeVideoControlsOverlay(
             onValueChanged = { prog, fromUser ->
                 if (fromUser && curDurMs > 0L) {
                     userScrubbing = true
-                    resetAutoHide()
+                    handler.removeCallbacks(autoHideRunnable)
+                    handler.removeCallbacks(scrubReleaseRunnable)
                     val targetMs = (curDurMs * prog) / 1000L
+                    pendingSeekMs = targetMs
                     curPosMs = targetMs
                     timeTv.text = "${formatTime(targetMs)} / ${formatTime(curDurMs)}"
-                    onSeekMs(targetMs)
-                    handler.postDelayed({ userScrubbing = false }, 350L)
+                    updateSeekPreview(prog, targetMs)
+                    handler.postDelayed(scrubReleaseRunnable, 420L)
                 }
             }
+        }
+        seekBar.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    handler.removeCallbacks(autoHideRunnable)
+                    handler.removeCallbacks(scrubReleaseRunnable)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(scrubReleaseRunnable)
+                    if (userScrubbing || pendingSeekMs >= 0L) {
+                        finishScrubbing(commit = true)
+                    }
+                }
+            }
+            false
         }
         bottomCol.addView(metaRow)
         bottomCol.addView(seekBar)
         controlsLayer.addView(bottomCol)
 
-        // Double-tap ±10s Seek Pill
+        // Floating Video Frame Preview Popup (YouTube-style scrub preview)
+        previewCard = FrameLayout(ctx).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(11).toFloat()
+                setColor(Color.parseColor("#EE141824"))
+                setStroke(dp(1), Color.parseColor("#66FFFFFF"))
+            }
+            elevation = dp(10).toFloat()
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) {
+                    o.setRoundRect(0, 0, v.width, v.height, dp(11).toFloat())
+                }
+            }
+            clipToOutline = true
+            visibility = View.GONE
+            alpha = 0f
+            layoutParams = LayoutParams(dp(128), dp(74), Gravity.BOTTOM or Gravity.START).apply {
+                bottomMargin = dp(66)
+            }
+        }
+        previewImg = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(Color.parseColor("#141824"))
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        previewTimeTv = TextView(ctx).apply {
+            text = "0:00"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(7).toFloat()
+                setColor(Color.parseColor("#CC0F131E"))
+            }
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = dp(4)
+            }
+        }
+        previewCard.addView(previewImg)
+        previewCard.addView(previewTimeTv)
+
+        // Action & Double-tap ±10s Feedback Pill
         seekFeedbackPill = TextView(ctx).apply {
-            textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
+            textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
             setPadding(dp(14), dp(6), dp(14), dp(6))
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#CC1B2130"))
-                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
+                setColor(Color.parseColor("#D81B2130"))
+                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
             }
             visibility = View.GONE
             alpha = 0f
@@ -532,13 +702,14 @@ class NativeVideoControlsOverlay(
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM)
         }
         miniProgressFill = View(ctx).apply {
-            setBackgroundColor(Color.parseColor("#6C74FF"))
+            setBackgroundColor(Color.parseColor("#FF4D5E"))
             layoutParams = LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START)
         }
         miniProgressTrack.addView(miniProgressFill)
 
         addView(miniProgressTrack)
         addView(controlsLayer)
+        addView(previewCard)
         addView(seekFeedbackPill)
 
         // Single-tap toggles native overlay instantly; double-tap left/right seeks -10s/+10s!
@@ -569,18 +740,235 @@ class NativeVideoControlsOverlay(
         }
     }
 
+    fun setCurrentVideoId(vid: String) {
+        if (vid.length == 11 && vid != currentVideoId) {
+            currentVideoId = vid
+            storyboardLevel = null
+            lastRequestedPreviewKey = ""
+        }
+    }
+
+    fun setCaptionsActive(active: Boolean) {
+        captionsActive = active
+        btnCc.background = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(if (active) Color.parseColor("#DD5B63F6") else Color.parseColor("#99202634"))
+            setStroke(dp(1), Color.parseColor(if (active) "#CCFFFFFF" else "#2AFFFFFF"))
+        }
+    }
+
+    fun setStoryboardSpec(vid: String, spec: String) {
+        if (vid.length != 11 || spec.isBlank()) return
+        currentVideoId = vid
+        storyboardLevel = parseStoryboardSpec(spec)
+    }
+
+    private fun parseStoryboardSpec(spec: String): StoryboardLevel? {
+        return try {
+            val parts = spec.split("|")
+            if (parts.size < 2) return null
+            val baseUrl = parts[0]
+            val chosenIdx = when {
+                parts.size > 3 -> 3
+                parts.size > 2 -> 2
+                else -> 1
+            }
+            val levelNum = chosenIdx - 1
+            val f = parts[chosenIdx].split("#")
+            if (f.size < 7) return null
+            val fw = f[0].toIntOrNull() ?: return null
+            val fh = f[1].toIntOrNull() ?: return null
+            val count = f[2].toIntOrNull() ?: return null
+            val cols = f[3].toIntOrNull() ?: return null
+            val rows = f[4].toIntOrNull() ?: return null
+            val interval = f[5].toLongOrNull() ?: 0L
+            val nameTpl = f[6]
+            val sigh = if (f.size > 7) f[7] else ""
+            if (fw <= 0 || fh <= 0 || count <= 0 || cols <= 0 || rows <= 0) return null
+            StoryboardLevel(baseUrl, levelNum, fw, fh, count, cols, rows, interval, nameTpl, sigh)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun updateSeekPreview(prog: Int, targetMs: Long) {
+        val frac = (prog / 1000f).coerceIn(0f, 1f)
+        previewTimeTv.text = formatTime(targetMs)
+        val cardW = dp(128)
+        val pad = dp(10)
+        val availW = (width - cardW - pad * 2).coerceAtLeast(1)
+        val xPos = pad + (availW * frac)
+        previewCard.translationX = xPos
+        if (previewCard.visibility != View.VISIBLE) {
+            previewCard.visibility = View.VISIBLE
+            previewCard.animate().cancel()
+            previewCard.alpha = 0f
+            previewCard.scaleX = 0.92f
+            previewCard.scaleY = 0.92f
+            previewCard.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(110L).start()
+        }
+        loadPreviewFrame(targetMs, frac)
+    }
+
+    private fun loadPreviewFrame(targetMs: Long, frac: Float) {
+        val sb = storyboardLevel
+        if (sb != null && curDurMs > 0L) {
+            val rawIdx = if (sb.intervalMs > 0L) (targetMs / sb.intervalMs).toInt() else (frac * sb.count).toInt()
+            val frameIdx = rawIdx.coerceIn(0, sb.count - 1)
+            val perSheet = (sb.cols * sb.rows).coerceAtLeast(1)
+            val sheetIdx = frameIdx / perSheet
+            val inSheet = frameIdx % perSheet
+            val row = inSheet / sb.cols
+            val col = inSheet % sb.cols
+
+            val sheetName = sb.nameTpl.replace("\$M", sheetIdx.toString())
+            var url = sb.baseUrl
+                .replace("\$L", sb.levelIdx.toString())
+                .replace("\$N", sheetName)
+            if (sb.sigh.isNotBlank() && !url.contains("sigh=")) {
+                val sep = if (url.contains("?")) "&" else "?"
+                url = "$url${sep}sigh=${URLEncoder.encode(sb.sigh, "UTF-8")}"
+            }
+            val key = "$url#$col,$row"
+            lastRequestedPreviewKey = key
+
+            val cachedSheet = previewCache.get(url)
+            if (cachedSheet != null && !cachedSheet.isRecycled) {
+                applyCroppedStoryboardFrame(cachedSheet, col, row, sb.frameW, sb.frameH)
+                return
+            }
+
+            // Show quick fallback thumb while sprite sheet fetches
+            showFallbackThumb(frac, applyOnlyIfNoSheet = true)
+
+            previewExec.execute {
+                val bmp = fetchBitmapRgb565(url)
+                if (bmp != null) {
+                    previewCache.put(url, bmp)
+                    handler.post {
+                        if (lastRequestedPreviewKey == key && userScrubbing && !bmp.isRecycled) {
+                            applyCroppedStoryboardFrame(bmp, col, row, sb.frameW, sb.frameH)
+                        }
+                    }
+                }
+            }
+        } else {
+            showFallbackThumb(frac, applyOnlyIfNoSheet = false)
+        }
+    }
+
+    private fun applyCroppedStoryboardFrame(sheet: Bitmap, col: Int, row: Int, fw: Int, fh: Int) {
+        try {
+            val sx = (col * fw).coerceIn(0, (sheet.width - 1).coerceAtLeast(0))
+            val sy = (row * fh).coerceIn(0, (sheet.height - 1).coerceAtLeast(0))
+            val cw = fw.coerceAtMost(sheet.width - sx)
+            val ch = fh.coerceAtMost(sheet.height - sy)
+            if (cw > 2 && ch > 2) {
+                val cropped = Bitmap.createBitmap(sheet, sx, sy, cw, ch)
+                previewImg.setImageBitmap(cropped)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun showFallbackThumb(frac: Float, applyOnlyIfNoSheet: Boolean) {
+        val vid = currentVideoId
+        if (vid.length != 11) return
+        val idx = when {
+            frac < 0.34f -> 1
+            frac < 0.67f -> 2
+            else -> 3
+        }
+        val url = "https://i.ytimg.com/vi/$vid/hq$idx.jpg"
+        val cached = previewCache.get(url)
+        if (cached != null && !cached.isRecycled) {
+            previewImg.setImageBitmap(cached)
+            return
+        }
+        if (!applyOnlyIfNoSheet) lastRequestedPreviewKey = url
+        previewExec.execute {
+            val bmp = fetchBitmapRgb565(url) ?: fetchBitmapRgb565("https://i.ytimg.com/vi/$vid/hqdefault.jpg")
+            if (bmp != null) {
+                previewCache.put(url, bmp)
+                handler.post {
+                    if (userScrubbing && !bmp.isRecycled) {
+                        previewImg.setImageBitmap(bmp)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun fetchBitmapRgb565(urlStr: String): Bitmap? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4000
+                readTimeout = 5000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+            }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.use {
+                    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    })
+                }
+            } else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun finishScrubbing(commit: Boolean) {
+        val target = pendingSeekMs
+        pendingSeekMs = -1L
+        if (previewCard.visibility == View.VISIBLE) {
+            previewCard.animate().cancel()
+            previewCard.animate().alpha(0f).setDuration(120L).withEndAction {
+                previewCard.visibility = View.GONE
+            }.start()
+        }
+        if (commit && target >= 0L) {
+            onSeekMs(target)
+        }
+        handler.postDelayed({
+            userScrubbing = false
+            resetAutoHide()
+        }, 260L)
+    }
+
+    fun showActionFeedback(label: String) {
+        seekFeedbackPill.text = label
+        seekFeedbackPill.translationX = 0f
+        seekFeedbackPill.translationY = -dp(52).toFloat()
+        seekFeedbackPill.animate().cancel()
+        seekFeedbackPill.visibility = View.VISIBLE
+        seekFeedbackPill.scaleX = 0.88f; seekFeedbackPill.scaleY = 0.88f; seekFeedbackPill.alpha = 0f
+        seekFeedbackPill.animate()
+            .alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(120L)
+            .withEndAction {
+                seekFeedbackPill.animate()
+                    .alpha(0f).setStartDelay(560L).setDuration(180L)
+                    .withEndAction { seekFeedbackPill.visibility = View.GONE }
+                    .start()
+            }.start()
+    }
+
     private fun showSeekPill(label: String, onRight: Boolean) {
         seekFeedbackPill.text = label
-        seekFeedbackPill.translationX = if (onRight) width * 0.22f else -width * 0.22f
+        seekFeedbackPill.translationY = 0f
+        seekFeedbackPill.translationX = if (onRight) width * 0.24f else -width * 0.24f
         seekFeedbackPill.animate().cancel()
         seekFeedbackPill.visibility = View.VISIBLE
         seekFeedbackPill.scaleX = 0.85f; seekFeedbackPill.scaleY = 0.85f; seekFeedbackPill.alpha = 0f
         seekFeedbackPill.animate()
             .alpha(1f).scaleX(1f).scaleY(1f)
-            .setDuration(140L)
+            .setDuration(130L)
             .withEndAction {
                 seekFeedbackPill.animate()
-                    .alpha(0f).setStartDelay(520L).setDuration(200L)
+                    .alpha(0f).setStartDelay(500L).setDuration(190L)
                     .withEndAction { seekFeedbackPill.visibility = View.GONE }
                     .start()
             }.start()
@@ -588,8 +976,8 @@ class NativeVideoControlsOverlay(
 
     private fun resetAutoHide() {
         handler.removeCallbacks(autoHideRunnable)
-        if (controlsVisible && isPlayingNow) {
-            handler.postDelayed(autoHideRunnable, 3200L)
+        if (controlsVisible && isPlayingNow && !userScrubbing) {
+            handler.postDelayed(autoHideRunnable, 3400L)
         }
     }
 
@@ -601,8 +989,12 @@ class NativeVideoControlsOverlay(
         if (show) {
             controlsLayer.visibility = View.VISIBLE
             controlsLayer.animate().alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
-            if (isPlayingNow) handler.postDelayed(autoHideRunnable, 3200L)
+            if (isPlayingNow && !userScrubbing) handler.postDelayed(autoHideRunnable, 3400L)
         } else {
+            if (previewCard.visibility == View.VISIBLE) {
+                previewCard.visibility = View.GONE
+                previewCard.alpha = 0f
+            }
             controlsLayer.animate().alpha(0f).setDuration(160L).withEndAction {
                 if (!controlsVisible) controlsLayer.visibility = View.GONE
             }.start()
@@ -617,10 +1009,14 @@ class NativeVideoControlsOverlay(
     fun showTemporarily() = setControlsVisible(true)
     fun hideImmediately() {
         controlsVisible = false
-        handler.removeCallbacks(autoHideRunnable)
+        userScrubbing = false
+        pendingSeekMs = -1L
+        handler.removeCallbacksAndMessages(null)
         controlsLayer.animate().cancel()
         controlsLayer.visibility = View.GONE
         controlsLayer.alpha = 0f
+        previewCard.visibility = View.GONE
+        previewCard.alpha = 0f
     }
 
     fun updatePlayback(playing: Boolean, posMs: Long, durMs: Long) {
@@ -647,11 +1043,11 @@ class NativeVideoControlsOverlay(
     }
 
     private fun formatTime(ms: Long): String {
-        val totalSec = (ms / 1000L).coerceAtLeast(0L)
-        val h = totalSec / 3600L
-        val m = (totalSec % 3600L) / 60L
-        val s = totalSec % 60L
-        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        val total = (ms / 1000L).coerceAtLeast(0L)
+        val h = total / 3600L
+        val m = (total % 3600L) / 60L
+        val s = total % 60L
+        return if (h > 0L) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
         else String.format(Locale.US, "%d:%02d", m, s)
     }
 }
