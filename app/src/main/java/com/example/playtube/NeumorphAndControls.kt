@@ -496,11 +496,13 @@ class NativeVideoControlsOverlay(
     private var lastPanX = 0f
     private var lastPanY = 0f
     private var zoomLevelNow = 0
+    private var zoomScaleNow = 1f
     private var gestureMode = 0 // 0=none, 3=verticalSwipe(FS/Popup), 4=speed2x, 5=panZoom
     private var swipeHandled = false
 
-    fun setZoomLevel(level: Int) {
+    fun setZoomLevel(level: Int, scale: Float = 1f) {
         zoomLevelNow = level.coerceIn(0, 3)
+        zoomScaleNow = scale.coerceIn(1f, 3.5f)
     }
 
     private val autoHideRunnable = Runnable {
@@ -820,11 +822,14 @@ class NativeVideoControlsOverlay(
                 MotionEvent.ACTION_MOVE -> {
                     val dx = ev.x - downX
                     val dy = ev.y - downY
-                    val slop = dp(15).toFloat()
+                    val canPan = (zoomScaleNow > 1.02f || zoomLevelNow >= 2)
+                    val slop = if (canPan) dp(6).toFloat() else dp(15).toFloat()
                     if (gestureMode == 0 && (abs(dx) > slop || abs(dy) > slop)) {
                         handler.removeCallbacks(hold2xRunnable)
-                        gestureMode = if (zoomLevelNow >= 2) {
-                            5 // 1-finger Pan while deep-zoomed
+                        gestureMode = if (canPan) {
+                            lastPanX = ev.x
+                            lastPanY = ev.y
+                            5 // Instant 1-finger Photo-Gallery Pan!
                         } else if (abs(dy) > abs(dx) * 1.2f) {
                             3 // YouTube Swipe Up (Fullscreen) / Swipe Down (Normal/Popup)
                         } else {

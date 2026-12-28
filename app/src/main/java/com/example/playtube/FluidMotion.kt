@@ -156,6 +156,12 @@ object FluidTransitions {
     }
 
     fun expandFromBottom(v: View) {
+        if (v.visibility == View.VISIBLE && v.alpha >= 0.92f && kotlin.math.abs(v.translationY) < 2f) {
+            nextToken(v)
+            v.animate().cancel()
+            v.translationY = 0f; v.scaleX = 1f; v.scaleY = 1f; v.alpha = 1f
+            return
+        }
         val token = nextToken(v)
         val d = v.resources.displayMetrics.density
         v.animate().cancel()
@@ -262,6 +268,12 @@ object FluidTransitions {
     }
 
     fun popMorphIn(v: View) {
+        if (v.visibility == View.VISIBLE && v.alpha >= 0.92f) {
+            nextToken(v)
+            v.animate().cancel()
+            v.scaleX = 1f; v.scaleY = 1f; v.alpha = 1f
+            return
+        }
         val token = nextToken(v)
         v.animate().cancel()
         v.visibility = View.VISIBLE

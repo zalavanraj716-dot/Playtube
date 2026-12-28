@@ -2042,7 +2042,9 @@ class MusicModeView(
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         artFrame.addView(artImg)
+        artWrap.clipChildren = false; artWrap.clipToPadding = false
         artWrap.addView(artFrame)
+        leftStage.clipChildren = false; leftStage.clipToPadding = false
         leftStage.addView(artWrap)
 
         visualizer = SpectrumVisualizerView(ctx).apply {
@@ -2308,9 +2310,10 @@ class MusicModeView(
         val p = AppTheme.of(context)
         val pal = meshBg.getPaletteColors()
         val cornerPx = if (playing) dp(21).toFloat() else dp(34).toFloat()
+        btnPlayPause.clearColorFilter(); btnPlayPause.imageTintList = null
         btnPlayPause.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#6B72FF"), Color.parseColor("#4F56E8"))).apply { shape = GradientDrawable.OVAL }
         PremiumGlass.apply3d(btnPlayPause, 10f, p.isDark)
-        btnPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(26), NeumorphStyle.accentColor(AppTheme.of(context).isDark)) else AppIcons.play(dp(26), NeumorphStyle.accentColor(AppTheme.of(context).isDark)))
+        btnPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(28), Color.WHITE) else AppIcons.play(dp(28), Color.WHITE))
     }
 
     fun setLandscapeMode(land: Boolean) {

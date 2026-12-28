@@ -530,18 +530,44 @@ object PlayerJsBuilder {
             };
 
             window.__ptSetQuality = function(q) {
-                window.__ptPrefQuality = q;
-                window.__ptLastAppliedVid = '';
-                var p = document.querySelector('#movie_player, .html5-video-player');
                 try {
-                    if (q !== 'auto') {
-                        localStorage.setItem('yt-player-quality', JSON.stringify({ data: q, expiration: Date.now() + 31536000000, creation: Date.now() }));
+                    window.__ptPrefQuality = q || 'auto';
+                    window.__ptQualitySwitchUntil = Date.now() + 2800;
+                    if (q && q !== 'auto') {
+                        try {
+                            localStorage.setItem('yt-player-quality', JSON.stringify({ data: q, expiration: Date.now() + 31536000000, creation: Date.now() }));
+                        } catch(e) {}
+                    } else {
+                        try { localStorage.removeItem('yt-player-quality'); } catch(e) {}
+                    }
+                    var p = document.querySelector('#movie_player, .html5-video-player');
+                    var v = document.querySelector('video');
+                    var curT = 0;
+                    try { curT = (p && typeof p.getCurrentTime === 'function') ? p.getCurrentTime() : (v ? v.currentTime : 0); } catch(e) {}
+                    var wasPlaying = v ? (!v.paused && !v.ended) : true;
+                    if (p) {
+                        var target = (q === 'auto' || !q) ? 'default' : q;
+                        if (typeof p.setPlaybackQualityRange === 'function') {
+                            try { p.setPlaybackQualityRange(target, target); } catch(e) {}
+                        }
+                        if (typeof p.setPlaybackQuality === 'function') {
+                            try { p.setPlaybackQuality(target); } catch(e) {}
+                        }
+                        // Gentle in-place buffer nudge (+0.05s) switches MSE resolution smoothly WITHOUT reloading from 0:00!
+                        if (curT > 0.3 && typeof p.seekTo === 'function') {
+                            setTimeout(function() {
+                                try {
+                                    var p2 = document.querySelector('#movie_player, .html5-video-player');
+                                    var v2 = document.querySelector('video');
+                                    var nowT = (p2 && typeof p2.getCurrentTime === 'function') ? p2.getCurrentTime() : (v2 ? v2.currentTime : curT);
+                                    if (!isFinite(nowT) || nowT < 0.2) nowT = curT;
+                                    if (p2 && typeof p2.seekTo === 'function') p2.seekTo(nowT, true);
+                                    if (wasPlaying && v2 && v2.paused && window.__ptSafePlay) window.__ptSafePlay();
+                                } catch(e) {}
+                            }, 90);
+                        }
                     }
                 } catch(e) {}
-                if (p) {
-                    try { if (typeof p.setPlaybackQualityRange === 'function') p.setPlaybackQualityRange(q, q); } catch(e) {}
-                    try { if (typeof p.setPlaybackQuality === 'function') p.setPlaybackQuality(q); } catch(e) {}
-                }
             };
 
             window.__ptSetSpeed = function(rate) {
@@ -1039,7 +1065,7 @@ object VideoSettingsSheet {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(13), dp(11), dp(13), dp(13))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
+            background = NeumorphStyle.raised(dp(26).toFloat(), p.isDark)
         }
 
         // Title with vector Settings icon

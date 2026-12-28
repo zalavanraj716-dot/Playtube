@@ -372,7 +372,8 @@ class MainActivity : AppCompatActivity() {
             this,
             onPinchStart = { playerWebView.evaluateJavascript("window.__ptCancelHold&&window.__ptCancelHold();", null) },
             onZoomChanged = { zoomed -> applyFullscreenZoom(zoomed) },
-            onZoomLevelChanged = { level -> applyFullscreenZoomLevel(level) }
+            onZoomLevelChanged = { level -> applyFullscreenZoomLevel(level) },
+            onContinuousZoom = { level, scale -> applyNativeVideoZoom(level, scale) }
         )
 
         AppPrefs.purgeAllHistory(this)
@@ -580,7 +581,7 @@ class MainActivity : AppCompatActivity() {
             popupDockTab.visibility = View.GONE
             isPopupDocked = false
             popupOverlay.visibility = View.GONE
-            playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
+            playerWebView.scaleX = 1f; playerWebView.scaleY = 1f; playerWebView.translationX = 0f; playerWebView.translationY = 0f; currentZoomScale = 1f; currentZoomLevel = 0; videoPanX = 0f; videoPanY = 0f
             playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             playerContainer.animate().cancel()
             playerContainer.x = 0f; playerContainer.y = 0f
@@ -682,7 +683,9 @@ class MainActivity : AppCompatActivity() {
                 waterRippleOverlay.spawn(ev.rawX, ev.rawY)
             }
         }
-        if (inAnyFullscreen() && !isFsScreenLocked && fsGestures?.onTouchEvent(ev) { super.dispatchTouchEvent(it) } == true) {
+        val inVideoArea = isPlayerVisible && !isPopupMode && !isMusicMode && !isCurrentlyInPip() && !isPlayingLocalAudio &&
+            (inAnyFullscreen() || ev.rawY <= (if (isLandscapeNow()) rootH().toFloat() else (portraitVideoHeight() + dp(36)).toFloat()))
+        if (inVideoArea && !isFsScreenLocked && fsGestures?.onTouchEvent(ev) { super.dispatchTouchEvent(it) } == true) {
             return true
         }
         return super.dispatchTouchEvent(ev)
@@ -693,37 +696,59 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var currentZoomLevel = 0
+    private var currentZoomScale = 1f
     private var videoPanX = 0f
     private var videoPanY = 0f
 
-    private fun applyZoomPanToWeb() {
-        val scale = when (currentZoomLevel) {
-            2 -> 1.60f
-            3 -> 2.30f
-            else -> 1.0f
+    private fun activeVideoBoxSize(): Pair<Float, Float> {
+        return when {
+            inAnyFullscreen() -> rootW().toFloat().coerceAtLeast(1f) to rootH().toFloat().coerceAtLeast(1f)
+            isLandscapeNow() -> landscapeSplitVideoWidth().toFloat().coerceAtLeast(1f) to rootH().toFloat().coerceAtLeast(1f)
+            else -> rootW().toFloat().coerceAtLeast(1f) to portraitVideoHeight().toFloat().coerceAtLeast(1f)
         }
-        val fill = if (currentZoomLevel >= 1) "true" else "false"
-        val deep = if (currentZoomLevel >= 2) "true" else "false"
-        val px = videoPanX
-        val py = videoPanY
-        playerWebView.evaluateJavascript(
-            "(function(){var d=document.documentElement.classList;d.toggle('pt-zoom-fill',$fill);d.toggle('pt-zoom-deep',$deep);" +
-                "document.querySelectorAll('video,.html5-main-video').forEach(function(v){" +
-                "if($currentZoomLevel>=2){v.style.setProperty('object-fit','cover','important');v.style.setProperty('transform','translate(${px}px,${py}px) scale($scale)','important');}" +
-                "else{v.style.removeProperty('transform');v.style.removeProperty('object-fit');}" +
-                "});window.dispatchEvent(new Event('resize'));})();",
-            null
-        )
     }
 
-    private fun applyFullscreenZoomLevel(level: Int) {
-        currentZoomLevel = level.coerceIn(0, 3)
-        if (currentZoomLevel < 2) {
+    private fun applyNativeVideoTransform() {
+        if (!::playerWebView.isInitialized) return
+        val (vw, vh) = activeVideoBoxSize()
+        playerWebView.pivotX = vw * 0.5f
+        playerWebView.pivotY = vh * 0.5f
+        val sc = currentZoomScale.coerceIn(1f, 3.5f)
+        val maxX = ((vw * (sc - 1f)) * 0.5f).coerceAtLeast(0f)
+        val maxY = ((vh * (sc - 1f)) * 0.5f).coerceAtLeast(0f)
+        videoPanX = if (sc <= 1.01f) 0f else videoPanX.coerceIn(-maxX, maxX)
+        videoPanY = if (sc <= 1.01f) 0f else videoPanY.coerceIn(-maxY, maxY)
+        playerWebView.scaleX = sc
+        playerWebView.scaleY = sc
+        playerWebView.translationX = videoPanX
+        playerWebView.translationY = videoPanY
+    }
+
+    private fun applyNativeVideoZoom(level: Int, scale: Float) {
+        val prevLevel = currentZoomLevel
+        currentZoomLevel = level.coerceIn(0, 2)
+        currentZoomScale = if (currentZoomLevel >= 2) scale.coerceIn(1.05f, 3.5f) else 1f
+        if (currentZoomScale <= 1.01f) {
             videoPanX = 0f
             videoPanY = 0f
         }
-        if (::nativeVideoControls.isInitialized) nativeVideoControls.setZoomLevel(currentZoomLevel)
-        applyZoomPanToWeb()
+        if (::nativeVideoControls.isInitialized) {
+            nativeVideoControls.setZoomLevel(currentZoomLevel, currentZoomScale)
+        }
+        applyNativeVideoTransform()
+        val fillNow = currentZoomLevel >= 1
+        val fillPrev = prevLevel >= 1
+        if (fillNow != fillPrev || currentZoomLevel == 0) {
+            val flag = if (fillNow) "true" else "false"
+            playerWebView.evaluateJavascript(
+                "(function(){var d=document.documentElement.classList;d.toggle('pt-zoom-fill',$flag);d.remove('pt-zoom-deep');window.dispatchEvent(new Event('resize'));})();",
+                null
+            )
+        }
+    }
+
+    private fun applyFullscreenZoomLevel(level: Int) {
+        applyNativeVideoZoom(level, if (level >= 2) currentZoomScale.coerceAtLeast(1.5f) else 1f)
     }
 
     private fun openAppSettingsSheet() {
@@ -2478,7 +2503,12 @@ private fun openSearchOverlay() {
                         videoSwitchUntilMs = 0L
                     }
 
-                    PlayBridge.update(videoId, title, channel, playing, posMs, durMs)
+                    val sameVid = (videoId == currentWatchVid && videoId.length == 11)
+                    val isTransientZero = sameVid && PlayBridge.durationMs > 5000L && (durMs <= 0L || (posMs == 0L && PlayBridge.positionMs > 3000L && !playing))
+                    val safePos = if (isTransientZero) PlayBridge.positionMs else posMs
+                    val safeDur = if (durMs > 0L) durMs else if (sameVid) PlayBridge.durationMs else durMs
+                    val safePlay = if (isTransientZero) PlayBridge.isPlaying else playing
+                    PlayBridge.update(videoId, title, channel, safePlay, safePos, safeDur)
                     runOnUiThread {
                         if (!isPlayerVisible) return@runOnUiThread
                         if ((videoId == expectedWatchVid || expectedWatchVid.isEmpty()) && (playing || posMs > 0L)) {
@@ -2490,7 +2520,7 @@ private fun openSearchOverlay() {
                             syncNativeVideoControlsLayout()
                             if (nativeVideoControls.visibility == View.VISIBLE) {
                                 nativeVideoControls.setCurrentVideoId(videoId)
-                                nativeVideoControls.updatePlayback(playing, posMs, durMs)
+                                nativeVideoControls.updatePlayback(safePlay, safePos, safeDur)
                             }
                         }
                         if (playing && !PlayBridge.serviceRunning) startBackgroundService()
@@ -2818,13 +2848,10 @@ private fun openSearchOverlay() {
                 }
             },
             onPanDelta = { dx, dy ->
-                if (currentZoomLevel >= 2) {
-                    val scale = if (currentZoomLevel >= 3) 2.30f else 1.60f
-                    val maxX = (rootW() * (scale - 1f) * 0.45f).coerceAtLeast(dp(60).toFloat())
-                    val maxY = (rootH() * (scale - 1f) * 0.45f).coerceAtLeast(dp(60).toFloat())
-                    videoPanX = (videoPanX + dx * 0.85f).coerceIn(-maxX, maxX)
-                    videoPanY = (videoPanY + dy * 0.85f).coerceIn(-maxY, maxY)
-                    applyZoomPanToWeb()
+                if (currentZoomScale > 1.02f) {
+                    videoPanX += dx
+                    videoPanY += dy
+                    applyNativeVideoTransform()
                 }
             },
             onToggleFullscreen = {
@@ -3533,7 +3560,7 @@ private fun openSearchOverlay() {
 
         if (inPipNow) {
             prepareFullBleedPipSurface(wasPlaying = true)
-            showPulseLoader(inShorts = true)
+            if (!isMusicMode) showPulseLoader(inShorts = true)
             playerWebView.stopLoading()
             playerWebView.evaluateJavascript(
                 "(function(){try{window.__ptTransitionLockUntil=Date.now()+2800;window.__ptInPip=true;window.__ptExplicitPause=false;window.__ptUserMuted=false;window.__ptUnmutedVid='';window.__ptAutoStartedVid='';var v=document.querySelector('video');if(v){v.pause();v.removeAttribute('src');v.load();}}catch(e){}})();",

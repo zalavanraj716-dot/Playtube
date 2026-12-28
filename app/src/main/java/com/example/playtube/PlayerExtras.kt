@@ -1,4 +1,5 @@
 package com.example.playtube
+import java.util.Locale
 
 import android.app.Dialog
 import android.content.Context
@@ -95,56 +96,105 @@ class FullscreenGestureController(
     private val activity: AppCompatActivity,
     private val onPinchStart: () -> Unit,
     private val onZoomChanged: (Boolean) -> Unit,
-    private val onZoomLevelChanged: ((Int) -> Unit)? = null
+    private val onZoomLevelChanged: ((Int) -> Unit)? = null,
+    private val onContinuousZoom: ((Int, Float) -> Unit)? = null
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var hudView: TextView? = null
     private var hideTask: Runnable? = null
-    private var zoomLevel = 0 // 0=Original, 1=Fit to screen, 2=Zoomed 1.4x
+    private var zoomLevel = 0 // 0=Original, 1=Fit to screen, 2=Smooth Photo-Gallery Zoom (1.05x..3.5x)
+    private var zoomScale = 1f
     private var isZoomed = false
     private var pinching = false
     private var sentCancel = false
 
+    fun currentZoomLevel(): Int = zoomLevel
+    fun currentZoomScale(): Float = zoomScale
+
     fun resetZoom() {
-        if (zoomLevel != 0 || isZoomed) {
+        if (zoomLevel != 0 || zoomScale != 1f || isZoomed) {
             zoomLevel = 0
+            zoomScale = 1f
             isZoomed = false
             onZoomChanged(false)
             onZoomLevelChanged?.invoke(0)
+            onContinuousZoom?.invoke(0, 1f)
         }
     }
 
     private val scaleDetector = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-        private var factor = 1f
-        private var steppedThisPinch = false
+        private var pinchFactor = 1f
+        private var enteredFitThisPinch = false
+
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
             pinching = true
-            factor = 1f
-            steppedThisPinch = false
+            pinchFactor = 1f
+            enteredFitThisPinch = false
             onPinchStart()
             return true
         }
+
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            factor *= detector.scaleFactor
-            if (!steppedThisPinch && factor > 1.09f && zoomLevel < 3) {
-                zoomLevel += 1
-                isZoomed = zoomLevel > 0
-                steppedThisPinch = true
-                onZoomChanged(isZoomed)
-                onZoomLevelChanged?.invoke(zoomLevel)
-                showHud(when (zoomLevel) { 1 -> "Fit to screen"; 2 -> "Zoomed 1.6x"; else -> "Zoomed 2.3x" })
-            } else if (!steppedThisPinch && factor < 0.91f && zoomLevel > 0) {
-                zoomLevel -= 1
-                isZoomed = zoomLevel > 0
-                steppedThisPinch = true
-                onZoomChanged(isZoomed)
-                onZoomLevelChanged?.invoke(zoomLevel)
-                showHud(when (zoomLevel) { 2 -> "Zoomed 1.6x"; 1 -> "Fit to screen"; else -> "Original" })
+            val sf = detector.scaleFactor.coerceIn(0.82f, 1.25f)
+            pinchFactor *= sf
+
+            if (zoomLevel == 0) {
+                if (pinchFactor > 1.09f) {
+                    zoomLevel = 1
+                    zoomScale = 1f
+                    isZoomed = true
+                    enteredFitThisPinch = true
+                    pinchFactor = 1f
+                    onZoomChanged(true)
+                    onZoomLevelChanged?.invoke(1)
+                    onContinuousZoom?.invoke(1, 1f)
+                    showHud("Fit to screen")
+                }
+                return true
+            }
+
+            if (zoomLevel == 1) {
+                if (pinchFactor < 0.90f && !enteredFitThisPinch) {
+                    zoomLevel = 0
+                    zoomScale = 1f
+                    isZoomed = false
+                    pinchFactor = 1f
+                    onZoomChanged(false)
+                    onZoomLevelChanged?.invoke(0)
+                    onContinuousZoom?.invoke(0, 1f)
+                    showHud("Original")
+                } else if (pinchFactor > (if (enteredFitThisPinch) 1.24f else 1.07f)) {
+                    zoomLevel = 2
+                    zoomScale = (1.15f * sf).coerceIn(1.12f, 3.5f)
+                    isZoomed = true
+                    onZoomChanged(true)
+                    onZoomLevelChanged?.invoke(2)
+                    onContinuousZoom?.invoke(2, zoomScale)
+                    showHud(String.format(Locale.US, "Zoom %.1fx", zoomScale))
+                }
+                return true
+            }
+
+            // Stage 2: Continuous smooth Photo-Gallery Zoom (1.0x -> 3.5x)
+            val nextScale = (zoomScale * sf).coerceIn(0.95f, 3.5f)
+            if (nextScale <= 1.02f) {
+                zoomLevel = 1
+                zoomScale = 1f
+                pinchFactor = 1f
+                enteredFitThisPinch = true
+                onZoomLevelChanged?.invoke(1)
+                onContinuousZoom?.invoke(1, 1f)
+                showHud("Fit to screen")
+            } else {
+                zoomScale = nextScale
+                onContinuousZoom?.invoke(2, zoomScale)
+                showHud(String.format(Locale.US, "Zoom %.1fx", zoomScale))
             }
             return true
         }
+
         override fun onScaleEnd(detector: ScaleGestureDetector) {
-            handler.postDelayed({ pinching = false; sentCancel = false }, 200L)
+            handler.postDelayed({ pinching = false; sentCancel = false }, 180L)
         }
     })
 
