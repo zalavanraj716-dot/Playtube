@@ -197,6 +197,7 @@ class VideoFeedAdapter(
             AppTheme.attachBounce(this)
         }
 
+        TouchSoundEngine.tagSound(moreBtn, TouchSoundEngine.SoundType.SHEET_OPEN)
         infoRow.addView(avatarBox); infoRow.addView(textCol); infoRow.addView(moreBtn)
         card.addView(infoRow)
         return VH(card, thumbBox, thumb, badge, resumeFill, avatarBox, avatarLetter, avatarImg, title, meta, moreBtn)
@@ -320,6 +321,7 @@ class SearchSuggestionAdapter(
             scaleType = ImageView.ScaleType.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36))
         }
+        TouchSoundEngine.tagSound(fillBtn, TouchSoundEngine.SoundType.TICK)
         row.addView(icon); row.addView(label); row.addView(fillBtn)
         return VH(row, icon, label, fillBtn)
     }

@@ -108,8 +108,10 @@ object AppTheme {
         val interp = DecelerateInterpolator()
         v.setOnTouchListener { view, ev ->
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN ->
+                MotionEvent.ACTION_DOWN -> {
+                    TouchSoundEngine.playForView(view)
                     view.animate().scaleX(pressScale).scaleY(pressScale).setDuration(90L).setInterpolator(interp).start()
+                }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
                     view.animate().scaleX(1f).scaleY(1f).setDuration(130L).setInterpolator(interp).start()
             }

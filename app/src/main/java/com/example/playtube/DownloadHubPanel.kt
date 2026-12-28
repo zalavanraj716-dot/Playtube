@@ -446,6 +446,9 @@ class DownloadHubPanelView(
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.64f)
         }
+        TouchSoundEngine.tagSound(btnPaste, TouchSoundEngine.SoundType.DOWNLOAD)
+        TouchSoundEngine.tagSound(btnFetch, TouchSoundEngine.SoundType.DOWNLOAD)
+        TouchSoundEngine.tagSound(btnBatch, TouchSoundEngine.SoundType.DOWNLOAD)
         btnRow.addView(btnPaste); btnRow.addView(btnFetch)
         val urlBox = FrameLayout(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(9) }
@@ -513,6 +516,8 @@ class DownloadHubPanelView(
                 renderSavedFolderSection()
             }
         }
+        TouchSoundEngine.tagSound(btnFolderSort, TouchSoundEngine.SoundType.SKIP)
+        TouchSoundEngine.tagSound(btnRescan, TouchSoundEngine.SoundType.SKIP)
         folderHdr.addView(folderHeaderTv); folderHdr.addView(btnFolderSort); folderHdr.addView(btnRescan)
         col.addView(folderHdr)
         storageSummaryTv = TextView(ctx).apply {
@@ -999,6 +1004,8 @@ class DownloadHubPanelView(
                 Toast.makeText(context, "${f.name} • ${MediaDownloadManager.formatSize(f.sizeBytes)} (${f.folderLabel})", Toast.LENGTH_LONG).show()
                 true
             }
+            TouchSoundEngine.tagSound(shareBtn, TouchSoundEngine.SoundType.SHEET_OPEN)
+            TouchSoundEngine.tagSound(delBtn, TouchSoundEngine.SoundType.DELETE)
             card.addView(badge); card.addView(info); card.addView(shareBtn); card.addView(delBtn)
             savedCol.addView(card)
         }
@@ -1086,6 +1093,8 @@ class DownloadHubPanelView(
                         Toast.makeText(context, "Cancelling download...", Toast.LENGTH_SHORT).show()
                     }
                 }
+                TouchSoundEngine.tagSound(pauseBtn, TouchSoundEngine.SoundType.TOGGLE_OFF)
+                TouchSoundEngine.tagSound(cancelBtn, TouchSoundEngine.SoundType.DELETE)
                 card.addView(pauseBtn); card.addView(cancelBtn)
             } else if ((st.paused || st.failed) && st.jobSpec != null) {
                 val resumeBtn = ImageView(context).apply {
@@ -1108,6 +1117,8 @@ class DownloadHubPanelView(
                         MediaDownloadManager.discardPausedJob(context, st)
                     }
                 }
+                TouchSoundEngine.tagSound(resumeBtn, TouchSoundEngine.SoundType.DOWNLOAD)
+                TouchSoundEngine.tagSound(delBtn, TouchSoundEngine.SoundType.DELETE)
                 card.addView(resumeBtn); card.addView(delBtn)
             }
             listCol.addView(card)

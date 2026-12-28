@@ -473,7 +473,7 @@ object PlayTubeSettingsSheet {
                 btnOff.update(UiIcons.muteSpeaker(tdp(14), offFg), "Sound OFF", offFg, offBg)
             }
             btnOn.setOnClickListener {
-                AppPrefs.setTouchSoundEnabled(ctx, true)
+                AppPrefs.setTouchSoundEnabled(ctx, true); TouchSoundEngine.play(ctx, TouchSoundEngine.SoundType.TOGGLE_ON, force = true)
                 refreshSoundBtns()
                 TouchSoundEngine.play(ctx, forcePreview = true)
             }

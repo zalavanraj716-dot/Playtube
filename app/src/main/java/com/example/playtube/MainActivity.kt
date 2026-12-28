@@ -300,6 +300,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    private fun tagButtonSounds() {
+        if (::navHomeTab.isInitialized) TouchSoundEngine.tagSound(navHomeTab, TouchSoundEngine.SoundType.NAV_TAB)
+        if (::navMusicTab.isInitialized) TouchSoundEngine.tagSound(navMusicTab, TouchSoundEngine.SoundType.NAV_TAB)
+        if (::navDownloadTab.isInitialized) TouchSoundEngine.tagSound(navDownloadTab, TouchSoundEngine.SoundType.NAV_TAB)
+        if (::btnFavorites.isInitialized) TouchSoundEngine.tagSound(btnFavorites, TouchSoundEngine.SoundType.HEART)
+        if (::pillFavorite.isInitialized) TouchSoundEngine.tagSound(pillFavorite, TouchSoundEngine.SoundType.HEART)
+        if (::btnWatchDownload.isInitialized) TouchSoundEngine.tagSound(btnWatchDownload, TouchSoundEngine.SoundType.DOWNLOAD)
+        if (::pillDownload.isInitialized) TouchSoundEngine.tagSound(pillDownload, TouchSoundEngine.SoundType.DOWNLOAD)
+        if (::btnTempUpdate.isInitialized) TouchSoundEngine.tagSound(btnTempUpdate, TouchSoundEngine.SoundType.DOWNLOAD)
+        if (::btnWatchMusic.isInitialized) TouchSoundEngine.tagSound(btnWatchMusic, TouchSoundEngine.SoundType.PLAY_PAUSE)
+        if (::pillMusicMode.isInitialized) TouchSoundEngine.tagSound(pillMusicMode, TouchSoundEngine.SoundType.PLAY_PAUSE)
+        if (::localMiniPlayPause.isInitialized) TouchSoundEngine.tagSound(localMiniPlayPause, TouchSoundEngine.SoundType.PLAY_PAUSE)
+        if (::btnPopupPlayPause.isInitialized) TouchSoundEngine.tagSound(btnPopupPlayPause, TouchSoundEngine.SoundType.PLAY_PAUSE)
+        if (::localMiniNext.isInitialized) TouchSoundEngine.tagSound(localMiniNext, TouchSoundEngine.SoundType.SKIP)
+        if (::pillShuffle.isInitialized) TouchSoundEngine.tagSound(pillShuffle, TouchSoundEngine.SoundType.SKIP)
+        if (::pillRepeat.isInitialized) TouchSoundEngine.tagSound(pillRepeat, TouchSoundEngine.SoundType.SKIP)
+        if (::localMiniClose.isInitialized) TouchSoundEngine.tagSound(localMiniClose, TouchSoundEngine.SoundType.TOGGLE_OFF)
+        if (::btnExitSearch.isInitialized) TouchSoundEngine.tagSound(btnExitSearch, TouchSoundEngine.SoundType.TOGGLE_OFF)
+        if (::searchClearX.isInitialized) TouchSoundEngine.tagSound(searchClearX, TouchSoundEngine.SoundType.TOGGLE_OFF)
+        if (::btnSearchBack.isInitialized) TouchSoundEngine.tagSound(btnSearchBack, TouchSoundEngine.SoundType.TOGGLE_OFF)
+        if (::btnWatchMinimize.isInitialized) TouchSoundEngine.tagSound(btnWatchMinimize, TouchSoundEngine.SoundType.TOGGLE_OFF)
+        if (::btnSearch.isInitialized) TouchSoundEngine.tagSound(btnSearch, TouchSoundEngine.SoundType.SHEET_OPEN)
+        if (::btnSettings.isInitialized) TouchSoundEngine.tagSound(btnSettings, TouchSoundEngine.SoundType.SHEET_OPEN)
+        if (::btnWatchSettings.isInitialized) TouchSoundEngine.tagSound(btnWatchSettings, TouchSoundEngine.SoundType.SHEET_OPEN)
+        if (::btnWatchShare.isInitialized) TouchSoundEngine.tagSound(btnWatchShare, TouchSoundEngine.SoundType.SHEET_OPEN)
+        if (::pillEq.isInitialized) TouchSoundEngine.tagSound(pillEq, TouchSoundEngine.SoundType.SHEET_OPEN)
+        if (::pillSleep.isInitialized) TouchSoundEngine.tagSound(pillSleep, TouchSoundEngine.SoundType.SHEET_OPEN)
+        if (::pillAutoplay.isInitialized) TouchSoundEngine.tagSound(pillAutoplay, TouchSoundEngine.SoundType.TOGGLE_ON)
+        chipViews.values.forEach { TouchSoundEngine.tagSound(it, TouchSoundEngine.SoundType.CHIP) }
+    }
+
     private fun dp(v: Int): Int = AppTheme.dp(this, v)
 
     private fun parseDurationLabelMs(label: String?): Long {
@@ -367,6 +399,7 @@ class MainActivity : AppCompatActivity() {
         buildNativeBrowseUi()
         buildPlayerUi()
         buildNativeSearchOverlay()
+        tagButtonSounds()
 
         waterRippleOverlay = GeminiSparkleOverlayView(this).apply {
             elevation = dp(50).toFloat()
@@ -671,13 +704,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val hitLoc = IntArray(2)
-    private fun findInteractiveHit(view: View, rawX: Float, rawY: Float): Boolean {
-        if (view.visibility != View.VISIBLE || view === waterRippleOverlay) return false
+    private fun findInteractiveHitView(view: View, rawX: Float, rawY: Float): View? {
+        if (view.visibility != View.VISIBLE || view === waterRippleOverlay) return null
         view.getLocationOnScreen(hitLoc)
         val x = rawX - hitLoc[0]
         val y = rawY - hitLoc[1]
-        if (x < 0f || y < 0f || x > view.width || y > view.height) return false
-        if (view === playerWebView) return false
+        if (x < 0f || y < 0f || x > view.width || y > view.height) return null
+        if (view === playerWebView) return null
         if (view is ViewGroup) {
             for (i in view.childCount - 1 downTo 0) {
                 val child = view.getChildAt(i)
@@ -686,27 +719,31 @@ class MainActivity : AppCompatActivity() {
                     val cx = rawX - hitLoc[0]
                     val cy = rawY - hitLoc[1]
                     if (cx >= 0f && cy >= 0f && cx <= child.width && cy <= child.height) {
-                        if (findInteractiveHit(child, rawX, rawY)) return true
-                        // Stop at opaque top overlays so clicks don't fall through to views behind them
+                        findInteractiveHitView(child, rawX, rawY)?.let { return it }
                         if (child === searchOverlay || child === musicModeView || child === playerContainer ||
                             child === watchDetailsPanel || child === fsLockShield || child === fullscreenContainer
                         ) {
-                            return false
+                            return null
                         }
                     }
                 }
             }
         }
-        // Only spark on actual interactive controls/cards (never empty containers or WebView backdrop)
-        return (view.isClickable || view is SeekBar || view is EditText || view is IconPillButton) &&
+        val interactive = (view.isClickable || view is SeekBar || view is EditText || view is IconPillButton || view is SquashToggleSwitch || view is HoldToConfirmButton) &&
             view !== rootContainer && view !== nativeShell && view !== playerContainer &&
             view !== watchDetailsPanel && view !== searchOverlay && view !== musicModeView &&
             view !== fsLockShield && view !== fullscreenContainer
+        return if (interactive) view else null
     }
+
+    private fun findInteractiveHit(view: View, rawX: Float, rawY: Float): Boolean =
+        findInteractiveHitView(view, rawX, rawY) != null
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN && !isCurrentlyInPip() && ::waterRippleOverlay.isInitialized) {
-            if (findInteractiveHit(rootContainer, ev.rawX, ev.rawY)) {
+            val hitView = findInteractiveHitView(rootContainer, ev.rawX, ev.rawY)
+            if (hitView != null) {
+                TouchSoundEngine.playForView(hitView)
                 waterRippleOverlay.bringToFront()
                 waterRippleOverlay.spawn(ev.rawX, ev.rawY)
             }

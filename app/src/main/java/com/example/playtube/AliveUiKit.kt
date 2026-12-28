@@ -204,6 +204,7 @@ class HoldToConfirmButton(
                             holding = false
                             animate().scaleX(1.03f).scaleY(1.03f).setDuration(120L).withEndAction {
                                 animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                                TouchSoundEngine.play(context, TouchSoundEngine.SoundType.DELETE)
                                 onConfirmed()
                             }.start()
                         }

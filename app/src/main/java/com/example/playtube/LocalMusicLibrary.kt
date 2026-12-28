@@ -1061,6 +1061,7 @@ class LocalMusicAdapter(
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(44))
         }
 
+        TouchSoundEngine.tagSound(btnMore, TouchSoundEngine.SoundType.SHEET_OPEN)
         card.addView(artBox); card.addView(infoCol); card.addView(btnMore); card.addView(dragHandle)
         return SongVH(card, artBox, artImg, eqScrim, eqBars, titleTv, subTv, btnMore, dragHandle)
     }
@@ -1255,6 +1256,11 @@ class LocalMusicPanelView(
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
+        TouchSoundEngine.tagSound(btnPlayAllPill, TouchSoundEngine.SoundType.PLAY_PAUSE)
+        TouchSoundEngine.tagSound(btnShufflePill, TouchSoundEngine.SoundType.SKIP)
+        TouchSoundEngine.tagSound(btnSpeedPill, TouchSoundEngine.SoundType.SKIP)
+        TouchSoundEngine.tagSound(btnFolders, TouchSoundEngine.SoundType.SHEET_OPEN)
+        TouchSoundEngine.tagSound(btnRefresh, TouchSoundEngine.SoundType.SKIP)
         actionRow.addView(btnPlayAllPill); actionRow.addView(btnShufflePill)
         heroCard.addView(actionRow)
         col.addView(heroCard)

@@ -2237,6 +2237,7 @@ class MusicModeView(
             layoutParams = LinearLayout.LayoutParams(dp(66), dp(66)).apply { setMargins(dp(12), 0, dp(12), 0) }
             AppTheme.attachBounce(this); setOnClickListener { IconMicroAnim.playPausePop(this); onPlayPause() }
         }
+        TouchSoundEngine.tagSound(btnPlayPause, TouchSoundEngine.SoundType.PLAY_PAUSE)
         btnNext = makeIconBtn(52) { IconMicroAnim.skipNudge(it, true); onNext() }
         attachSkipOrHoldSeek(btnPrev, false) { onPrev() }
         attachSkipOrHoldSeek(btnNext, true) { onNext() }

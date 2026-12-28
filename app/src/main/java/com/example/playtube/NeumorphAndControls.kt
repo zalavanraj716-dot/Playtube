@@ -630,6 +630,10 @@ class NativeVideoControlsOverlay(
         btnCc.setImageDrawable(UiIcons.captions(dp(17), Color.WHITE))
         btnAudio.setImageDrawable(AudioOutputSheet.icon(dp(16), Color.WHITE))
         btnSettings.setImageDrawable(AppIcons.settings(dp(16), Color.WHITE))
+        TouchSoundEngine.tagSound(btnCast, TouchSoundEngine.SoundType.SHEET_OPEN)
+        TouchSoundEngine.tagSound(btnCc, TouchSoundEngine.SoundType.TOGGLE_ON)
+        TouchSoundEngine.tagSound(btnAudio, TouchSoundEngine.SoundType.SHEET_OPEN)
+        TouchSoundEngine.tagSound(btnSettings, TouchSoundEngine.SoundType.SHEET_OPEN)
         topRow.addView(btnCast); topRow.addView(btnCc); topRow.addView(btnAudio); topRow.addView(btnSettings)
         controlsLayer.addView(topRow)
 

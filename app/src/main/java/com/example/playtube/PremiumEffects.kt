@@ -1,4 +1,12 @@
 package com.example.playtube
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.SeekBar
+import android.widget.TextView
+import java.util.EnumMap
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 import android.animation.ValueAnimator
 import android.content.Context
@@ -76,100 +84,315 @@ object PremiumGlass {
 
 // Synthesized low-latency crystal shimmer chime synced to the dot-matrix ripple (never grabs AudioFocus)
 object TouchSoundEngine {
-    private var soundPool: SoundPool? = null
-    private var soundId: Int = 0
-    @Volatile private var loaded: Boolean = false
-    private var lastPlayMs: Long = 0L
+    enum class SoundType(val fileName: String, val volume: Float) {
+        TAP("sfx_tap.wav", 0.34f),
+        NAV_TAB("sfx_nav.wav", 0.36f),
+        CHIP("sfx_chip.wav", 0.30f),
+        TOGGLE_ON("sfx_on.wav", 0.36f),
+        TOGGLE_OFF("sfx_off.wav", 0.32f),
+        PLAY_PAUSE("sfx_play.wav", 0.40f),
+        SKIP("sfx_skip.wav", 0.32f),
+        HEART("sfx_heart.wav", 0.38f),
+        DOWNLOAD("sfx_dl.wav", 0.38f),
+        DELETE("sfx_del.wav", 0.36f),
+        SHEET_OPEN("sfx_sheet.wav", 0.34f),
+        TICK("sfx_tick.wav", 0.24f)
+    }
+
+    private const val TAG_SOUND_TYPE = 0x50745301
+    private const val SAMPLE_RATE = 44100
+
+    private val exec = Executors.newSingleThreadExecutor()
+    private val soundIds = EnumMap<SoundType, Int>(SoundType::class.java)
+    private val loadedIds = ConcurrentHashMap.newKeySet<Int>()
+
+    @Volatile private var soundPool: SoundPool? = null
+    @Volatile private var appCtx: Context? = null
+    @Volatile private var initialized = false
+    @Volatile private var lastPlayedMs = 0L
 
     fun init(ctx: Context) {
-        if (soundPool != null) return
-        try {
-            val appCtx = ctx.applicationContext
-            val wavFile = File(appCtx.cacheDir, "pt_dot_ripple_v1.wav")
-            if (!wavFile.exists() || wavFile.length() < 100L) {
-                writeRippleChimeWav(wavFile)
-            }
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            val sp = SoundPool.Builder()
-                .setMaxStreams(3)
-                .setAudioAttributes(attrs)
-                .build()
-            sp.setOnLoadCompleteListener { _, id, status ->
-                if (status == 0 && id == soundId) loaded = true
-            }
-            soundPool = sp
-            soundId = sp.load(wavFile.absolutePath, 1)
-        } catch (_: Throwable) {}
-    }
-
-    private fun writeRippleChimeWav(outFile: File) {
-        val sampleRate = 44100
-        val durationSec = 0.068
-        val numSamples = (sampleRate * durationSec).toInt()
-        val dataBytes = numSamples * 2
-        val buf = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
-
-        // Standard 44-byte PCM WAV header
-        buf.put("RIFF".toByteArray(Charsets.US_ASCII))
-        buf.putInt(36 + dataBytes)
-        buf.put("WAVE".toByteArray(Charsets.US_ASCII))
-        buf.put("fmt ".toByteArray(Charsets.US_ASCII))
-        buf.putInt(16)
-        buf.putShort(1) // PCM
-        buf.putShort(1) // Mono
-        buf.putInt(sampleRate)
-        buf.putInt(sampleRate * 2)
-        buf.putShort(2)
-        buf.putShort(16)
-        buf.put("data".toByteArray(Charsets.US_ASCII))
-        buf.putInt(dataBytes)
-
-        var phase1 = 0.0
-        var phase2 = 0.0
-        var phase3 = 0.0
-        for (i in 0 until numSamples) {
-            val t = i.toDouble() / sampleRate.toDouble()
-            // Gentle upward shimmer glide + glassy harmonic blend
-            val glide = 1.0 + 0.045 * (1.0 - exp(-t * 95.0))
-            phase1 += 2.0 * PI * (1046.5 * glide) / sampleRate
-            phase2 += 2.0 * PI * (1568.0 * glide) / sampleRate
-            phase3 += 2.0 * PI * (2349.3 * glide) / sampleRate
-
-            val attack = min(1.0, t / 0.0045)
-            val env1 = attack * exp(-t * 52.0)
-            val env2 = (if (t > 0.004) min(1.0, (t - 0.004) / 0.005) else 0.0) * exp(-t * 62.0)
-            val env3 = attack * exp(-t * 95.0)
-
-            val sample = (sin(phase1) * 0.48 * env1) +
-                (sin(phase2) * 0.30 * env2) +
-                (sin(phase3) * 0.16 * env3)
-            val pcm = (sample * 11500.0).toInt().coerceIn(-32767, 32767).toShort()
-            buf.putShort(pcm)
+        appCtx = ctx.applicationContext
+        if (initialized && soundPool != null) return
+        initialized = true
+        val c = ctx.applicationContext
+        exec.execute {
+            try {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val sp = SoundPool.Builder()
+                    .setMaxStreams(4)
+                    .setAudioAttributes(attrs)
+                    .build()
+                sp.setOnLoadCompleteListener { _, sampleId, status ->
+                    if (status == 0) loadedIds.add(sampleId)
+                }
+                val dir = File(c.cacheDir, "pt_sfx_v3").apply { mkdirs() }
+                for (st in SoundType.values()) {
+                    val f = File(dir, st.fileName)
+                    if (!f.exists() || f.length() < 128L) {
+                        writeWav(f, synthSamples(st))
+                    }
+                    val sid = sp.load(f.absolutePath, 1)
+                    if (sid > 0) soundIds[st] = sid
+                }
+                soundPool = sp
+            } catch (_: Throwable) {}
         }
-        FileOutputStream(outFile).use { it.write(buf.array()) }
     }
 
-    fun play(ctx: Context, forcePreview: Boolean = false) {
-        if (!forcePreview && !AppPrefs.isTouchSoundEnabled(ctx)) return
+    fun tagSound(view: View, type: SoundType) {
+        view.setTag(TAG_SOUND_TYPE, type)
+    }
+
+    fun play(ctx: Context? = null, type: SoundType = SoundType.TAP, force: Boolean = false) {
+        val c = ctx?.applicationContext ?: appCtx ?: return
+        if (!initialized) init(c)
+        if (!force && !AppPrefs.isTouchSoundEnabled(c)) return
         val now = SystemClock.uptimeMillis()
-        if (!forcePreview && now - lastPlayMs < 46L) return
-        lastPlayMs = now
-        if (soundPool == null) init(ctx)
-        if (!loaded || soundId <= 0) return
+        if (!force && now - lastPlayedMs < 58L) return
+        lastPlayedMs = now
+        val sp = soundPool ?: return
+        val sid = soundIds[type] ?: soundIds[SoundType.TAP] ?: return
+        if (sid !in loadedIds) return
         try {
-            val pitch = 0.97f + Random.nextFloat() * 0.07f
-            soundPool?.play(soundId, 0.42f, 0.42f, 1, 0, pitch)
+            val v = type.volume
+            sp.play(sid, v, v, 1, 0, 1.0f)
         } catch (_: Throwable) {}
+    }
+
+    fun play(type: SoundType) = play(null, type, false)
+    fun playTap(ctx: Context? = null) = play(ctx, SoundType.TAP)
+    fun playClick(ctx: Context? = null) = play(ctx, SoundType.TAP)
+    fun playDrop(ctx: Context? = null) = play(ctx, SoundType.TAP)
+    fun playRipple(ctx: Context? = null) = play(ctx, SoundType.TAP)
+    fun playPop(ctx: Context? = null) = play(ctx, SoundType.SHEET_OPEN)
+    fun playTick(ctx: Context? = null) = play(ctx, SoundType.TICK)
+    fun playSpark(ctx: Context? = null) = play(ctx, SoundType.TAP)
+    fun playSoft(ctx: Context? = null) = play(ctx, SoundType.CHIP)
+
+    fun playForView(view: View) {
+        val ctx = view.context ?: return
+        val tagged = view.getTag(TAG_SOUND_TYPE) as? SoundType
+        val chosen = tagged ?: classifyView(view)
+        play(ctx, chosen, force = false)
+    }
+
+    private fun extractLabel(v: View): String {
+        if (v is TextView) return v.text?.toString().orEmpty().trim()
+        if (v is ViewGroup) {
+            val sb = StringBuilder()
+            val lim = minOf(v.childCount, 4)
+            for (i in 0 until lim) {
+                val ch = v.getChildAt(i)
+                if (ch is TextView) {
+                    val t = ch.text?.toString().orEmpty().trim()
+                    if (t.isNotEmpty()) {
+                        if (sb.isNotEmpty()) sb.append(' ')
+                        sb.append(t)
+                    }
+                }
+            }
+            return sb.toString()
+        }
+        return ""
+    }
+
+    private fun classifyView(v: View): SoundType {
+        if (v is SquashToggleSwitch) return if (v.checked) SoundType.TOGGLE_OFF else SoundType.TOGGLE_ON
+        if (v is LiquidHeartView) return SoundType.HEART
+        if (v is CircularDownloadButton) return SoundType.DOWNLOAD
+        if (v is HoldToConfirmButton) return SoundType.TAP
+        if (v is SeekBar || v is EditText) return SoundType.TICK
+
+        val label = extractLabel(v).lowercase(Locale.US)
+        if (label.isBlank()) return SoundType.TAP
+
+        return when {
+            label.contains("delete") || label.contains("block") || label.contains("hide") ||
+                label.contains("trash") || label.contains("unblock") -> SoundType.DELETE
+
+            label.contains("download") || label.contains("qualit") || label.contains("batch") ||
+                label.contains("paste") || label.contains("resume") || label.contains("mp3") ||
+                label.contains("m4a") || label.contains("video hd") || label.contains("1080p") ||
+                label.contains("720p") || label.contains("480p") || label.contains("360p") ||
+                label.contains("144p") -> SoundType.DOWNLOAD
+
+            label.contains("fav") || label.contains("like") || label.contains("watch later") ||
+                (label.contains("save") && !label.contains("off")) -> SoundType.HEART
+
+            label.contains("play all") || label == "play" || label == "pause" ||
+                label.contains("play next") || label.contains("music mode") -> SoundType.PLAY_PAUSE
+
+            label.contains("shuffle") || label.contains("repeat") || label.contains("sort") ||
+                label.contains("newest") || label.contains("largest") || label.contains("a-z") ||
+                label.contains("speed") || label.contains("slowed") || label.contains("1.0x") ||
+                label.contains("1.25x") || label.contains("0.75x") || label.contains("0.85x") -> SoundType.SKIP
+
+            label.contains("cancel") || label.contains("close") || label.contains("not now") ||
+                label.contains("clear") || label.contains("remove") || label.endsWith("off") ||
+                label.contains(": off") || label.contains("sound off") || label.contains("save off") -> SoundType.TOGGLE_OFF
+
+            label.endsWith("on") || label.contains(": on") || label.contains("allow") ||
+                label.contains("apply") || label.contains("autoplay") || label.contains("dolby") ||
+                label.contains("connect") || label.contains("cast") || label.contains("pair") -> SoundType.TOGGLE_ON
+
+            label.contains("settings") || label.contains("equalizer") || label == "eq" ||
+                label.contains("folder") || label.contains("queue") || label.contains("share") ||
+                label.contains("sleep") || label.contains("speaker") -> SoundType.SHEET_OPEN
+
+            label.length <= 16 -> SoundType.CHIP
+            else -> SoundType.TAP
+        }
+    }
+
+    private fun synthSamples(type: SoundType): ShortArray {
+        val sr = SAMPLE_RATE.toDouble()
+        fun make(ms: Int, gen: (t: Double, dur: Double) -> Double): ShortArray {
+            val n = ((SAMPLE_RATE * ms) / 1000).coerceAtLeast(64)
+            val dur = n / sr
+            val out = ShortArray(n)
+            val atk = minOf(0.0022, dur * 0.14)
+            val rel = minOf(0.006, dur * 0.28)
+            for (i in 0 until n) {
+                val t = i / sr
+                var env = 1.0
+                if (t < atk) env *= 0.5 * (1.0 - cos(PI * t / atk))
+                if (t > dur - rel) env *= 0.5 * (1.0 - cos(PI * (dur - t) / rel))
+                val sample = (gen(t, dur) * env).coerceIn(-0.95, 0.95)
+                out[i] = (sample * 32767.0).toInt().toShort()
+            }
+            return out
+        }
+
+        return when (type) {
+            // 1. Classic iPhone warm wood/glass keyboard "tock"
+            SoundType.TAP -> make(24) { t, dur ->
+                val f = 1120.0 - 680.0 * (t / dur)
+                val body = sin(2.0 * PI * f * t) * exp(-t * 155.0)
+                val click = sin(2.0 * PI * 2700.0 * t) * exp(-t * 680.0) * 0.30
+                (body * 0.80 + click)
+            }
+            // 2. Silky bottom-tab warm pop
+            SoundType.NAV_TAB -> make(38) { t, dur ->
+                val f = 510.0 + 270.0 * (t / dur)
+                val p1 = sin(2.0 * PI * f * t) * exp(-t * 82.0)
+                val p2 = sin(2.0 * PI * (f * 2.0) * t) * exp(-t * 145.0) * 0.22
+                (p1 + p2) * 0.78
+            }
+            // 3. Delicate crisp glass pebble tap for filter/category chips
+            SoundType.CHIP -> make(26) { t, dur ->
+                val f = 1360.0 - 380.0 * (t / dur)
+                val p1 = sin(2.0 * PI * f * t) * exp(-t * 140.0)
+                val p2 = sin(2.0 * PI * 2900.0 * t) * exp(-t * 420.0) * 0.18
+                (p1 * 0.78 + p2)
+            }
+            // 4. iOS Switch ON — bright ascending micro-double-click
+            SoundType.TOGGLE_ON -> make(36) { t, _ ->
+                val c1 = sin(2.0 * PI * 860.0 * t) * exp(-t * 260.0) * 0.45
+                val t2 = (t - 0.008).coerceAtLeast(0.0)
+                val c2 = if (t >= 0.008) sin(2.0 * PI * (940.0 + 420.0 * (t2 / 0.028)) * t2) * exp(-t2 * 115.0) * 0.78 else 0.0
+                c1 + c2
+            }
+            // 5. iOS Switch OFF — gentle descending soft click
+            SoundType.TOGGLE_OFF -> make(34) { t, dur ->
+                val f = 800.0 - 330.0 * (t / dur)
+                val c1 = sin(2.0 * PI * f * t) * exp(-t * 125.0) * 0.76
+                val click = sin(2.0 * PI * 1850.0 * t) * exp(-t * 520.0) * 0.20
+                c1 + click
+            }
+            // 6. Velvety media Play/Pause pulse
+            SoundType.PLAY_PAUSE -> make(44) { t, dur ->
+                val f = 350.0 + 185.0 * (t / dur)
+                val body = sin(2.0 * PI * f * t) * exp(-t * 72.0) * 0.82
+                val warm = sin(2.0 * PI * (f * 2.0) * t) * exp(-t * 120.0) * 0.24
+                body + warm
+            }
+            // 7. Precision Apple Watch crown / picker wheel tick
+            SoundType.SKIP -> make(18) { t, dur ->
+                val f = 1780.0 - 820.0 * (t / dur)
+                sin(2.0 * PI * f * t) * exp(-t * 230.0) * 0.82
+            }
+            // 8. Crystal double-note musical sparkle for Like / Favorite
+            SoundType.HEART -> make(72) { t, _ ->
+                val n1 = sin(2.0 * PI * 880.0 * t) * exp(-t * 68.0) * 0.55
+                val t2 = (t - 0.022).coerceAtLeast(0.0)
+                val n2 = if (t >= 0.022) {
+                    (sin(2.0 * PI * 1318.5 * t2) + 0.28 * sin(2.0 * PI * 2637.0 * t2)) * exp(-t2 * 56.0) * 0.58
+                } else 0.0
+                n1 + n2
+            }
+            // 9. Smooth liquid confirmation ping for Downloads
+            SoundType.DOWNLOAD -> make(64) { t, _ ->
+                val n1 = sin(2.0 * PI * 659.25 * t) * exp(-t * 75.0) * 0.52
+                val t2 = (t - 0.018).coerceAtLeast(0.0)
+                val n2 = if (t >= 0.018) {
+                    (sin(2.0 * PI * 987.77 * t2) + 0.22 * sin(2.0 * PI * 1975.5 * t2)) * exp(-t2 * 60.0) * 0.62
+                } else 0.0
+                n1 + n2
+            }
+            // 10. Subtle low damped thud for Delete / Block / Hide
+            SoundType.DELETE -> make(42) { t, dur ->
+                val f = 260.0 - 140.0 * (t / dur)
+                val sub = sin(2.0 * PI * f * t) * exp(-t * 88.0) * 0.85
+                val tap = sin(2.0 * PI * 620.0 * t) * exp(-t * 320.0) * 0.18
+                sub + tap
+            }
+            // 11. Soft airy bloom pop for Settings / Popups / Menus
+            SoundType.SHEET_OPEN -> make(38) { t, dur ->
+                val f = 450.0 + 260.0 * (t / dur)
+                val b1 = sin(2.0 * PI * f * t) * exp(-t * 88.0) * 0.72
+                val b2 = sin(2.0 * PI * (f * 1.5) * t) * exp(-t * 140.0) * 0.20
+                b1 + b2
+            }
+            // 12. Ultra-quiet micro tick for sliders/inputs
+            SoundType.TICK -> make(13) { t, _ ->
+                sin(2.0 * PI * 1920.0 * t) * exp(-t * 310.0) * 0.65
+            }
+        }
+    }
+
+    private fun writeWav(file: File, samples: ShortArray) {
+        val dataSize = samples.size * 2
+        val totalSize = 36 + dataSize
+        val hdr = ByteArray(44)
+        fun putStr(off: Int, s: String) { for (i in s.indices) hdr[off + i] = s[i].code.toByte() }
+        fun putInt(off: Int, v: Int) {
+            hdr[off] = (v and 0xFF).toByte()
+            hdr[off + 1] = ((v shr 8) and 0xFF).toByte()
+            hdr[off + 2] = ((v shr 16) and 0xFF).toByte()
+            hdr[off + 3] = ((v shr 24) and 0xFF).toByte()
+        }
+        fun putShort(off: Int, v: Int) {
+            hdr[off] = (v and 0xFF).toByte()
+            hdr[off + 1] = ((v shr 8) and 0xFF).toByte()
+        }
+        putStr(0, "RIFF"); putInt(4, totalSize); putStr(8, "WAVE")
+        putStr(12, "fmt "); putInt(16, 16); putShort(20, 1); putShort(22, 1)
+        putInt(24, SAMPLE_RATE); putInt(28, SAMPLE_RATE * 2); putShort(32, 2); putShort(34, 16)
+        putStr(36, "data"); putInt(40, dataSize)
+
+        val pcm = ByteArray(dataSize)
+        var j = 0
+        for (s in samples) {
+            val v = s.toInt()
+            pcm[j++] = (v and 0xFF).toByte()
+            pcm[j++] = ((v shr 8) and 0xFF).toByte()
+        }
+        FileOutputStream(file).use { fos ->
+            fos.write(hdr)
+            fos.write(pcm)
+        }
     }
 
     fun release() {
-        loaded = false
-        soundId = 0
         try { soundPool?.release() } catch (_: Throwable) {}
         soundPool = null
+        soundIds.clear()
+        loadedIds.clear()
+        initialized = false
     }
 }
 
