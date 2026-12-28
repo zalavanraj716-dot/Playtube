@@ -1,4 +1,8 @@
 package com.example.playtube
+import android.content.ContextWrapper
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import java.util.WeakHashMap
 import android.app.Activity
 import android.media.AudioManager
 import android.view.HapticFeedbackConstants
@@ -214,30 +218,75 @@ object NeumorphStyle {
         }
     }
 
-    fun applyPopupBlur(ctx: Context, window: Window?, bottomSheet: Boolean = false) {
-        window ?: return
+    private val popupBlurRefs = WeakHashMap<Activity, Int>()
+    private const val TAG_POPUP_BLUR_HOOKED = 0x5074B101
+
+    private fun unwrapActivity(ctx: Context): Activity? {
+        var c: Context? = ctx
+        while (c is ContextWrapper) {
+            if (c is Activity) return c
+            c = c.baseContext
+        }
+        return null
+    }
+
+    fun applyPopupBlur(ctx: Context, win: Window?, @Suppress("UNUSED_PARAMETER") bottomSheet: Boolean = false) {
+        if (win == null) return
+        val isDark = AppTheme.of(ctx).isDark
+        val winBlurPx = AppTheme.dp(ctx, 8).coerceIn(10, 22)
         try {
-            val isDark = AppTheme.of(ctx).isDark
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            window.setDimAmount(if (isDark) 0.48f else 0.26f)
-            if (bottomSheet) {
-                window.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-                val wPx = (ctx.resources.displayMetrics.widthPixels - AppTheme.dp(ctx, 18)).coerceAtLeast(AppTheme.dp(ctx, 280))
-                window.setLayout(wPx, ViewGroup.LayoutParams.WRAP_CONTENT)
-                window.attributes = window.attributes.apply {
-                    y = AppTheme.dp(ctx, 12)
-                }
-            }
+            win.setBackgroundDrawableResource(android.R.color.transparent)
+            win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            val lp = win.attributes
+            lp.dimAmount = if (isDark) 0.36f else 0.20f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                window.attributes = window.attributes.apply {
-                    blurBehindRadius = AppTheme.dp(ctx, 14)
-                }
-                try {
-                    window.setBackgroundBlurRadius(AppTheme.dp(ctx, 12))
-                } catch (_: Throwable) {}
+                win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                lp.blurBehindRadius = winBlurPx
             }
+            win.attributes = lp
         } catch (_: Throwable) {}
+
+        // Guaranteed subtle 60fps GPU RenderEffect blur on underlying Activity screen (Android 12+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val act = unwrapActivity(ctx)
+            val isShareOverlay = act != null && act.javaClass.simpleName == "ShareDownloadActivity"
+            if (act != null && !isShareOverlay) {
+                val decor = try { win.decorView } catch (_: Throwable) { null }
+                if (decor != null && decor.getTag(TAG_POPUP_BLUR_HOOKED) != true) {
+                    decor.setTag(TAG_POPUP_BLUR_HOOKED, true)
+                    val content = act.findViewById<View>(android.R.id.content)
+                    var applied = false
+                    fun addBlur() {
+                        if (applied || content == null) return
+                        applied = true
+                        val cnt = (popupBlurRefs[act] ?: 0) + 1
+                        popupBlurRefs[act] = cnt
+                        if (cnt == 1) {
+                            val r = AppTheme.dp(ctx, 6).toFloat().coerceIn(8f, 18f)
+                            try {
+                                content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+                            } catch (_: Throwable) {}
+                        }
+                    }
+                    fun removeBlur() {
+                        if (!applied || content == null) return
+                        applied = false
+                        val cnt = ((popupBlurRefs[act] ?: 1) - 1).coerceAtLeast(0)
+                        if (cnt == 0) {
+                            popupBlurRefs.remove(act)
+                            try { content.setRenderEffect(null) } catch (_: Throwable) {}
+                        } else {
+                            popupBlurRefs[act] = cnt
+                        }
+                    }
+                    decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) { addBlur() }
+                        override fun onViewDetachedFromWindow(v: View) { removeBlur() }
+                    })
+                    if (decor.isAttachedToWindow) addBlur()
+                }
+            }
+        }
     }
 
     private fun blend(c1: Int, c2: Int, f: Float): Int {

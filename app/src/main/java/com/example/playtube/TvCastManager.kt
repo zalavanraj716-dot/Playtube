@@ -305,7 +305,7 @@ object TvCastManager {
                     }
                 }
                 .setNegativeButton("Cancel", null)
-                .show()
+                .show().also { NeumorphStyle.applyPopupBlur(ctx, it.window) }
         })
 
         // Saved YouTube TV (Direct 1-Tap Lounge Cast!)
@@ -355,7 +355,7 @@ object TvCastManager {
                     }
                 }
                 .setNegativeButton("Cancel", null)
-                .show()
+                .show().also { NeumorphStyle.applyPopupBlur(ctx, it.window) }
         })
 
         // Option 3: Wireless Screencast / Smart View
