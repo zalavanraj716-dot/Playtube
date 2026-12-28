@@ -2508,9 +2508,11 @@ private fun openSearchOverlay() {
                     val safePos = if (isTransientZero) PlayBridge.positionMs else posMs
                     val safeDur = if (durMs > 0L) durMs else if (sameVid) PlayBridge.durationMs else durMs
                     val safePlay = if (isTransientZero) PlayBridge.isPlaying else playing
+                    val resumedFromPause = safePlay && !PlayBridge.isPlaying
                     PlayBridge.update(videoId, title, channel, safePlay, safePos, safeDur)
                     runOnUiThread {
                         if (!isPlayerVisible) return@runOnUiThread
+                        if (resumedFromPause) SoundEffectsEngine.onPlaybackResumed(this@MainActivity)
                         if ((videoId == expectedWatchVid || expectedWatchVid.isEmpty()) && (playing || posMs > 0L)) {
                             hidePulseLoader()
                         }
@@ -3858,6 +3860,7 @@ private fun openSearchOverlay() {
             "STOP" -> closePlayer()
             "PLAY" -> {
                 PlayBridge.updatePlayStateImmediate(true)
+                SoundEffectsEngine.onPlaybackResumed(this)
                 btnPopupPlayPause.setImageDrawable(AppIcons.pause(dp(18)))
                 if (::nativeVideoControls.isInitialized) nativeVideoControls.updatePlayback(true, PlayBridge.positionMs, PlayBridge.durationMs)
                 playerWebView.onResume()

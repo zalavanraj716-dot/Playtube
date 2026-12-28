@@ -638,6 +638,7 @@ object LocalAudioPlayer {
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastAppCtx: Context? = null
 
     var onStateChanged: ((song: LocalSong, playing: Boolean, posMs: Long, durMs: Long) -> Unit)? = null
     var onCompleted: (() -> Unit)? = null
@@ -764,7 +765,9 @@ object LocalAudioPlayer {
         activeSong = song
         isPreparing = true
         desiredPlaying = true
+        isDucked = false
         pausedByFocusLoss = false
+        lastAppCtx = ctx.applicationContext
         requestFocus(ctx)
         emitNow()
 
@@ -787,7 +790,7 @@ object LocalAudioPlayer {
                 try {
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && preferredOutputDevice != null) { try { player?.setPreferredDevice(preferredOutputDevice) } catch (_: Throwable) {} }
                     applyCurrentVolume()
-                    if (desiredPlaying) p.start()
+                    if (desiredPlaying) { p.start(); SoundEffectsEngine.onPlaybackResumed(appCtx) }
                     emitNow()
                     mainHandler.removeCallbacks(ticker)
                     if (desiredPlaying) mainHandler.postDelayed(ticker, 300L)
@@ -829,8 +832,12 @@ object LocalAudioPlayer {
 
     fun resume(ctx: Context? = null) {
         desiredPlaying = true
+        isDucked = false
         pausedByFocusLoss = false
-        if (ctx != null) requestFocus(ctx)
+        if (ctx != null) {
+            lastAppCtx = ctx.applicationContext
+            requestFocus(ctx)
+        }
         if (!isPreparing) {
             try {
                 player?.let {
@@ -838,6 +845,7 @@ object LocalAudioPlayer {
                     if (!it.isPlaying) it.start()
                 }
             } catch (_: Throwable) {}
+            (ctx?.applicationContext ?: lastAppCtx)?.let { SoundEffectsEngine.onPlaybackResumed(it) }
             mainHandler.removeCallbacks(ticker)
             mainHandler.postDelayed(ticker, 300L)
         }

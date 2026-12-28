@@ -1,4 +1,6 @@
 package com.example.playtube
+import android.os.Handler
+import android.os.Looper
 
 import android.app.Dialog
 import android.content.Context
@@ -917,6 +919,12 @@ object SoundEffectsEngine {
         } catch (_: Exception) { false }
     }
 
+    private val fxHandler = Handler(Looper.getMainLooper())
+    private var desiredBandsMb = IntArray(5) { 0 }
+    private var desiredBassStrength = 0
+    private var desiredSurround = false
+    private var resumeSyncTask: Runnable? = null
+
     private fun safeMinMb(eq: Equalizer): Int {
         val hwMin = try { eq.bandLevelRange?.getOrNull(0)?.toInt() ?: -1500 } catch (_: Throwable) { -1500 }
         return hwMin.coerceAtLeast(-600)
@@ -924,148 +932,194 @@ object SoundEffectsEngine {
 
     private fun safeMaxMb(ctx: Context, eq: Equalizer): Int {
         val hwMax = try { eq.bandLevelRange?.getOrNull(1)?.toInt() ?: 1500 } catch (_: Throwable) { 1500 }
-        val limit = if (isExternalAudioConnected(ctx)) 550 else 450
+        val limit = if (isExternalAudioConnected(ctx)) 600 else 500
         return hwMax.coerceAtMost(limit)
     }
 
-    private fun safeMaxBass(ctx: Context): Int = if (isExternalAudioConnected(ctx)) 650 else 450
+    private fun safeMaxBass(ctx: Context): Int = if (isExternalAudioConnected(ctx)) 550 else 380
+
+    private fun isEffectNeeded(): Boolean {
+        if (desiredBassStrength > 0 || desiredSurround) return true
+        return desiredBandsMb.any { kotlin.math.abs(it) >= 25 }
+    }
+
+    private fun releaseDeadHandles() {
+        try { equalizer?.release() } catch (_: Throwable) {}
+        try { bassBoost?.release() } catch (_: Throwable) {}
+        try { virtualizer?.release() } catch (_: Throwable) {}
+        equalizer = null
+        bassBoost = null
+        virtualizer = null
+    }
 
     private fun ensureReady(ctx: Context) {
-        if (equalizer == null) {
-            try { equalizer = Equalizer(0, 0).apply { enabled = true } } catch (_: Throwable) {}
+        // Never attach LoudnessEnhancer or PresetReverb on session 0 — they cause Android DRC pumping & Pause/Resume volume drop!
+        try { loudnessEnhancer?.let { it.setTargetGain(0); it.enabled = false; it.release() } } catch (_: Throwable) {}
+        loudnessEnhancer = null
+        try { presetReverb?.let { it.enabled = false; it.release() } } catch (_: Throwable) {}
+        presetReverb = null
+
+        if (equalizer == null && (desiredBandsMb.any { kotlin.math.abs(it) >= 25 } || desiredBassStrength > 0)) {
+            try { equalizer = Equalizer(0, 0).apply { enabled = false } } catch (_: Throwable) {}
         }
-        if (bassBoost == null) {
-            try {
-                bassBoost = BassBoost(0, 0).apply {
-                    val safeSaved = MusicPrefs.getBassLevel(ctx).coerceAtMost(safeMaxBass(ctx))
-                    enabled = safeSaved > 0
-                    if (strengthSupported && safeSaved > 0) setStrength(safeSaved.toShort())
-                }
-            } catch (_: Throwable) {}
+        if (bassBoost == null && desiredBassStrength > 0) {
+            try { bassBoost = BassBoost(0, 0).apply { enabled = false } } catch (_: Throwable) {}
         }
-        if (virtualizer == null) {
+        if (virtualizer == null && desiredSurround) {
             try {
                 @Suppress("DEPRECATION")
-                virtualizer = Virtualizer(0, 0).apply {
-                    val on = MusicPrefs.isSurroundEnabled(ctx)
-                    enabled = on
-                    if (strengthSupported) setStrength(if (on) 880 else 0)
-                }
-            } catch (_: Throwable) {}
-        }
-        if (presetReverb == null) {
-            try {
-                presetReverb = PresetReverb(0, 0).apply {
-                    preset = PresetReverb.PRESET_MEDIUMHALL
-                    enabled = MusicPrefs.isSurroundEnabled(ctx)
-                }
-            } catch (_: Throwable) {}
-        }
-        if (loudnessEnhancer == null) {
-            try {
-                loudnessEnhancer = LoudnessEnhancer(0).apply {
-                    val on = MusicPrefs.isSurroundEnabled(ctx)
-                    setTargetGain(if (on) 180 else 0)
-                    enabled = on
-                }
+                virtualizer = Virtualizer(0, 0).apply { enabled = false }
             } catch (_: Throwable) {}
         }
     }
 
-    fun init(ctx: Context) {
+    private fun applyNormalizedDsp(ctx: Context, retryOnDead: Boolean = true) {
+        val extAudio = isExternalAudioConnected(ctx)
+        val needed = isEffectNeeded()
+
+        try { loudnessEnhancer?.let { it.setTargetGain(0); it.enabled = false } } catch (_: Throwable) {}
+        try { presetReverb?.enabled = false } catch (_: Throwable) {}
+
+        if (!needed) {
+            try { equalizer?.enabled = false } catch (_: Throwable) {}
+            try { bassBoost?.enabled = false } catch (_: Throwable) {}
+            try { virtualizer?.enabled = false } catch (_: Throwable) {}
+            return
+        }
+
         ensureReady(ctx)
+        val maxBass = safeMaxBass(ctx)
+        val clampedBass = desiredBassStrength.coerceIn(0, maxBass)
+
+        try {
+            val eq = equalizer
+            if (eq != null) {
+                val hwMin = try { eq.bandLevelRange?.getOrNull(0)?.toInt() ?: -1500 } catch (_: Throwable) { -1500 }
+                val hwMax = try { eq.bandLevelRange?.getOrNull(1)?.toInt() ?: 1500 } catch (_: Throwable) { 1500 }
+                val bands = eq.numberOfBands.toInt().coerceIn(1, 5)
+
+                // Flat subtractive headroom normalization: preserves exact Bass/Mid/Treble shape
+                // while preventing 0 dBFS clipping so Android's DRC never pumps volume up/down!
+                val ceilingMb = if (extAudio) 260 else 200
+                val bassEqvMb = if (clampedBass > 0) (clampedBass * 32) / 100 else 0
+                var peakMb = Int.MIN_VALUE
+                for (i in 0 until bands) {
+                    if (desiredBandsMb[i] > peakMb) peakMb = desiredBandsMb[i]
+                }
+                val effectivePeak = maxOf(peakMb, desiredBandsMb[0] + bassEqvMb)
+                val shiftDown = if (effectivePeak > ceilingMb) (effectivePeak - ceilingMb).coerceAtMost(380) else 0
+
+                val eqActive = desiredBandsMb.any { kotlin.math.abs(it) >= 25 } || shiftDown > 0
+                if (eq.enabled != eqActive) eq.enabled = eqActive
+                if (eqActive) {
+                    val lowClamp = maxOf(hwMin, -700)
+                    val highClamp = minOf(hwMax, ceilingMb)
+                    for (i in 0 until bands) {
+                        val norm = (desiredBandsMb[i] - shiftDown).coerceIn(lowClamp, highClamp)
+                        eq.setBandLevel(i.toShort(), norm.toShort())
+                    }
+                }
+            }
+
+            bassBoost?.let { bb ->
+                val wantBb = clampedBass > 0
+                if (bb.enabled != wantBb) bb.enabled = wantBb
+                if (wantBb && bb.strengthSupported) {
+                    bb.setStrength(clampedBass.toShort())
+                }
+            }
+
+            virtualizer?.let { vz ->
+                if (vz.enabled != desiredSurround) vz.enabled = desiredSurround
+                if (vz.strengthSupported) {
+                    vz.setStrength(if (desiredSurround) 450 else 0)
+                }
+            }
+        } catch (_: Throwable) {
+            if (retryOnDead) {
+                releaseDeadHandles()
+                applyNormalizedDsp(ctx, retryOnDead = false)
+            }
+        }
+    }
+
+    fun onPlaybackResumed(ctx: Context) {
+        val appCtx = ctx.applicationContext
+        resumeSyncTask?.let { fxHandler.removeCallbacks(it) }
+        val r = Runnable {
+            try {
+                applyNormalizedDsp(appCtx, retryOnDead = true)
+            } catch (_: Throwable) {}
+        }
+        resumeSyncTask = r
+        fxHandler.postDelayed(r, 140L)
+    }
+
+    fun init(ctx: Context) {
+        desiredSurround = MusicPrefs.isSurroundEnabled(ctx)
         val preset = MusicPrefs.getEqPreset(ctx).coerceIn(0, presets.lastIndex)
         applyPreset(ctx, preset)
-        setBass(ctx, MusicPrefs.getBassLevel(ctx), saveToCustom = false)
-        setSurround(ctx, MusicPrefs.isSurroundEnabled(ctx))
         LocalAudioPlayer.applyBalance(MusicPrefs.getStereoBalance(ctx))
     }
 
     fun applyPreset(ctx: Context, presetIdx: Int) {
         MusicPrefs.setEqPreset(ctx, presetIdx)
-        ensureReady(ctx)
-        val eq = equalizer ?: return
-        try {
-            val minLvl = safeMinMb(eq)
-            val maxLvl = safeMaxMb(ctx, eq)
-            val bands = eq.numberOfBands.toInt().coerceAtMost(5)
-            if (presetIdx == CUSTOM_IDX) {
-                val saved = MusicPrefs.getCustomBands(ctx, bands)
-                for (i in 0 until bands) {
-                    val target = minLvl + ((maxLvl - minLvl) * saved[i]) / 100
-                    eq.setBandLevel(i.toShort(), target.coerceIn(minLvl, maxLvl).toShort())
-                }
-                setBass(ctx, MusicPrefs.getCustomBass(ctx), saveToCustom = false)
-            } else {
-                val gains = presets.getOrNull(presetIdx)?.second ?: return
-                for (i in 0 until bands) {
-                    val target = gains[i.coerceAtMost(gains.lastIndex)].coerceIn(minLvl, maxLvl)
-                    eq.setBandLevel(i.toShort(), target.toShort())
-                }
-                if (presetIdx == 0) {
-                    setBass(ctx, 0, saveToCustom = false)
-                } else if (presetIdx == 2) {
-                    setBass(ctx, (safeMaxBass(ctx) * 35) / 100, saveToCustom = false)
-                } else {
-                    enforceHeadroom(ctx)
-                }
+        val minLvl = -600
+        val maxLvl = if (isExternalAudioConnected(ctx)) 600 else 500
+        if (presetIdx == CUSTOM_IDX) {
+            val saved = MusicPrefs.getCustomBands(ctx, 5)
+            for (i in 0 until 5) {
+                val p0 = saved.getOrElse(i) { 50 }.coerceIn(0, 100)
+                desiredBandsMb[i] = minLvl + ((maxLvl - minLvl) * p0) / 100
             }
-        } catch (_: Throwable) {}
+            desiredBassStrength = MusicPrefs.getCustomBass(ctx).coerceIn(0, safeMaxBass(ctx))
+            MusicPrefs.setBassLevel(ctx, desiredBassStrength)
+        } else {
+            val gains = presets.getOrNull(presetIdx)?.second ?: intArrayOf(0, 0, 0, 0, 0)
+            for (i in 0 until 5) {
+                desiredBandsMb[i] = gains[i.coerceAtMost(gains.lastIndex)].coerceIn(minLvl, maxLvl)
+            }
+            desiredBassStrength = when (presetIdx) {
+                0 -> 0
+                2 -> (safeMaxBass(ctx) * 35) / 100
+                else -> MusicPrefs.getBassLevel(ctx).coerceIn(0, safeMaxBass(ctx))
+            }
+            MusicPrefs.setBassLevel(ctx, desiredBassStrength)
+        }
+        applyNormalizedDsp(ctx)
     }
 
     private fun setBandProgress(ctx: Context, band: Int, progress0To100: Int) {
-        ensureReady(ctx)
-        val eq = equalizer ?: return
-        try {
-            val minLvl = safeMinMb(eq)
-            val maxLvl = safeMaxMb(ctx, eq)
-            val target = minLvl + ((maxLvl - minLvl) * progress0To100) / 100
-            eq.setBandLevel(band.toShort(), target.coerceIn(minLvl, maxLvl).toShort())
-            val saved = MusicPrefs.getCustomBands(ctx, 5)
-            if (band in saved.indices) {
-                saved[band] = progress0To100.coerceIn(0, 100)
-                MusicPrefs.saveCustomBands(ctx, saved)
-            }
-            MusicPrefs.setEqPreset(ctx, CUSTOM_IDX)
-            enforceHeadroom(ctx)
-        } catch (_: Throwable) {}
+        val p0 = progress0To100.coerceIn(0, 100)
+        val minLvl = -600
+        val maxLvl = if (isExternalAudioConnected(ctx)) 600 else 500
+        if (band in desiredBandsMb.indices) {
+            desiredBandsMb[band] = minLvl + ((maxLvl - minLvl) * p0) / 100
+        }
+        val saved = MusicPrefs.getCustomBands(ctx, 5)
+        if (band in saved.indices) {
+            saved[band] = p0
+            MusicPrefs.saveCustomBands(ctx, saved)
+        }
+        MusicPrefs.setEqPreset(ctx, CUSTOM_IDX)
+        applyNormalizedDsp(ctx)
     }
 
     private fun setBass(ctx: Context, rawStrength: Int, saveToCustom: Boolean = true) {
         val clamped = rawStrength.coerceIn(0, safeMaxBass(ctx))
+        desiredBassStrength = clamped
         MusicPrefs.setBassLevel(ctx, clamped)
         if (saveToCustom) {
             MusicPrefs.setCustomBass(ctx, clamped)
             MusicPrefs.setEqPreset(ctx, CUSTOM_IDX)
         }
-        ensureReady(ctx)
-        try {
-            bassBoost?.let { bb ->
-                bb.enabled = clamped > 0
-                if (bb.strengthSupported) bb.setStrength(clamped.toShort())
-            }
-            enforceHeadroom(ctx)
-        } catch (_: Throwable) {}
+        applyNormalizedDsp(ctx)
     }
 
-    private fun setSurround(ctx: Context, on: Boolean) {
+    fun setSurround(ctx: Context, on: Boolean) {
         MusicPrefs.setSurroundEnabled(ctx, on)
-        ensureReady(ctx)
-        try {
-            @Suppress("DEPRECATION")
-            virtualizer?.let { vz ->
-                vz.enabled = on
-                if (vz.strengthSupported) vz.setStrength(if (on) 880 else 0)
-            }
-            presetReverb?.let { rv ->
-                rv.preset = PresetReverb.PRESET_MEDIUMHALL
-                rv.enabled = on
-            }
-            loudnessEnhancer?.let { le ->
-                le.setTargetGain(if (on) 180 else 0)
-                le.enabled = on
-            }
-        } catch (_: Throwable) {}
+        desiredSurround = on
+        applyNormalizedDsp(ctx)
     }
 
     private fun setBalance(ctx: Context, balance: Float) {
@@ -1075,20 +1129,11 @@ object SoundEffectsEngine {
     }
 
     private fun enforceHeadroom(ctx: Context) {
-        val eq = equalizer ?: return
-        val maxBass = safeMaxBass(ctx)
-        val bassCur = MusicPrefs.getBassLevel(ctx).coerceIn(0, maxBass)
-        if (bassCur <= 200) return
-        try {
-            val bands = eq.numberOfBands.toInt()
-            if (bands <= 0) return
-            val lowCap = if (isExternalAudioConnected(ctx)) 420 else 280
-            val cur0 = eq.getBandLevel(0).toInt()
-            if (cur0 > lowCap) eq.setBandLevel(0, lowCap.toShort())
-        } catch (_: Throwable) {}
+        applyNormalizedDsp(ctx)
     }
 
     fun release() {
+        fxHandler.removeCallbacksAndMessages(null)
         try { equalizer?.release() } catch (_: Throwable) {}
         try { bassBoost?.release() } catch (_: Throwable) {}
         try { virtualizer?.release() } catch (_: Throwable) {}
