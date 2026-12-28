@@ -223,7 +223,9 @@ class DownloadHubPanelView(
 
     private val heroCard: LinearLayout
     private val titleTv: TextView
+    private val btnBatch: TextView
     private val freeSpacePill: TextView
+    private val storageSummaryTv: TextView
     private val subTv: TextView
     private val urlInput: EditText
     private val clipBanner: LinearLayout
@@ -328,7 +330,18 @@ class DownloadHubPanelView(
             textSize = 10.5f; setTypeface(null, Typeface.BOLD)
             setPadding(dp(10), dp(4), dp(10), dp(4))
         }
-        topRow.addView(titleTv); topRow.addView(freeSpacePill)
+        btnBatch = TextView(ctx).apply {
+            text = "+ Batch"
+            textSize = 11f; setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(7) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                IconMicroAnim.softPop(this)
+                BatchDownloadSheet.show(context, onQueued = { refreshDownloads() }, onAudioSaved = onAudioSaved)
+            }
+        }
+        topRow.addView(titleTv); topRow.addView(btnBatch); topRow.addView(freeSpacePill)
 
         subTv = TextView(ctx).apply {
             text = "YouTube, Instagram, APK or any link • Turbo IDM + Auto-resume"
@@ -434,7 +447,28 @@ class DownloadHubPanelView(
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.64f)
         }
         btnRow.addView(btnPaste); btnRow.addView(btnFetch)
-        heroCard.addView(topRow); heroCard.addView(subTv); heroCard.addView(urlInput); heroCard.addView(clipBanner); heroCard.addView(btnRow)
+        val urlBox = FrameLayout(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(9) }
+        }
+        urlInput.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        urlInput.setPadding(dp(13), dp(10), dp(38), dp(10))
+        val btnClearUrl = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(AppIcons.close(dp(14), Color.parseColor("#8892A8")))
+            background = FluidTransitions.borderlessBg(ctx)
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(4) }
+            setOnClickListener { urlInput.setText("") }
+        }
+        urlInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                btnClearUrl.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        urlBox.addView(urlInput); urlBox.addView(btnClearUrl)
+        heroCard.addView(topRow); heroCard.addView(subTv); heroCard.addView(urlBox); heroCard.addView(clipBanner); heroCard.addView(btnRow)
         col.addView(heroCard)
 
         // Active / Paused / Failed Resumable Queue Section
@@ -481,6 +515,13 @@ class DownloadHubPanelView(
         }
         folderHdr.addView(folderHeaderTv); folderHdr.addView(btnFolderSort); folderHdr.addView(btnRescan)
         col.addView(folderHdr)
+        storageSummaryTv = TextView(ctx).apply {
+            text = ""
+            textSize = 11f
+            setPadding(dp(4), 0, dp(4), dp(7))
+            visibility = View.GONE
+        }
+        col.addView(storageSummaryTv)
 
         folderSearchInput = EditText(ctx).apply {
             hint = "Search downloaded songs & videos..."
@@ -813,6 +854,15 @@ class DownloadHubPanelView(
         val fileCnt = cachedFiles.count { it.category == "file" }
         val sizeSummary = if (totalBytes > 0L) " • ${MediaDownloadManager.formatSize(totalBytes)}" else ""
         folderHeaderTv.text = "PlayTube Folder (${cachedFiles.size}$sizeSummary)"
+        val vidBytes = cachedFiles.filter { it.category == "video" }.sumOf { it.sizeBytes }
+        val audBytes = cachedFiles.filter { it.category == "audio" }.sumOf { it.sizeBytes }
+        val othBytes = cachedFiles.filter { it.category == "file" }.sumOf { it.sizeBytes }
+        if (cachedFiles.isNotEmpty()) {
+            storageSummaryTv.visibility = View.VISIBLE
+            storageSummaryTv.text = "Video ${MediaDownloadManager.formatSize(vidBytes)}  •  Audio ${MediaDownloadManager.formatSize(audBytes)}  •  Files ${MediaDownloadManager.formatSize(othBytes)}"
+        } else {
+            storageSummaryTv.visibility = View.GONE
+        }
 
         filterRow.removeAllViews()
         val chips = listOf(
@@ -943,6 +993,11 @@ class DownloadHubPanelView(
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
                 AppTheme.attachBounce(this)
                 setOnClickListener { confirmDeleteFile(f) }
+            }
+            card.setOnLongClickListener { v ->
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                Toast.makeText(context, "${f.name} • ${MediaDownloadManager.formatSize(f.sizeBytes)} (${f.folderLabel})", Toast.LENGTH_LONG).show()
+                true
             }
             card.addView(badge); card.addView(info); card.addView(shareBtn); card.addView(delBtn)
             savedCol.addView(card)
@@ -1096,6 +1151,9 @@ class DownloadHubPanelView(
         heroCard.background = NeumorphStyle.raised(dp(22).toFloat(), p.isDark)
         PremiumGlass.apply3d(heroCard, 5f, p.isDark)
         titleTv.setTextColor(p.textPrimary)
+        btnBatch.setTextColor(NeumorphStyle.accentColor(p.isDark))
+        btnBatch.background = NeumorphStyle.chipSelected(dp(11).toFloat(), p.isDark)
+        storageSummaryTv.setTextColor(p.textSecondary)
         freeSpacePill.setTextColor(NeumorphStyle.accentColor(p.isDark))
         freeSpacePill.background = NeumorphStyle.inset(dp(11).toFloat(), p.isDark)
         subTv.setTextColor(p.textSecondary)

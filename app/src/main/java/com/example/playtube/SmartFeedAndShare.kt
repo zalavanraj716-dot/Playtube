@@ -660,6 +660,14 @@ object SmartVideoOptionsSheet {
             if (isFav) "Remove Like (Saved)" else "Like / Save to Favorites",
             onToggleFavorite
         )
+        val inWl = WatchLaterStore.contains(ctx, item.id)
+        addOption(
+            AppIcons.history(dp(16), if (inWl) NeumorphStyle.accentColor(p.isDark) else p.textPrimary),
+            if (inWl) "Remove from Watch Later" else "Save to Watch Later"
+        ) {
+            val saved = WatchLaterStore.toggle(ctx, item)
+            Toast.makeText(ctx, if (saved) "Saved to Watch Later" else "Removed from Watch Later", Toast.LENGTH_SHORT).show()
+        }
         addOption(UiIcons.download(dp(16), p.textPrimary), "Download (Audio / Video)", onDownload)
         addOption(UiIcons.skipNext(dp(16), p.textPrimary), "Play Next", onPlayNext)
         addOption(UiIcons.queueList(dp(16), p.textPrimary), "Add to Queue", onAddQueue)

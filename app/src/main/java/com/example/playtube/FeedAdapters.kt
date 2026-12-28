@@ -99,6 +99,7 @@ class VideoFeedAdapter(
         val thumbBox: FrameLayout,
         val thumb: ImageView,
         val badge: TextView,
+        val resumeFill: View,
         val avatarBox: FrameLayout,
         val avatarLetter: TextView,
         val avatarImg: ImageView,
@@ -146,7 +147,12 @@ class VideoFeedAdapter(
                 setMargins(0, 0, dp(ctx, 4), dp(ctx, 4))
             }
         }
-        thumbBox.addView(thumb); thumbBox.addView(badge); card.addView(thumbBox)
+        val resumeFill = View(ctx).apply {
+            setBackgroundColor(Color.parseColor("#FF3B5C"))
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(0, dp(ctx, 3), Gravity.BOTTOM or Gravity.START)
+        }
+        thumbBox.addView(thumb); thumbBox.addView(resumeFill); thumbBox.addView(badge); card.addView(thumbBox)
 
         val infoRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP
@@ -193,7 +199,7 @@ class VideoFeedAdapter(
 
         infoRow.addView(avatarBox); infoRow.addView(textCol); infoRow.addView(moreBtn)
         card.addView(infoRow)
-        return VH(card, thumbBox, thumb, badge, avatarBox, avatarLetter, avatarImg, title, meta, moreBtn)
+        return VH(card, thumbBox, thumb, badge, resumeFill, avatarBox, avatarLetter, avatarImg, title, meta, moreBtn)
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, pos: Int) {
@@ -237,7 +243,33 @@ class VideoFeedAdapter(
             h.avatarImg.visibility = View.GONE
             h.avatarImg.setImageDrawable(null)
         }
+        val watchFrac = WatchProgressStore.getFraction(ctx, item.id)
+        if (watchFrac > 0.02f) {
+            h.resumeFill.visibility = View.VISIBLE
+            h.thumbBox.post {
+                val tw = h.thumbBox.width
+                if (tw > 0) {
+                    val lp = h.resumeFill.layoutParams
+                    val targetW = (tw * watchFrac).toInt().coerceIn(dp(ctx, 8), tw)
+                    if (lp.width != targetW) {
+                        lp.width = targetW
+                        h.resumeFill.layoutParams = lp
+                    }
+                }
+            }
+        } else {
+            h.resumeFill.visibility = View.GONE
+        }
         h.card.setOnClickListener { onClick(item) }
+        if (onMoreClick != null) {
+            h.card.setOnLongClickListener { v ->
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                onMoreClick.invoke(item)
+                true
+            }
+        } else {
+            h.card.setOnLongClickListener(null)
+        }
         if (onMoreClick != null) {
             h.moreBtn.visibility = View.VISIBLE
             h.moreBtn.setImageDrawable(AppIcons.moreVert(dp(ctx, 18), p.textSecondary))

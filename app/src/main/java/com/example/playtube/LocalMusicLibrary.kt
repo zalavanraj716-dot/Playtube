@@ -645,6 +645,8 @@ object LocalAudioPlayer {
     @Volatile private var desiredPlaying: Boolean = false
     @Volatile private var pausedByFocusLoss: Boolean = false
     @Volatile private var stereoBalance: Float = 0f
+    @Volatile private var playbackSpeed: Float = 1.0f
+    @Volatile private var playbackPitch: Float = 1.0f
     @Volatile private var isDucked: Boolean = false
     @Volatile private var preferredOutputDevice: android.media.AudioDeviceInfo? = null
     private var audioManager: AudioManager? = null
@@ -755,6 +757,30 @@ object LocalAudioPlayer {
         }
     }
 
+    fun getPlaybackSpeed(): Float = playbackSpeed
+    fun getPlaybackPitch(): Float = playbackPitch
+
+    fun setPlaybackSpeed(speed: Float, pitch: Float = 1.0f) {
+        playbackSpeed = speed.coerceIn(0.5f, 2.0f)
+        playbackPitch = pitch.coerceIn(0.6f, 1.5f)
+        applyPlaybackParams()
+    }
+
+    private fun applyPlaybackParams() {
+        val mp = player ?: return
+        if (isPreparing) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val wasPlaying = mp.isPlaying
+                val params = mp.playbackParams
+                params.speed = playbackSpeed
+                params.pitch = playbackPitch
+                mp.playbackParams = params
+                if (!wasPlaying && mp.isPlaying) mp.pause()
+            } catch (_: Throwable) {}
+        }
+    }
+
     fun applyBalance(balance: Float) {
         stereoBalance = balance.coerceIn(-1f, 1f)
         applyCurrentVolume()
@@ -780,6 +806,9 @@ object LocalAudioPlayer {
         isDucked = false
         pausedByFocusLoss = false
         lastAppCtx = ctx.applicationContext
+        playbackSpeed = MusicStatsStore.getSavedSpeed(ctx)
+        playbackPitch = MusicStatsStore.getSavedPitch(ctx)
+        MusicStatsStore.recordPlay(ctx, song.id)
         requestFocus(ctx)
         emitNow()
 
@@ -802,7 +831,7 @@ object LocalAudioPlayer {
                 try {
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && preferredOutputDevice != null) { try { player?.setPreferredDevice(preferredOutputDevice) } catch (_: Throwable) {} }
                     applyCurrentVolume()
-                    if (desiredPlaying) { p.start(); SoundEffectsEngine.onPlaybackResumed(appCtx) }
+                    if (desiredPlaying) { p.start(); applyPlaybackParams(); SoundEffectsEngine.onPlaybackResumed(appCtx) }
                     emitNow()
                     mainHandler.removeCallbacks(ticker)
                     if (desiredPlaying) mainHandler.postDelayed(ticker, 300L)
@@ -854,7 +883,7 @@ object LocalAudioPlayer {
             try {
                 player?.let {
                     applyCurrentVolume()
-                    if (!it.isPlaying) it.start()
+                    if (!it.isPlaying) { it.start(); applyPlaybackParams() }
                 }
             } catch (_: Throwable) {}
             (ctx?.applicationContext ?: lastAppCtx)?.let { SoundEffectsEngine.onPlaybackResumed(it) }
@@ -1111,6 +1140,7 @@ class LocalMusicPanelView(
     private val heroCard: LinearLayout
     private val titleTv: TextView
     private val countTv: TextView
+    private val btnSpeedPill: TextView
     private val btnFolders: ImageView
     private val btnRefresh: ImageView
     private val btnPlayAllPill: IconPillButton
@@ -1191,7 +1221,20 @@ class LocalMusicPanelView(
             AppTheme.attachBounce(this)
             setOnClickListener { IconMicroAnim.spin360(this); reloadSongs() }
         }
-        topRow.addView(titleCol); topRow.addView(btnFolders); topRow.addView(btnRefresh)
+        btnSpeedPill = TextView(ctx).apply {
+            text = MusicSpeedSheet.formatTag(MusicStatsStore.getSavedSpeed(ctx))
+            textSize = 11f; setTypeface(null, Typeface.BOLD)
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+            AppTheme.attachBounce(this)
+            setOnClickListener {
+                IconMicroAnim.softPop(this)
+                MusicSpeedSheet.show(context) { spd ->
+                    text = MusicSpeedSheet.formatTag(spd)
+                }
+            }
+        }
+        topRow.addView(titleCol); topRow.addView(btnSpeedPill); topRow.addView(btnFolders); topRow.addView(btnRefresh)
         heroCard.addView(topRow)
 
         val actionRow = LinearLayout(ctx).apply {
@@ -1243,9 +1286,9 @@ class LocalMusicPanelView(
             }
         }
         chipRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Custom", "Recent", "A-Z", "PlayTube", "Favs").forEach { mode ->
+        listOf("Custom", "Recent", "A-Z", "PlayTube", "Favs", "Most Played", "Played").forEach { mode ->
             val tv = TextView(ctx).apply {
-                text = when (mode) { "Custom" -> "All Songs"; "Favs" -> "♥ Favs"; else -> mode }
+                text = when (mode) { "Custom" -> "All Songs"; "Favs" -> "♥ Favs"; "Played" -> "History"; else -> mode }
                 textSize = 11.5f; setTypeface(null, Typeface.BOLD)
                 setPadding(dp(12), dp(5), dp(12), dp(5))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
@@ -1603,6 +1646,13 @@ class LocalMusicPanelView(
             Toast.makeText(context, if (now) "Added to Music Favorites" else "Removed from Favorites", Toast.LENGTH_SHORT).show()
             if (musicSubTab == "favs") { applyFilter() }
         }
+        addRow(AppIcons.history(dp(16), NeumorphStyle.accentColor(p.isDark)), "Speed / Slowed (${MusicSpeedSheet.formatTag(LocalAudioPlayer.getPlaybackSpeed())})") {
+            MusicSpeedSheet.show(context) { spd -> btnSpeedPill.text = MusicSpeedSheet.formatTag(spd) }
+        }
+        val plays = MusicStatsStore.getPlayCount(context, song.id)
+        addRow(UiIcons.folder(dp(16), p.textSecondary), "Folder: ${song.folderPath.take(22)} • ${plays} plays") {
+            Toast.makeText(context, "${song.displayName} • ${song.folderPath}", Toast.LENGTH_LONG).show()
+        }
         addRow(AppIcons.share(dp(16), p.textPrimary), "Share Audio") {
             try {
                 val si = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -1701,6 +1751,8 @@ class LocalMusicPanelView(
             "A-Z" -> masterSongs.sortedBy { it.title.lowercase(Locale.US) }
             "PlayTube" -> masterSongs.filter { it.folderPath.contains("playtube", true) }
             "Favs" -> masterSongs.filter { LocalMusicFavStore.isFav(context, it.id) }
+            "Most Played" -> masterSongs.filter { MusicStatsStore.getPlayCount(context, it.id) > 0 }.sortedByDescending { MusicStatsStore.getPlayCount(context, it.id) }
+            "Played" -> masterSongs.filter { MusicStatsStore.getLastPlayedMs(context, it.id) > 0L }.sortedByDescending { MusicStatsStore.getLastPlayedMs(context, it.id) }
             else -> masterSongs.toList()
         }
         return if (q.isBlank()) base
@@ -1812,6 +1864,9 @@ class LocalMusicPanelView(
         titleTv.setTextColor(p.textPrimary)
         countTv.setTextColor(p.textSecondary)
         PremiumGlass.apply3d(heroCard, 7f, p.isDark)
+        btnSpeedPill.text = MusicSpeedSheet.formatTag(MusicStatsStore.getSavedSpeed(context))
+        btnSpeedPill.setTextColor(NeumorphStyle.accentColor(p.isDark))
+        btnSpeedPill.background = NeumorphStyle.raised(dp(11).toFloat(), p.isDark)
         btnFolders.background = FluidTransitions.borderlessBg(context)
         btnFolders.elevation = 0f
         btnFolders.setImageDrawable(UiIcons.folder(dp(20), p.textPrimary))

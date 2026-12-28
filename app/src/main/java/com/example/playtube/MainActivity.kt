@@ -219,6 +219,8 @@ class MainActivity : AppCompatActivity() {
     private var isAutoPlayEnabled = true
 
     private var currentWatchVid = ""
+    private val autoResumedVids = HashSet<String>()
+    private var lastProgressSaveMs = 0L
     private var expectedWatchVid = ""
     private var videoSwitchUntilMs = 0L
     private var currentWatchTitle = ""
@@ -266,7 +268,7 @@ class MainActivity : AppCompatActivity() {
     private var loadMoreStartedAtMs = 0L
     private var liveSearchPreviewReqId = 0
 
-    private val chipList = listOf("All", "Music", "Mixes", "Gujarati", "Trending", "Live", "Gaming", "News")
+    private val chipList = listOf("All", "Watch Later", "Music", "Mixes", "Gujarati", "Trending", "Live", "Gaming", "News")
     private val chipViews = LinkedHashMap<String, TextView>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var suggestRunnable: Runnable? = null
@@ -274,6 +276,19 @@ class MainActivity : AppCompatActivity() {
     private var loaderHideRunnable: Runnable? = null
     private var lockDimRunnable: Runnable? = null
     private var unlockHideRunnable: Runnable? = null
+
+    private val noisyAudioReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                if (isPlayingLocalAudio && LocalAudioPlayer.isPlaying()) {
+                    LocalAudioPlayer.pause()
+                    refreshMusicAndActionUi()
+                } else if (isPlayerVisible && PlayBridge.isPlaying) {
+                    executeMediaCommand("PAUSE", 0L)
+                }
+            }
+        }
+    }
 
     private val pipActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -336,6 +351,7 @@ class MainActivity : AppCompatActivity() {
             addAction(ACTION_PIP_NEXT)
         }
         ContextCompat.registerReceiver(this, pipActionReceiver, pipFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, noisyAudioReceiver, IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
 
         rootContainer = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -1088,7 +1104,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(14), dp(7), dp(14), dp(7))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
                 AppTheme.attachBounce(this)
-                setOnClickListener { currentSearchQuery = ""; loadChip(name) }
+                setOnClickListener { if (name == "Watch Later") { WatchLaterSheet.show(this@MainActivity) { vid -> openVideoInPlayer("https://m.youtube.com/watch?v=$vid") } } else { currentSearchQuery = ""; loadChip(name) } }
             }
             chipViews[name] = tv
             chipsRow.addView(tv)
@@ -2601,6 +2617,23 @@ private fun openSearchOverlay() {
                     val safePlay = if (isTransientZero) PlayBridge.isPlaying else playing
                     val resumedFromPause = safePlay && !PlayBridge.isPlaying
                     PlayBridge.update(videoId, title, channel, safePlay, safePos, safeDur)
+                    val nowUp = SystemClock.uptimeMillis()
+                    if (videoId.length == 11 && safeDur > 15_000L && nowUp - lastProgressSaveMs > 3500L) {
+                        lastProgressSaveMs = nowUp
+                        WatchProgressStore.save(this@MainActivity, videoId, safePos, safeDur)
+                    }
+                    if (videoId.length == 11 && safeDur > 20_000L && safePos < 4_500L && autoResumedVids.add(videoId)) {
+                        val resumeMs = WatchProgressStore.getResumeMs(this@MainActivity, videoId)
+                        if (resumeMs > 8_000L && resumeMs < safeDur - 8_000L) {
+                            runOnUiThread {
+                                if (isPlayerVisible && !isPlayingLocalAudio) {
+                                    executeMediaCommand("SEEK", resumeMs)
+                                    val rs = resumeMs / 1000L
+                                    Toast.makeText(this@MainActivity, "Resumed from ${rs / 60}:${String.format(java.util.Locale.US, "%02d", rs % 60)}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
                     runOnUiThread {
                         if (!isPlayerVisible) return@runOnUiThread
                         if (resumedFromPause) SoundEffectsEngine.onPlaybackResumed(this@MainActivity)
@@ -3568,6 +3601,7 @@ private fun openSearchOverlay() {
     }
 
     private fun openVideoInPlayer(url: String, item: VideoItem? = null, recordHistory: Boolean = true) {
+        autoResumedVids.clear()
         if (::nativeVideoControls.isInitialized) {
             nativeVideoControls.visibility = View.VISIBLE
             nativeVideoControls.bringToFront()
@@ -4661,7 +4695,8 @@ private fun openSearchOverlay() {
     }
 
     override fun onDestroy() {
-        try { unregisterReceiver(pipActionReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(pipActionReceiver) } catch (_: Throwable) {}
+        try { unregisterReceiver(noisyAudioReceiver) } catch (_: Exception) {}
         orientationListener?.disable()
         SoundEffectsEngine.release()
         LocalAudioPlayer.stop()
