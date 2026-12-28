@@ -128,24 +128,13 @@ object AppPermissionsManager {
         } else {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
-        if (sessionAudioAsked && !ActivityCompat.shouldShowRequestPermissionRationale(activity, perm)) {
-            showFeaturePermissionDialog(
-                ctx = activity,
-                title = "Music Library Permission",
-                message = "Allow Audio access to scan and play your phone's local songs. You can still use Home Feed and Video Player without it.",
-                actionLabel = "Open App Settings"
-            ) { openAppPermissionSettings(activity) }
-            return
-        }
-        sessionAudioAsked = true
         try {
             ActivityCompat.requestPermissions(activity, arrayOf(perm), REQ_AUDIO_PERM)
         } catch (_: Throwable) {}
     }
 
     fun requestDownloadOnDemand(activity: Activity) {
-        if (hasDownloadPermissions(activity) || sessionDownloadAsked) return
-        sessionDownloadAsked = true
+        if (hasDownloadPermissions(activity)) return
         val missing = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (!hasNotificationPermission(activity)) missing.add(Manifest.permission.POST_NOTIFICATIONS)

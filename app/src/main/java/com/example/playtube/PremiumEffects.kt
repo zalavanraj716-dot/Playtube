@@ -1,4 +1,5 @@
 package com.example.playtube
+import android.media.AudioManager
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.SeekBar
@@ -85,18 +86,18 @@ object PremiumGlass {
 // Synthesized low-latency crystal shimmer chime synced to the dot-matrix ripple (never grabs AudioFocus)
 object TouchSoundEngine {
     enum class SoundType(val fileName: String, val volume: Float) {
-        TAP("sfx_tap.wav", 0.34f),
-        NAV_TAB("sfx_nav.wav", 0.36f),
-        CHIP("sfx_chip.wav", 0.30f),
-        TOGGLE_ON("sfx_on.wav", 0.36f),
-        TOGGLE_OFF("sfx_off.wav", 0.32f),
-        PLAY_PAUSE("sfx_play.wav", 0.40f),
-        SKIP("sfx_skip.wav", 0.32f),
-        HEART("sfx_heart.wav", 0.38f),
-        DOWNLOAD("sfx_dl.wav", 0.38f),
-        DELETE("sfx_del.wav", 0.36f),
-        SHEET_OPEN("sfx_sheet.wav", 0.34f),
-        TICK("sfx_tick.wav", 0.24f)
+        TAP("sfx_tap.wav", 0.80f),
+        NAV_TAB("sfx_nav.wav", 0.80f),
+        CHIP("sfx_chip.wav", 0.80f),
+        TOGGLE_ON("sfx_on.wav", 0.80f),
+        TOGGLE_OFF("sfx_off.wav", 0.80f),
+        PLAY_PAUSE("sfx_play.wav", 0.80f),
+        SKIP("sfx_skip.wav", 0.80f),
+        HEART("sfx_heart.wav", 0.80f),
+        DOWNLOAD("sfx_dl.wav", 0.80f),
+        DELETE("sfx_del.wav", 0.80f),
+        SHEET_OPEN("sfx_sheet.wav", 0.80f),
+        TICK("sfx_tick.wav", 0.80f)
     }
 
     private const val TAG_SOUND_TYPE = 0x50745301
@@ -118,9 +119,11 @@ object TouchSoundEngine {
         val c = ctx.applicationContext
         exec.execute {
             try {
+                @Suppress("DEPRECATION")
                 val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setLegacyStreamType(AudioManager.STREAM_SYSTEM)
                     .build()
                 val sp = SoundPool.Builder()
                     .setMaxStreams(4)
