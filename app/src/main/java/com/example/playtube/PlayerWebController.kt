@@ -312,22 +312,42 @@ object PlayerJsBuilder {
             window.__ptKillChrome = function() {
                 try {
                     var inShorts = location.pathname.indexOf('/shorts/') === 0;
-                    if (!inShorts) {
+                    if (!inShorts && document.documentElement) {
                         document.documentElement.classList.add('pt-player-only');
                     }
-                    document.querySelectorAll('ytm-mobile-topbar-renderer, ytm-header-bar, .mobile-topbar-header, #header-bar, header, header[role="banner"], ytm-app-banner, .open-app-button, .ytp-unmute, .ytp-unmute-inner, .ytm-unmute-button, button.ytp-unmute, .ytm-mute-button').forEach(function(el) {
+                    if (!document.getElementById('pt-hard-kill') && (document.head || document.documentElement)) {
+                        var st = document.createElement('style');
+                        st.id = 'pt-hard-kill';
+                        st.textContent = 'ytm-mobile-topbar-renderer,ytm-header-bar,.mobile-topbar-header,#header-bar,header[role="banner"],ytm-app-banner,.open-app-button,.ytp-unmute,.ytp-unmute-inner,.ytm-unmute-button,.unmute-button,button.ytp-unmute,.ytm-mute-button,button[aria-label*="Unmute"],button[aria-label*="unmute"],.player-controls-top .mute-button{display:none!important;visibility:hidden!important;height:0!important;max-height:0!important;opacity:0!important;pointer-events:none!important;}#player-container-id,.player-container,#player{top:0!important;margin-top:0!important;}';
+                        (document.head || document.documentElement).appendChild(st);
+                    }
+                    var killSel = 'ytm-mobile-topbar-renderer, ytm-header-bar, .mobile-topbar-header, #header-bar, header, header[role="banner"], ytm-app-banner, .open-app-button, .ytp-unmute, .ytp-unmute-inner, .ytm-unmute-button, .unmute-button, button.ytp-unmute, .ytm-mute-button, button[aria-label*="Unmute"], button[aria-label*="unmute"], .player-controls-top .mute-button';
+                    document.querySelectorAll(killSel).forEach(function(el) {
                         el.style.setProperty('display', 'none', 'important');
                         el.style.setProperty('height', '0px', 'important');
                         el.style.setProperty('visibility', 'hidden', 'important');
                         el.style.setProperty('opacity', '0', 'important');
                         el.style.setProperty('pointer-events', 'none', 'important');
                     });
+                    if (!inShorts) {
+                        var pc = document.getElementById('player-container-id');
+                        if (pc) {
+                            pc.style.setProperty('top', '0px', 'important');
+                            pc.style.setProperty('margin-top', '0px', 'important');
+                        }
+                    }
                     var v = document.querySelector('video');
-                    if (v && v.muted && !window.__ptUserMuted && window.__ptUnmuteOnce) {
-                        window.__ptUnmuteOnce(false);
+                    if (v && v.muted && !window.__ptUserMuted) {
+                        try { v.muted = false; v.volume = 1.0; } catch(e) {}
+                        if (window.__ptUnmuteOnce) try { window.__ptUnmuteOnce(false); } catch(e) {}
                     }
                 } catch(e) {}
             };
+            if (!window.__ptKillInterval) {
+                window.__ptKillInterval = setInterval(function() {
+                    if (window.__ptKillChrome) window.__ptKillChrome();
+                }, 750);
+            }
             if (!window.__ptKillObs && typeof MutationObserver !== 'undefined') {
                 try {
                     window.__ptKillObs = new MutationObserver(function() {
@@ -869,6 +889,9 @@ object PlayerJsBuilder {
                     'html { --ytm-header-height: 0px !important; }' +
                     'ytm-mobile-topbar-renderer, .mobile-topbar-header, header, .sticky-player-spacer, ytm-pivot-bar-renderer, ytm-app-banner, .open-app-button, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytm-ad-slot-renderer, ad-slot-renderer, .ad-showing .ytp-ad-overlay-container, .ytp-ad-module { display: none !important; height: 0 !important; }' +
                     'html.pt-player-only, html.pt-cc-off .ytp-caption-window-container, .pt-cc-off .caption-window, .pt-cc-off .captions-text { display: none !important; opacity: 0 !important; visibility: hidden !important; }
+/* pt-hard-chrome-kill */
+ytm-mobile-topbar-renderer, ytm-header-bar, .mobile-topbar-header, #header-bar, header[role="banner"], ytm-app-banner, .open-app-button, .ytp-unmute, .ytp-unmute-inner, .ytm-unmute-button, .unmute-button, button.ytp-unmute, .ytm-mute-button, button[aria-label*="Unmute"], button[aria-label*="unmute"], ytm-custom-control .ytm-mute-button, .player-controls-top .mute-button { display: none !important; visibility: hidden !important; height: 0 !important; max-height: 0 !important; opacity: 0 !important; pointer-events: none !important; }
+#player-container-id, .player-container, #player, .player-size { top: 0px !important; margin-top: 0px !important; }
 .pt-player-only body, html.pt-player-only ytm-app { overflow: hidden !important; background: #000 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important; }' +
                     'html.pt-player-only .watch-below-the-player, html.pt-player-only ytm-single-column-watch-next-results-renderer, html.pt-player-only ytm-item-section-renderer, html.pt-player-only ytm-slim-video-metadata-section-renderer { display: none !important; }' +
                     'html.pt-player-only:not(.pt-native-fs):not(.pt-land-split):not(.pt-pip-mode):not(.pt-popup-mode) #player-container-id { position: fixed !important; top: 0 !important; left: 0 !important; right: auto !important; bottom: auto !important; width: calc(100vw - 0.1px) !important; height: calc(56.25vw - 0.1px) !important; max-height: calc(62vh - 0.1px) !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 10 !important; overflow: hidden !important; box-sizing: border-box !important; }' +

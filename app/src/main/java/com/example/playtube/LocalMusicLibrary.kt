@@ -502,9 +502,9 @@ object MusicFoldersSheet {
                     val fg = if (active) p.chipSelText else p.textPrimary
                     val subFg = if (active) p.chipSelText else p.textSecondary
                     row.background = if (active) {
-                        NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
+                        NeumorphStyle.chipSelected(dp(15).toFloat(), p.isDark)
                     } else {
-                        NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
+                        NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
                     }
                     folderIcon.setImageDrawable(UiIcons.folder(dp(16), fg))
                     nameTv.setTextColor(fg)
@@ -595,7 +595,7 @@ object LocalQueueSheet {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(7), dp(8), dp(7))
                 background = if (active) {
-                    NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
+                    NeumorphStyle.chipSelected(dp(15).toFloat(), p.isDark)
                 } else {
                     PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(13).toFloat(), dp(1), p.isDark)
                 }
@@ -1224,7 +1224,7 @@ class LocalMusicPanelView(
         btnSpeedPill = TextView(ctx).apply {
             text = MusicSpeedSheet.formatTag(MusicStatsStore.getSavedSpeed(ctx))
             textSize = 11f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(9), dp(5), dp(9), dp(5))
+            setPadding(dp(11), dp(7), dp(11), dp(7)); minimumHeight = dp(34)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
             AppTheme.attachBounce(this)
             setOnClickListener {
@@ -1290,7 +1290,7 @@ class LocalMusicPanelView(
             val tv = TextView(ctx).apply {
                 text = when (mode) { "Custom" -> "All Songs"; "Favs" -> "♥ Favs"; "Played" -> "History"; else -> mode }
                 textSize = 11.5f; setTypeface(null, Typeface.BOLD)
-                setPadding(dp(12), dp(5), dp(12), dp(5))
+                setPadding(dp(14), dp(9), dp(14), dp(9)); minimumHeight = dp(38)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
                 AppTheme.attachBounce(this)
                 setOnClickListener {
@@ -1697,7 +1697,7 @@ class LocalMusicPanelView(
                 val bCancel = TextView(context).apply {
                     text = "Cancel"; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
                     gravity = Gravity.CENTER; setPadding(dp(12), dp(9), dp(12), dp(9))
-                    background = NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
+                    background = NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
                     AppTheme.attachBounce(this); setOnClickListener { confirm.dismiss() }
                 }
@@ -1796,9 +1796,9 @@ class LocalMusicPanelView(
             val sel = (mode == activeSortMode)
             tv.setTextColor(if (sel) p.chipSelText else p.textPrimary)
             tv.background = if (sel) {
-                NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
+                NeumorphStyle.chipSelected(dp(15).toFloat(), p.isDark)
             } else {
-                NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
+                NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
             }
         }
     }
@@ -1848,11 +1848,11 @@ class LocalMusicPanelView(
         style(tabSongsBtn, musicSubTab == "songs")
         style(tabFoldersBtn, musicSubTab == "folders")
         style(tabFavsBtn, musicSubTab == "favs")
-        btnPlayAll.background = NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
+        btnPlayAll.background = NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
         btnPlayAll.setTextColor(Color.parseColor("#6366F1"))
-        btnShuffleAll.background = NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
+        btnShuffleAll.background = NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
         btnShuffleAll.setTextColor(p.textPrimary)
-        btnSortMode.background = NeumorphStyle.raised(dp(13).toFloat(), p.isDark)
+        btnSortMode.background = NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
         btnSortMode.setTextColor(p.textSecondary)
     }
 

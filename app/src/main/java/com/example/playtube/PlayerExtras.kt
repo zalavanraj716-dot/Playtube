@@ -633,6 +633,70 @@ object PlayTubeSettingsSheet {
             }
         }
 
+        // 7. Background Battery Optimization & App Permissions
+        run {
+            val bp = AppTheme.of(ctx)
+            fun bdp(v: Int) = AppTheme.dp(ctx, v)
+            val accent = NeumorphStyle.accentColor(bp.isDark)
+
+            val bgHdr = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = bdp(12); bottomMargin = bdp(6) }
+            }
+            bgHdr.addView(android.widget.TextView(ctx).apply {
+                text = "Background & Permissions"
+                textSize = 12f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(bp.textSecondary)
+            })
+            root.addView(bgHdr)
+
+            val bgRow = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+            }
+            val batOk = AppPermissionsManager.isBatteryUnrestricted(ctx)
+            val permOk = AppPermissionsManager.allCorePermissionsGranted(ctx)
+
+            val btnBat = IconPillButton(ctx, if (batOk) "Battery: Unrestricted" else "Allow Background") {
+                AppPermissionsManager.requestBatteryUnrestrictedDirect(ctx)
+                dialog.dismiss()
+            }.apply {
+                gravity = android.view.Gravity.CENTER
+                layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = bdp(8) }
+                update(
+                    UiIcons.shieldCheck(bdp(15), if (batOk) android.graphics.Color.parseColor("#10B981") else accent),
+                    if (batOk) "Battery OK" else "Allow Background",
+                    if (batOk) android.graphics.Color.parseColor("#10B981") else accent,
+                    if (batOk) NeumorphStyle.chipSelected(bdp(16).toFloat(), bp.isDark) else NeumorphStyle.raised(bdp(16).toFloat(), bp.isDark)
+                )
+            }
+
+            val btnPerms = IconPillButton(ctx, if (permOk) "Permissions OK" else "Allow Permissions") {
+                val act = ctx as? android.app.Activity
+                if (act != null && AppPermissionsManager.requestMissingRuntimePermissions(act)) {
+                    dialog.dismiss()
+                } else {
+                    AppPermissionsManager.openAppPermissionSettings(ctx)
+                    dialog.dismiss()
+                }
+            }.apply {
+                gravity = android.view.Gravity.CENTER
+                layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                update(
+                    AppIcons.settings(bdp(15), if (permOk) android.graphics.Color.parseColor("#10B981") else bp.textPrimary),
+                    if (permOk) "Permissions OK" else "Permissions",
+                    if (permOk) android.graphics.Color.parseColor("#10B981") else bp.textPrimary,
+                    if (permOk) NeumorphStyle.chipSelected(bdp(16).toFloat(), bp.isDark) else NeumorphStyle.raised(bdp(16).toFloat(), bp.isDark)
+                )
+            }
+            bgRow.addView(btnBat); bgRow.addView(btnPerms)
+            root.addView(bgRow)
+        }
+
         val scroll = ScrollView(ctx).apply {
             addView(root)
             translationY = dp(40).toFloat()

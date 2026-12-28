@@ -301,6 +301,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun dp(v: Int): Int = AppTheme.dp(this, v)
+
+    private fun parseDurationLabelMs(label: String?): Long {
+        val clean = label?.trim().orEmpty()
+        if (clean.isBlank() || !clean.contains(':')) return 0L
+        val parts = clean.split(':').mapNotNull { it.trim().toLongOrNull() }
+        return when (parts.size) {
+            2 -> (parts[0] * 60L + parts[1]) * 1000L
+            3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
+            else -> 0L
+        }
+    }
     private fun inAnyFullscreen(): Boolean = isNativeFullscreen || customFullscreenView != null
     private fun isLandscapeNow(): Boolean = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     private fun isCurrentlyInPip(): Boolean = isInPipMode || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)
@@ -339,11 +350,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
-        }
+        AppPermissionsManager.requestAllOnStartup(this)
 
         val pipFilter = IntentFilter().apply {
             addAction(ACTION_PIP_PREV)
@@ -1101,7 +1108,7 @@ class MainActivity : AppCompatActivity() {
         chipList.forEach { name ->
             val tv = TextView(this).apply {
                 text = name; textSize = 13f; setTypeface(null, Typeface.BOLD)
-                setPadding(dp(14), dp(7), dp(14), dp(7))
+                setPadding(dp(15), dp(10), dp(15), dp(10)); minimumHeight = dp(40)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
                 AppTheme.attachBounce(this)
                 setOnClickListener { if (name == "Watch Later") { WatchLaterSheet.show(this@MainActivity) { vid -> openVideoInPlayer("https://m.youtube.com/watch?v=$vid") } } else { currentSearchQuery = ""; loadChip(name) } }
@@ -1486,6 +1493,8 @@ class MainActivity : AppCompatActivity() {
     private fun updateNavTabs(tab: String, animate: Boolean = true) {
         activeTab = tab
         if (::swipeRefresh.isInitialized) swipeRefresh.isEnabled = (tab == "home")
+        if (tab == "music" && !AppPermissionsManager.hasAudioPermission(this)) AppPermissionsManager.requestAudioOnDemand(this)
+        if (tab == "download" && !AppPermissionsManager.hasDownloadPermissions(this)) AppPermissionsManager.requestDownloadOnDemand(this)
         val p = AppTheme.of(this)
         val homeActive = (tab == "home")
         val musicActive = (tab == "music")
@@ -1637,7 +1646,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), dp(9), dp(8), dp(9))
-                background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+                background = NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(5)
                 }
@@ -1870,9 +1879,9 @@ private fun openSearchOverlay() {
             val selected = (currentSearchQuery.isBlank() && name == activeChip)
             tv.setTextColor(if (selected) p.chipSelText else p.textPrimary)
             tv.background = if (selected) {
-                NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
+                NeumorphStyle.chipSelected(dp(16).toFloat(), p.isDark)
             } else {
-                PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+                NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
             }
             if (animate && selected) {
                 tv.animate().cancel()
@@ -2474,9 +2483,9 @@ private fun openSearchOverlay() {
         val sleepMins = AppPrefs.getSleepMinutes(this)
 
         fun pillBg(active: Boolean): Drawable = if (active) {
-            NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
+            NeumorphStyle.chipSelected(dp(16).toFloat(), p.isDark)
         } else {
-            PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark)
+            NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
         }
         fun pillFg(active: Boolean): Int = if (active) p.chipSelText else p.textPrimary
 
@@ -2626,7 +2635,8 @@ private fun openSearchOverlay() {
                     val sameVid = (videoId == currentWatchVid && videoId.length == 11)
                     val isTransientZero = sameVid && PlayBridge.durationMs > 5000L && (durMs <= 0L || (posMs == 0L && PlayBridge.positionMs > 3000L && !playing))
                     val safePos = if (isTransientZero) PlayBridge.positionMs else posMs
-                    val safeDur = if (durMs > 0L) durMs else if (sameVid) PlayBridge.durationMs else durMs
+                    val itemFallbackDur = if (currentWatchItem?.id == videoId) parseDurationLabelMs(currentWatchItem?.duration) else 0L
+                    val safeDur = when { durMs > 0L -> durMs; sameVid && PlayBridge.durationMs > 0L -> PlayBridge.durationMs; itemFallbackDur > 0L -> itemFallbackDur; else -> 0L }
                     val safePlay = if (isTransientZero) PlayBridge.isPlaying else playing
                     val resumedFromPause = safePlay && !PlayBridge.isPlaying
                     PlayBridge.update(videoId, title, channel, safePlay, safePos, safeDur)
@@ -3159,7 +3169,7 @@ private fun openSearchOverlay() {
         }
         btnWatchQueue = TextView(this).apply {
             text = "Queue (0)"; textSize = 11f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setPadding(dp(13), dp(8), dp(13), dp(8)); minimumHeight = dp(36)
             AppTheme.attachBounce(this)
             setOnClickListener { openQueuePopup() }
         }
@@ -4191,7 +4201,7 @@ private fun openSearchOverlay() {
     private fun startBackgroundService() {
         try {
             val i = Intent(this, BackgroundPlayService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, i) else startService(i)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) try { ContextCompat.startForegroundService(this, i) } catch (_: Throwable) {} else startService(i)
             PlayBridge.serviceRunning = true
         } catch (_: Exception) {}
     }
@@ -4323,6 +4333,18 @@ private fun openSearchOverlay() {
         if (requestCode == 202) {
             if (hasLocalAudioPermission()) localMusicPanel.reloadSongs()
             else localMusicPanel.showPermissionNeeded()
+        }
+    
+        if (requestCode == AppPermissionsManager.REQ_STARTUP_PERMS || requestCode == AppPermissionsManager.REQ_AUDIO_PERM) {
+            if (::localMusicPanel.isInitialized && AppPermissionsManager.hasAudioPermission(this)) {
+                localMusicPanel.reloadSongs()
+            }
+            if (requestCode == AppPermissionsManager.REQ_STARTUP_PERMS) {
+                AppPermissionsManager.maybePromptBatteryOnce(this)
+            }
+        }
+        if (requestCode == AppPermissionsManager.REQ_DOWNLOAD_PERMS && ::downloadHubPanel.isInitialized) {
+            downloadHubPanel.refreshDownloads()
         }
     }
 

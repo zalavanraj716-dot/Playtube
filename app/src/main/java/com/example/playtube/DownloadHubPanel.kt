@@ -328,12 +328,12 @@ class DownloadHubPanelView(
         freeSpacePill = TextView(ctx).apply {
             text = formatFreeSpace()
             textSize = 10.5f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setPadding(dp(11), dp(7), dp(11), dp(7)); minimumHeight = dp(34)
         }
         btnBatch = TextView(ctx).apply {
             text = "+ Batch"
             textSize = 11f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setPadding(dp(11), dp(7), dp(11), dp(7)); minimumHeight = dp(34)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(7) }
             AppTheme.attachBounce(this)
             setOnClickListener {
@@ -504,7 +504,7 @@ class DownloadHubPanelView(
         btnFolderSort = TextView(ctx).apply {
             text = "Newest"
             textSize = 11f; setTypeface(null, Typeface.BOLD)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setPadding(dp(11), dp(7), dp(11), dp(7)); minimumHeight = dp(34)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
             AppTheme.attachBounce(this)
             setOnClickListener {
@@ -876,9 +876,9 @@ class DownloadHubPanelView(
             val tv = TextView(context).apply {
                 text = label; textSize = 11.5f; setTypeface(null, Typeface.BOLD)
                 setTextColor(if (sel) NeumorphStyle.accentColor(p.isDark) else p.textPrimary)
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                background = if (sel) NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
-                else NeumorphStyle.raised(dp(14).toFloat(), p.isDark)
+                setPadding(dp(14), dp(9), dp(14), dp(9)); minimumHeight = dp(38)
+                background = if (sel) NeumorphStyle.chipSelected(dp(16).toFloat(), p.isDark)
+                else NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(7) }
                 AppTheme.attachBounce(this)
                 setOnClickListener {
@@ -1132,7 +1132,7 @@ class DownloadHubPanelView(
                 hdrRow.addView(TextView(context).apply {
                     text = "Resume All"
                     textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#10B981"))
-                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                    setPadding(dp(11), dp(7), dp(11), dp(7)); minimumHeight = dp(34)
                     background = NeumorphStyle.raised(dp(11).toFloat(), p.isDark)
                     AppTheme.attachBounce(this)
                     setOnClickListener {
@@ -1167,14 +1167,14 @@ class DownloadHubPanelView(
         folderSearchInput.setTextColor(p.textPrimary)
         folderSearchInput.setHintTextColor(p.textMuted)
         folderSearchInput.background = NeumorphStyle.inset(dp(14).toFloat(), p.isDark)
-        clipBanner.background = NeumorphStyle.chipSelected(dp(14).toFloat(), p.isDark)
+        clipBanner.background = NeumorphStyle.chipSelected(dp(16).toFloat(), p.isDark)
         clipBannerTitle.setTextColor(NeumorphStyle.accentColor(p.isDark))
         clipBannerSub.setTextColor(p.textSecondary)
         btnPaste.update(
             ExtraIcons.copy(dp(14), p.textPrimary),
             "Paste",
             p.textPrimary,
-            NeumorphStyle.raised(dp(14).toFloat(), p.isDark)
+            NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
         )
         btnFetch.update(
             UiIcons.download(dp(14), Color.WHITE),

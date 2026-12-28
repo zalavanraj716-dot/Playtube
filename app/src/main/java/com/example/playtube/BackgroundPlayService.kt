@@ -179,10 +179,14 @@ class BackgroundPlayService : Service() {
         }
         fetchArtworkIfNeeded(PlayBridge.videoId)
         val notif = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(NOTIF_ID, notif)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+        } catch (_: Throwable) {
+            // Safe fallback if Android blocks foreground start from background or notification permission denied
         }
         acquireWakeLock()
         updateMediaSessionAndNotification(forceNotify = true)
@@ -267,8 +271,10 @@ class BackgroundPlayService : Service() {
         val notifKey = "${PlayBridge.videoId}|${PlayBridge.title}|${PlayBridge.artist}|${PlayBridge.isPlaying}|${currentArtwork != null}"
         if (forceNotify || notifKey != lastNotifKey) {
             lastNotifKey = notifKey
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.notify(NOTIF_ID, buildNotification())
+            try {
+                val nm = getSystemService(NotificationManager::class.java)
+                nm.notify(NOTIF_ID, buildNotification())
+            } catch (_: Throwable) {}
         }
     }
 

@@ -1240,7 +1240,7 @@ object SoundEffectsEngine {
         presets.forEachIndexed { idx, (name, _) ->
             val tv = TextView(ctx).apply {
                 text = name; textSize = 12f; setTypeface(null, Typeface.BOLD)
-                setPadding(dp(12), dp(6), dp(12), dp(6))
+                setPadding(dp(14), dp(9), dp(14), dp(9)); minimumHeight = dp(38)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(7) }
                 AppTheme.attachBounce(this)
                 setOnClickListener {
