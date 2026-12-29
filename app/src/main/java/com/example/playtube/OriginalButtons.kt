@@ -1,4 +1,5 @@
 package com.example.playtube
+import android.graphics.Path
 
 import android.content.res.Resources
 import android.graphics.Canvas
@@ -106,6 +107,61 @@ object OriginalButtonEngine {
             accentColor = accentColor,
             isActive = active
         )
+    }
+
+    fun overlayPill(accentColor: Int = Color.parseColor("#7C84FF"), highlighted: Boolean = false): Drawable {
+        val base = if (highlighted) mix(Color.parseColor("#181E30"), accentColor, 0.24f) else Color.parseColor("#C2141925")
+        return OriginalCanvasDrawable(
+            kind = SurfaceKind.OVERLAY_CIRCLE,
+            radiusPx = dpF(18f),
+            isOval = false,
+            isDark = true,
+            baseColor = base,
+            accentColor = accentColor,
+            isActive = highlighted
+        )
+    }
+
+    fun fastForwardGlyph(sizePx: Int, color: Int, isRewind: Boolean = false): Drawable {
+        return object : Drawable() {
+            private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                style = Paint.Style.FILL
+            }
+            override fun getIntrinsicWidth(): Int = sizePx
+            override fun getIntrinsicHeight(): Int = sizePx
+            override fun draw(canvas: Canvas) {
+                val w = (bounds.width().takeIf { it > 0 } ?: sizePx).toFloat()
+                val h = (bounds.height().takeIf { it > 0 } ?: sizePx).toFloat()
+                val ox = bounds.left.toFloat()
+                val oy = bounds.top.toFloat()
+                val path = Path()
+                if (!isRewind) {
+                    path.moveTo(ox + w * 0.10f, oy + h * 0.20f)
+                    path.lineTo(ox + w * 0.50f, oy + h * 0.50f)
+                    path.lineTo(ox + w * 0.10f, oy + h * 0.80f)
+                    path.close()
+                    path.moveTo(ox + w * 0.50f, oy + h * 0.20f)
+                    path.lineTo(ox + w * 0.92f, oy + h * 0.50f)
+                    path.lineTo(ox + w * 0.50f, oy + h * 0.80f)
+                    path.close()
+                } else {
+                    path.moveTo(ox + w * 0.90f, oy + h * 0.20f)
+                    path.lineTo(ox + w * 0.50f, oy + h * 0.50f)
+                    path.lineTo(ox + w * 0.90f, oy + h * 0.80f)
+                    path.close()
+                    path.moveTo(ox + w * 0.50f, oy + h * 0.20f)
+                    path.lineTo(ox + w * 0.08f, oy + h * 0.50f)
+                    path.lineTo(ox + w * 0.50f, oy + h * 0.80f)
+                    path.close()
+                }
+                canvas.drawPath(path, p)
+            }
+            override fun setAlpha(alpha: Int) { p.alpha = alpha }
+            override fun setColorFilter(cf: ColorFilter?) { p.colorFilter = cf }
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        }
     }
 
     class OriginalCanvasDrawable(

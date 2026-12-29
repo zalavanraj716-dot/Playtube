@@ -626,10 +626,7 @@ class NativeVideoControlsOverlay(
             text = "0:00 / 0:00"
             textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
             setPadding(dp(8), dp(3), dp(8), dp(3))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#4C111620"))
-            }
+            background = OriginalButtonEngine.overlayPill(NeumorphStyle.accentColor(true), highlighted = false)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val spacer = View(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) }
@@ -721,32 +718,47 @@ class NativeVideoControlsOverlay(
 
         // Gesture-Only Pill (Double-tap ±10s, Brightness %, Volume %)
         gesturePill = TextView(ctx).apply {
-            textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#CC141824"))
-                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
-            }
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = dp(5)
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            background = OriginalButtonEngine.overlayPill(NeumorphStyle.accentColor(true), highlighted = false)
             visibility = View.GONE
             alpha = 0f
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { topMargin = dp(12); marginStart = dp(14) }
+            layoutParams = LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL or Gravity.END
+            ).apply { marginEnd = dp(10) }
         }
 
         // Top 2x Speed Pill (YouTube Hold-for-2x gesture)
         speed2xPill = TextView(ctx).apply {
-            text = "2x ⏩"
-            textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
-            setPadding(dp(13), dp(5), dp(13), dp(5))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(Color.parseColor("#D8141824"))
-                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
-            }
+            text = "2x"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = dp(5)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setCompoundDrawablesWithIntrinsicBounds(
+                null,
+                null,
+                OriginalButtonEngine.fastForwardGlyph(dp(13), Color.parseColor("#FFD166"), isRewind = false),
+                null
+            )
+            background = OriginalButtonEngine.overlayPill(Color.parseColor("#FFD166"), highlighted = true)
             visibility = View.GONE
             alpha = 0f
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            layoutParams = LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START
+            ).apply {
                 topMargin = dp(12)
+                marginStart = dp(14)
             }
         }
 
@@ -882,11 +894,49 @@ class NativeVideoControlsOverlay(
 
     private fun showGesturePill(label: String, tx: Float, ty: Float) {
         handler.removeCallbacks(hideGesturePillRunnable)
-        gesturePill.text = label
+        val isLeft = (tx < -1f) || label.contains("-") || label.contains("«") || label.contains("⏪")
+        val isRight = !isLeft && ((tx > 1f) || label.contains("+") || label.contains("»") || label.contains("⏩"))
+        val cleanText = label
+            .replace("»", "")
+            .replace("«", "")
+            .replace("⏩", "")
+            .replace("⏪", "")
+            .trim()
+        gesturePill.text = cleanText
+
+        val arrowIc = if (isLeft || isRight) {
+            OriginalButtonEngine.fastForwardGlyph(dp(12), Color.WHITE, isRewind = isLeft)
+        } else null
+        gesturePill.setCompoundDrawablesWithIntrinsicBounds(
+            if (isLeft) arrowIc else null,
+            null,
+            if (isRight) arrowIc else null,
+            null
+        )
+
         (gesturePill.layoutParams as? LayoutParams)?.let { lp ->
-            lp.gravity = Gravity.TOP or Gravity.START
-            lp.topMargin = dp(12)
-            lp.marginStart = dp(14)
+            val halfFree = (width / 2) - dp(108)
+            val sideMargin = (halfFree - dp(74)).coerceAtLeast(dp(8))
+            when {
+                isLeft -> {
+                    lp.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    lp.marginStart = sideMargin
+                    lp.marginEnd = 0
+                    lp.topMargin = 0
+                }
+                isRight -> {
+                    lp.gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                    lp.marginEnd = sideMargin
+                    lp.marginStart = 0
+                    lp.topMargin = 0
+                }
+                else -> {
+                    lp.gravity = Gravity.TOP or Gravity.START
+                    lp.topMargin = dp(12)
+                    lp.marginStart = dp(14)
+                    lp.marginEnd = 0
+                }
+            }
             gesturePill.layoutParams = lp
         }
         gesturePill.translationX = 0f
