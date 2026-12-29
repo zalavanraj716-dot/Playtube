@@ -65,109 +65,19 @@ object NeumorphStyle {
         if (isDark) Color.parseColor("#272F4D") else Color.parseColor("#E6EBFF")
 
     fun raised(radiusPx: Float, isDark: Boolean, customFill: Int? = null): Drawable {
-        val base = customFill ?: cardColor(isDark)
-        val lightRim = if (isDark) Color.parseColor("#2D3548") else Color.parseColor("#FFFFFFFF")
-        val darkRim = if (isDark) Color.parseColor("#0F131B") else Color.parseColor("#CFD8E6")
-        val subtleEdge = if (isDark) Color.parseColor("#18FFFFFF") else Color.parseColor("#88FFFFFF")
-
-        val shadow = GradientDrawable().apply {
-            cornerRadius = radiusPx
-            setColor(darkRim)
-        }
-        val highlight = GradientDrawable().apply {
-            cornerRadius = radiusPx
-            setColor(lightRim)
-        }
-        val topTone = blend(base, lightRim, if (isDark) 0.10f else 0.36f)
-        val botTone = blend(base, darkRim, if (isDark) 0.12f else 0.10f)
-        val face = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(topTone, base, botTone)
-        ).apply {
-            cornerRadius = (radiusPx - 1.5f).coerceAtLeast(0f)
-            setStroke(1, subtleEdge)
-        }
-
-        val d = android.content.res.Resources.getSystem().displayMetrics.density
-        val hi = (1.6f * d).toInt().coerceIn(2, 6)
-        val in2 = (1.1f * d).toInt().coerceIn(2, 4)
-        return LayerDrawable(arrayOf(shadow, highlight, face)).apply {
-            setLayerInset(0, hi, hi, 0, 0)
-            setLayerInset(1, 0, 0, hi, hi)
-            setLayerInset(2, in2, in2, in2, in2)
-        }
+        return OriginalButtonEngine.raised(radiusPx, isDark, customFill)
     }
 
     fun chipSelected(radiusPx: Float, isDark: Boolean): Drawable {
-        val base = accentTintBg(isDark)
-        val lightRim = if (isDark) Color.parseColor("#353F66") else Color.parseColor("#FFFFFFFF")
-        val darkRim = if (isDark) Color.parseColor("#111626") else Color.parseColor("#C7D1E8")
-        val accentEdge = if (isDark) Color.parseColor("#668B92FF") else Color.parseColor("#555B63F6")
-
-        val shadow = GradientDrawable().apply { cornerRadius = radiusPx; setColor(darkRim) }
-        val highlight = GradientDrawable().apply { cornerRadius = radiusPx; setColor(lightRim) }
-        val face = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(blend(base, lightRim, 0.25f), base)
-        ).apply {
-            cornerRadius = (radiusPx - 1.5f).coerceAtLeast(0f)
-            setStroke(2, accentEdge)
-        }
-        val d = android.content.res.Resources.getSystem().displayMetrics.density
-        val hi = (1.4f * d).toInt().coerceIn(2, 5)
-        val in2 = (1.0f * d).toInt().coerceIn(2, 4)
-        return LayerDrawable(arrayOf(shadow, highlight, face)).apply {
-            setLayerInset(0, hi, hi, 0, 0)
-            setLayerInset(1, 0, 0, hi, hi)
-            setLayerInset(2, in2, in2, in2, in2)
-        }
+        return OriginalButtonEngine.chipSelected(radiusPx, isDark)
     }
 
     fun inset(radiusPx: Float, isDark: Boolean): Drawable {
-        val well = if (isDark) Color.parseColor("#151923") else Color.parseColor("#E3E9F3")
-        val topShade = if (isDark) Color.parseColor("#0D1017") else Color.parseColor("#C8D2E2")
-        val botLight = if (isDark) Color.parseColor("#2A3244") else Color.parseColor("#FFFFFFFF")
-
-        val outerDark = GradientDrawable().apply { cornerRadius = radiusPx; setColor(topShade) }
-        val outerLight = GradientDrawable().apply { cornerRadius = radiusPx; setColor(botLight) }
-        val inner = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(blend(well, topShade, 0.24f), well, blend(well, botLight, 0.20f))
-        ).apply {
-            cornerRadius = (radiusPx - 1.5f).coerceAtLeast(0f)
-        }
-        val d = android.content.res.Resources.getSystem().displayMetrics.density
-        val hi = (1.3f * d).toInt().coerceIn(2, 5)
-        val in2 = (1.0f * d).toInt().coerceIn(2, 4)
-        return LayerDrawable(arrayOf(outerDark, outerLight, inner)).apply {
-            setLayerInset(0, 0, 0, hi, hi)
-            setLayerInset(1, hi, hi, 0, 0)
-            setLayerInset(2, in2, in2, in2, in2)
-        }
+        return OriginalButtonEngine.inset(radiusPx, isDark)
     }
 
     fun oval(isDark: Boolean, customFill: Int? = null): Drawable {
-        val base = customFill ?: cardColor(isDark)
-        val lightRim = if (isDark) Color.parseColor("#2E374A") else Color.parseColor("#FFFFFFFF")
-        val darkRim = if (isDark) Color.parseColor("#0E121A") else Color.parseColor("#CDD7E6")
-
-        val shadow = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(darkRim) }
-        val highlight = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(lightRim) }
-        val face = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(blend(base, lightRim, if (isDark) 0.14f else 0.35f), base, blend(base, darkRim, 0.10f))
-        ).apply {
-            shape = GradientDrawable.OVAL
-            setStroke(1, if (isDark) Color.parseColor("#1AFFFFFF") else Color.parseColor("#99FFFFFF"))
-        }
-        val d = android.content.res.Resources.getSystem().displayMetrics.density
-        val hi = (1.5f * d).toInt().coerceIn(2, 5)
-        val in2 = (1.0f * d).toInt().coerceIn(2, 4)
-        return LayerDrawable(arrayOf(shadow, highlight, face)).apply {
-            setLayerInset(0, hi, hi, 0, 0)
-            setLayerInset(1, 0, 0, hi, hi)
-            setLayerInset(2, in2, in2, in2, in2)
-        }
+        return OriginalButtonEngine.oval(isDark, customFill)
     }
 
     // Signature Mockup Play/Pause Large Matte Circle with Soft Lavender-Indigo Halo Ring!
@@ -607,11 +517,7 @@ class NativeVideoControlsOverlay(
             setPadding(dp(12), dp(8), dp(12), dp(4))
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
         }
-        fun makeTopBtnBg(active: Boolean) = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(if (active) Color.parseColor("#E65B63F6") else Color.parseColor("#44141924"))
-            setStroke(dp(1), Color.parseColor(if (active) "#CCFFFFFF" else "#24FFFFFF"))
-        }
+        fun makeTopBtnBg(active: Boolean) = OriginalButtonEngine.overlayCircle(active, NeumorphStyle.accentColor(true))
         fun makeMatteOverlayBtn(size: Int, onClick: (ImageView) -> Unit) = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             background = makeTopBtnBg(false)

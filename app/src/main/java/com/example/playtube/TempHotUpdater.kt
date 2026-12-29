@@ -472,10 +472,7 @@ object TempHotUpdater {
             gravity = Gravity.CENTER
             minimumHeight = dp(46)
             setPadding(dp(18), dp(11), dp(18), dp(11))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(accent)
-            }
+            background = OriginalButtonEngine.accentButton(dp(16).toFloat(), accent, p.isDark)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addView(mainBtnIcon)
             addView(mainBtnLabel)
@@ -534,10 +531,7 @@ object TempHotUpdater {
                     progBar.visibility = View.GONE
                     btnMainAction.visibility = View.VISIBLE
                     btnCancel.visibility = View.GONE
-                    btnMainAction.background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat()
-                        setColor(accent)
-                    }
+                    btnMainAction.background = OriginalButtonEngine.accentButton(dp(16).toFloat(), accent, p.isDark)
                     mainBtnLabel.setTextColor(Color.WHITE)
                     mainBtnIcon.setImageDrawable(UiIcons.download(dp(17), Color.WHITE))
                     mainBtnLabel.text = if (sizeLabel.isNotBlank()) "Update Now ($sizeLabel)" else "Update Now"
@@ -547,10 +541,7 @@ object TempHotUpdater {
                     progBar.isIndeterminate = false
                     btnMainAction.visibility = View.VISIBLE
                     btnCancel.visibility = View.VISIBLE
-                    btnMainAction.background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat()
-                        setColor(accent)
-                    }
+                    btnMainAction.background = OriginalButtonEngine.accentButton(dp(16).toFloat(), accent, p.isDark)
                     mainBtnLabel.setTextColor(Color.WHITE)
                     mainBtnIcon.setImageDrawable(makeMediaGlyph(dp(16), Color.WHITE, isPause = true))
                     mainBtnLabel.text = "Pause"
@@ -560,10 +551,7 @@ object TempHotUpdater {
                     progBar.isIndeterminate = false
                     btnMainAction.visibility = View.VISIBLE
                     btnCancel.visibility = View.VISIBLE
-                    btnMainAction.background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat()
-                        setColor(accent)
-                    }
+                    btnMainAction.background = OriginalButtonEngine.accentButton(dp(16).toFloat(), accent, p.isDark)
                     mainBtnLabel.setTextColor(Color.WHITE)
                     mainBtnIcon.setImageDrawable(makeMediaGlyph(dp(16), Color.WHITE, isPause = false))
                     mainBtnLabel.text = "Resume"
@@ -572,10 +560,7 @@ object TempHotUpdater {
                     progBar.visibility = View.GONE
                     btnMainAction.visibility = View.VISIBLE
                     btnCancel.visibility = View.GONE
-                    btnMainAction.background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat()
-                        setColor(Color.parseColor("#10B981"))
-                    }
+                    btnMainAction.background = OriginalButtonEngine.accentButton(dp(16).toFloat(), Color.parseColor("#10B981"), p.isDark)
                     mainBtnLabel.setTextColor(Color.WHITE)
                     mainBtnIcon.setImageDrawable(UiIcons.download(dp(17), Color.WHITE))
                     mainBtnLabel.text = "Install Again"
@@ -584,10 +569,7 @@ object TempHotUpdater {
                     progBar.visibility = View.GONE
                     btnMainAction.visibility = View.VISIBLE
                     btnCancel.visibility = View.GONE
-                    btnMainAction.background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat()
-                        setColor(accent)
-                    }
+                    btnMainAction.background = OriginalButtonEngine.accentButton(dp(16).toFloat(), accent, p.isDark)
                     mainBtnLabel.setTextColor(Color.WHITE)
                     mainBtnIcon.setImageDrawable(ExtraIcons.refresh(dp(16), Color.WHITE))
                     mainBtnLabel.text = "Retry"
