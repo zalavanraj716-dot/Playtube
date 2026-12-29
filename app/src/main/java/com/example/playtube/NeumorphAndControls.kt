@@ -761,6 +761,23 @@ class NativeVideoControlsOverlay(
                 marginStart = dp(14)
             }
         }
+        // Responsive 2x pill placement: Top-Center in Landscape (clear of Lock), Top-Left in Portrait (clear of Cast)
+        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (!::speed2xPill.isInitialized) return@addOnLayoutChangeListener
+            val isWide = v.width > dp(460)
+            val lp = speed2xPill.layoutParams as? LayoutParams ?: return@addOnLayoutChangeListener
+            val wantGravity = if (isWide) (Gravity.TOP or Gravity.CENTER_HORIZONTAL) else (Gravity.TOP or Gravity.START)
+            val wantStart = if (isWide) 0 else dp(14)
+            if (lp.gravity != wantGravity || lp.marginStart != wantStart) {
+                speed2xPill.post {
+                    val curLp = speed2xPill.layoutParams as? LayoutParams ?: return@post
+                    curLp.gravity = wantGravity
+                    curLp.topMargin = dp(12)
+                    curLp.marginStart = wantStart
+                    speed2xPill.layoutParams = curLp
+                }
+            }
+        }
 
         miniProgressTrack = FrameLayout(ctx).apply {
             setBackgroundColor(Color.parseColor("#38FFFFFF"))
