@@ -977,7 +977,7 @@ class NativeVideoControlsOverlay(
     private fun showGesturePill(label: String, tx: Float, ty: Float) {
         handler.removeCallbacks(hideGesturePillRunnable)
         gesturePill.text = label
-        gesturePill.translationX = tx
+        gesturePill.translationX = 0f
         gesturePill.translationY = ty
         gesturePill.animate().cancel()
         gesturePill.visibility = View.VISIBLE
