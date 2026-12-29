@@ -1718,6 +1718,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshLiveSearch(query: String) {
+        val _trimmedHistQ = query.trim()
+        if (_trimmedHistQ.isEmpty()) {
+            renderSavedSearchHistory()
+            return
+        }
         val q = query.trim()
         suggestRunnable?.let { mainHandler.removeCallbacks(it) }
         previewRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -1878,14 +1883,14 @@ class MainActivity : AppCompatActivity() {
     }
 
 private fun openSearchOverlay() {
-        renderSavedSearchHistory()
         searchOverlay.animate().cancel()
         searchOverlay.alpha = 0f; searchOverlay.translationY = dp(42).toFloat(); searchOverlay.scaleX = 0.94f; searchOverlay.scaleY = 0.94f
         searchOverlay.visibility = View.VISIBLE; searchOverlay.bringToFront()
         waterRippleOverlay.bringToFront()
         searchOverlay.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(240L).setInterpolator(DecelerateInterpolator(2.0f)).start()
         searchInput.setText(currentSearchQuery); searchInput.setSelection(searchInput.text.length)
-        refreshLiveSearch(searchInput.text.toString())
+        val initQ = searchInput.text?.toString().orEmpty()
+        if (initQ.isBlank()) renderSavedSearchHistory() else refreshLiveSearch(initQ)
         searchInput.post {
             searchInput.requestFocus()
             (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
