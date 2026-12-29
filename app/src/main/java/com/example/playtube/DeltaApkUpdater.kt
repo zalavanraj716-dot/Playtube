@@ -24,6 +24,7 @@ import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPInputStream
 
 data class DeltaLibRef(
@@ -56,18 +57,57 @@ data class DeltaCheckResult(
     val mismatchReason: String? = null
 )
 
-// True Byte-Exact Delta APK Updater:
-// Downloads ONLY ~2-4 MB changed Kotlin/DEX/resources + stitches ~90 MB unchanged local libs from installed APK!
+// True Byte-Exact Delta APK Updater with Real Pause / Resume (HTTP Range) & Cancel
 object DeltaApkUpdater {
     private const val RELEASE_BASE = "https://github.com/zalavanraj716-dot/Playtube/releases/download/latest-delta"
     private const val MANIFEST_URL = "$RELEASE_BASE/ota_manifest.json"
 
     private val exec = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val sessionGen = AtomicInteger(0)
 
     @Volatile private var cachedInstalledSha: String? = null
+    @Volatile private var pauseRequested = false
+    @Volatile private var cancelRequested = false
+    @Volatile private var activeConn: HttpURLConnection? = null
 
-    private fun openFollowingRedirects(startUrl: String, connectMs: Int = 8000, readMs: Int = 18000): HttpURLConnection {
+    private fun disconnectActiveAsync() {
+        val c = activeConn
+        activeConn = null
+        if (c != null) {
+            Thread {
+                try { c.disconnect() } catch (_: Throwable) {}
+            }.start()
+        }
+    }
+
+    fun pauseDownload() {
+        pauseRequested = true
+        disconnectActiveAsync()
+    }
+
+    fun cancelDownload(ctx: Context) {
+        cancelRequested = true
+        pauseRequested = false
+        sessionGen.incrementAndGet()
+        disconnectActiveAsync()
+        val appCtx = ctx.applicationContext
+        exec.execute {
+            try {
+                val otaDir = File(appCtx.cacheDir, "ota")
+                File(otaDir, "PlayTube_Update.apk").delete()
+                File(otaDir, "delta.ptd.gz").delete()
+                File(otaDir, "ota_state.txt").delete()
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun openFollowingRedirects(
+        startUrl: String,
+        connectMs: Int = 8000,
+        readMs: Int = 18000,
+        rangeStart: Long = 0L
+    ): HttpURLConnection {
         var cur = startUrl
         for (hop in 0 until 6) {
             val c = (URL(cur).openConnection() as HttpURLConnection).apply {
@@ -75,9 +115,12 @@ object DeltaApkUpdater {
                 readTimeout = readMs
                 instanceFollowRedirects = false
                 useCaches = false
-                setRequestProperty("User-Agent", "PlayTube-DeltaUpdater/2.0")
+                setRequestProperty("User-Agent", "PlayTube-DeltaUpdater/2.1")
                 setRequestProperty("Accept", "*/*")
                 setRequestProperty("Accept-Encoding", "identity")
+                if (rangeStart > 0L) {
+                    setRequestProperty("Range", "bytes=$rangeStart-")
+                }
             }
             val code = c.responseCode
             if (code in listOf(301, 302, 303, 307, 308)) {
@@ -119,7 +162,6 @@ object DeltaApkUpdater {
         }
     }
 
-    // Minimal fast ZIP Central Directory parser to locate raw byte offsets of lib/*.so inside installed APK
     private fun readZipLibIndex(apkFile: File): Map<String, Pair<Long, Int>> {
         val out = HashMap<String, Pair<Long, Int>>()
         RandomAccessFile(apkFile, "r").use { raf ->
@@ -219,7 +261,7 @@ object DeltaApkUpdater {
                 val code = c.responseCode
                 if (code !in 200..299) {
                     val hint = if (code == 404) {
-                        "Delta release not published yet (or repo is private)"
+                        "Update release not published yet"
                     } else {
                         "Server HTTP $code"
                     }
@@ -283,53 +325,129 @@ object DeltaApkUpdater {
         manifest: DeltaReleaseManifest,
         useDelta: Boolean,
         onProgress: (pct: Int, status: String) -> Unit,
-        onDone: (ok: Boolean, err: String?) -> Unit
+        onDone: (ok: Boolean, err: String?) -> Unit,
+        onPaused: ((pct: Int, downloadedBytes: Long, totalBytes: Long) -> Unit)? = null
     ) {
         val appCtx = ctx.applicationContext
+        val myGen = sessionGen.incrementAndGet()
+        pauseRequested = false
+        cancelRequested = false
+
         exec.execute {
+            if (myGen != sessionGen.get()) return@execute
             val otaDir = File(appCtx.cacheDir, "ota").apply { mkdirs() }
             val outApk = File(otaDir, "PlayTube_Update.apk")
             val tmpDelta = File(otaDir, "delta.ptd.gz")
-            var conn: HttpURLConnection? = null
-            try {
-                try { outApk.delete(); tmpDelta.delete() } catch (_: Throwable) {}
+            val stateFile = File(otaDir, "ota_state.txt")
+            val expectedState = "${manifest.targetSha256}|$useDelta"
+            val targetFile = if (useDelta) tmpDelta else outApk
+            val expectedSize = if (useDelta) manifest.deltaSize else manifest.fullApkSize
+            val maxDlPct = if (useDelta) 74 else 96
 
-                if (useDelta) {
-                    // 1. Download ONLY ~2-4 MB delta patch
-                    mainHandler.post { onProgress(2, "Downloading small delta (${formatSize(manifest.deltaSize)})...") }
-                    val c = openFollowingRedirects(manifest.deltaUrl, connectMs = 10000, readMs = 25000)
-                    conn = c
-                    if (c.responseCode !in 200..299) {
-                        mainHandler.post { onDone(false, "Delta download HTTP ${c.responseCode}") }
+            var conn: HttpURLConnection? = null
+            var dl = 0L
+            var tot = expectedSize
+
+            try {
+                val prevState = if (stateFile.exists()) {
+                    try { stateFile.readText().trim() } catch (_: Throwable) { "" }
+                } else ""
+
+                val canResume = (prevState == expectedState && targetFile.exists() && targetFile.length() > 0L)
+                val existingBytes = if (canResume) targetFile.length() else 0L
+                if (!canResume) {
+                    try { outApk.delete(); tmpDelta.delete() } catch (_: Throwable) {}
+                    try { stateFile.writeText(expectedState) } catch (_: Throwable) {}
+                }
+
+                dl = existingBytes
+                val initPct = if (tot > 0L && dl > 0L) ((dl * maxDlPct.toLong()) / tot).toInt().coerceIn(2, maxDlPct) else 2
+                mainHandler.post {
+                    if (dl > 0L) {
+                        onProgress(initPct, "Resuming: ${formatSize(dl)} / ${formatSize(tot)}")
+                    } else {
+                        onProgress(2, "Downloading update (${formatSize(expectedSize)})...")
+                    }
+                }
+
+                val url = if (useDelta) manifest.deltaUrl else manifest.fullApkUrl
+                var c = openFollowingRedirects(url, connectMs = 10000, readMs = 28000, rangeStart = existingBytes)
+                conn = c
+                activeConn = c
+                var code = c.responseCode
+
+                var alreadyDone = false
+                if (code == 416) {
+                    c.disconnect()
+                    activeConn = null
+                    conn = null
+                    if (expectedSize > 0L && existingBytes >= expectedSize) {
+                        alreadyDone = true
+                    } else {
+                        try { targetFile.delete() } catch (_: Throwable) {}
+                        dl = 0L
+                        c = openFollowingRedirects(url, connectMs = 10000, readMs = 28000, rangeStart = 0L)
+                        conn = c
+                        activeConn = c
+                        code = c.responseCode
+                    }
+                }
+
+                if (!alreadyDone) {
+                    if (code !in 200..299) {
+                        mainHandler.post { onDone(false, "Download HTTP $code") }
                         return@execute
                     }
-                    val tot = if (c.contentLengthLong > 0L) c.contentLengthLong else manifest.deltaSize
-                    var dl = 0L
+                    val appendMode = (code == 206 && existingBytes > 0L)
+                    dl = if (appendMode) existingBytes else 0L
+                    tot = when {
+                        appendMode && c.contentLengthLong > 0L -> existingBytes + c.contentLengthLong
+                        !appendMode && c.contentLengthLong > 0L -> c.contentLengthLong
+                        else -> expectedSize
+                    }
+
                     var lastEmit = 0L
                     val buf = ByteArray(64 * 1024)
-                    FileOutputStream(tmpDelta).use { fos ->
+                    FileOutputStream(targetFile, appendMode).use { fos ->
                         c.inputStream.use { inp ->
                             while (true) {
+                                if (cancelRequested || pauseRequested || myGen != sessionGen.get()) break
                                 val r = inp.read(buf)
                                 if (r <= 0) break
                                 fos.write(buf, 0, r)
                                 dl += r
                                 val now = System.currentTimeMillis()
-                                if (now - lastEmit > 160L) {
+                                if (now - lastEmit > 150L) {
                                     lastEmit = now
-                                    val p = if (tot > 0L) ((dl * 72L) / tot).toInt().coerceIn(2, 72) else 25
+                                    val p = if (tot > 0L) ((dl * maxDlPct.toLong()) / tot).toInt().coerceIn(2, maxDlPct) else 25
                                     mainHandler.post {
-                                        onProgress(p, "Downloading delta: ${formatSize(dl)} / ${formatSize(tot)}")
+                                        onProgress(p, "${formatSize(dl)} / ${formatSize(tot)} • $p%")
                                     }
                                 }
                             }
+                            fos.flush()
                         }
                     }
-                    c.disconnect()
+                    try { c.disconnect() } catch (_: Throwable) {}
+                    activeConn = null
                     conn = null
+                }
 
-                    // 2. Stitch ~2-4 MB delta + ~90 MB unchanged local libs from installed APK
-                    mainHandler.post { onProgress(76, "Stitching unchanged local libraries...") }
+                if (cancelRequested || myGen != sessionGen.get()) {
+                    try { outApk.delete(); tmpDelta.delete(); stateFile.delete() } catch (_: Throwable) {}
+                    if (cancelRequested) mainHandler.post { onDone(false, "Cancelled") }
+                    return@execute
+                }
+                if (pauseRequested) {
+                    val p = if (tot > 0L) ((dl * maxDlPct.toLong()) / tot).toInt().coerceIn(2, maxDlPct) else 25
+                    mainHandler.post {
+                        if (onPaused != null) onPaused(p, dl, tot) else onDone(false, "Paused")
+                    }
+                    return@execute
+                }
+
+                if (useDelta) {
+                    mainHandler.post { onProgress(76, "Preparing update package...") }
                     val installedApk = File(appCtx.applicationInfo.sourceDir)
                     val libIndex = readZipLibIndex(installedApk)
                     val outDigest = MessageDigest.getInstance("SHA-256")
@@ -346,6 +464,11 @@ object DeltaApkUpdater {
                             DigestOutputStream(FileOutputStream(outApk), outDigest).use { dos ->
                                 val ioBuf = ByteArray(64 * 1024)
                                 for (i in 0 until recCount) {
+                                    if (cancelRequested || myGen != sessionGen.get()) {
+                                        try { outApk.delete(); tmpDelta.delete(); stateFile.delete() } catch (_: Throwable) {}
+                                        if (cancelRequested) mainHandler.post { onDone(false, "Cancelled") }
+                                        return@execute
+                                    }
                                     val op = dis.readUnsignedByte()
                                     if (op == 1) {
                                         var rem = dis.readInt()
@@ -360,18 +483,18 @@ object DeltaApkUpdater {
                                         val nameBytes = ByteArray(nameLen)
                                         dis.readFully(nameBytes)
                                         val entryName = String(nameBytes, Charsets.UTF_8)
-                                        val expectedSize = dis.readInt()
+                                        val expectedEntrySize = dis.readInt()
                                         val expectedHash = ByteArray(32)
                                         dis.readFully(expectedHash)
 
                                         val loc = libIndex[entryName]
-                                            ?: throw IllegalStateException("Local library changed ($entryName) — tap Full APK")
-                                        if (loc.second != expectedSize) {
+                                            ?: throw IllegalStateException("Local library changed ($entryName)")
+                                        if (loc.second != expectedEntrySize) {
                                             throw IllegalStateException("Local library size changed ($entryName)")
                                         }
                                         raf.seek(loc.first)
                                         val entryMd = MessageDigest.getInstance("SHA-256")
-                                        var rem = expectedSize
+                                        var rem = expectedEntrySize
                                         while (rem > 0) {
                                             val r = raf.read(ioBuf, 0, minOf(ioBuf.size, rem))
                                             if (r <= 0) throw IllegalStateException("Unexpected EOF reading local APK")
@@ -387,7 +510,7 @@ object DeltaApkUpdater {
                                     }
                                     if (recCount > 0 && i % 2 == 0) {
                                         val pct = 76 + ((i + 1) * 20) / recCount
-                                        mainHandler.post { onProgress(pct.coerceIn(76, 96), "Building updated APK ($pct%)...") }
+                                        mainHandler.post { onProgress(pct.coerceIn(76, 96), "Building update ($pct%)...") }
                                     }
                                 }
                             }
@@ -395,56 +518,37 @@ object DeltaApkUpdater {
                     }
                     try { tmpDelta.delete() } catch (_: Throwable) {}
 
-                    // 3. Verify 100% bit-exact SHA-256 before launching Android Installer
                     val actualSha = bytesToHex(outDigest.digest())
                     if (manifest.targetSha256.isNotBlank() && !actualSha.equals(manifest.targetSha256, ignoreCase = true)) {
-                        try { outApk.delete() } catch (_: Throwable) {}
-                        mainHandler.post { onDone(false, "SHA-256 verification failed — tap Full APK") }
+                        try { outApk.delete(); stateFile.delete() } catch (_: Throwable) {}
+                        mainHandler.post { onDone(false, "SHA-256 verification failed") }
                         return@execute
-                    }
-                } else {
-                    // Full APK fallback download
-                    mainHandler.post { onProgress(2, "Downloading Full APK (${formatSize(manifest.fullApkSize)})...") }
-                    val c = openFollowingRedirects(manifest.fullApkUrl, connectMs = 10000, readMs = 30000)
-                    conn = c
-                    if (c.responseCode !in 200..299) {
-                        mainHandler.post { onDone(false, "APK download HTTP ${c.responseCode}") }
-                        return@execute
-                    }
-                    val tot = if (c.contentLengthLong > 0L) c.contentLengthLong else manifest.fullApkSize
-                    var dl = 0L
-                    var lastEmit = 0L
-                    val buf = ByteArray(64 * 1024)
-                    FileOutputStream(outApk).use { fos ->
-                        c.inputStream.use { inp ->
-                            while (true) {
-                                val r = inp.read(buf)
-                                if (r <= 0) break
-                                fos.write(buf, 0, r)
-                                dl += r
-                                val now = System.currentTimeMillis()
-                                if (now - lastEmit > 200L) {
-                                    lastEmit = now
-                                    val p = if (tot > 0L) ((dl * 96L) / tot).toInt().coerceIn(2, 96) else 30
-                                    mainHandler.post {
-                                        onProgress(p, "Downloading APK: ${formatSize(dl)} / ${formatSize(tot)}")
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
 
+                try { stateFile.delete() } catch (_: Throwable) {}
                 mainHandler.post {
-                    onProgress(100, "Verified ✓ Opening Android Installer...")
+                    onProgress(100, "Verified ✓ Opening installer...")
                     installApkFile(ctx, outApk)
                     onDone(true, null)
                 }
             } catch (t: Throwable) {
-                try { outApk.delete(); tmpDelta.delete() } catch (_: Throwable) {}
-                mainHandler.post { onDone(false, t.message ?: t.javaClass.simpleName) }
+                if (pauseRequested && !cancelRequested && myGen == sessionGen.get()) {
+                    val savedLen = try { if (targetFile.exists()) targetFile.length() else dl } catch (_: Throwable) { dl }
+                    val p = if (tot > 0L) ((savedLen * maxDlPct.toLong()) / tot).toInt().coerceIn(2, maxDlPct) else 25
+                    mainHandler.post {
+                        if (onPaused != null) onPaused(p, savedLen, tot) else onDone(false, "Paused")
+                    }
+                } else if (cancelRequested || myGen != sessionGen.get()) {
+                    try { outApk.delete(); tmpDelta.delete(); stateFile.delete() } catch (_: Throwable) {}
+                    if (cancelRequested) mainHandler.post { onDone(false, "Cancelled") }
+                } else {
+                    try { outApk.delete(); tmpDelta.delete(); stateFile.delete() } catch (_: Throwable) {}
+                    mainHandler.post { onDone(false, t.message ?: t.javaClass.simpleName) }
+                }
             } finally {
-                conn?.disconnect()
+                activeConn = null
+                try { conn?.disconnect() } catch (_: Throwable) {}
             }
         }
     }
