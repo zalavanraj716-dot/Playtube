@@ -1718,19 +1718,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshLiveSearch(query: String) {
-        val _trimmedHistQ = query.trim()
-        if (_trimmedHistQ.isEmpty()) {
-            renderSavedSearchHistory()
-            return
-        }
         val q = query.trim()
         suggestRunnable?.let { mainHandler.removeCallbacks(it) }
         previewRunnable?.let { mainHandler.removeCallbacks(it) }
         if (q.isEmpty()) {
-            searchSuggestionsBox.removeAllViews()
+            ++liveSearchPreviewReqId
             searchPreviewLabel.visibility = View.GONE
             searchPreviewShimmer.visibility = View.GONE
             searchPreviewAdapter.submit(emptyList())
+            renderSavedSearchHistory()
             return
         }
         val rSugg = Runnable {

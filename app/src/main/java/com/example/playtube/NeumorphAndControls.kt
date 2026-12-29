@@ -652,7 +652,7 @@ class NativeVideoControlsOverlay(
         val centerRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { topMargin = dp(12); marginStart = dp(14) }
         }
         fun makeCircleBg(alphaHex: String = "#8A141924", strokeHex: String = "#28FFFFFF") = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -977,8 +977,14 @@ class NativeVideoControlsOverlay(
     private fun showGesturePill(label: String, tx: Float, ty: Float) {
         handler.removeCallbacks(hideGesturePillRunnable)
         gesturePill.text = label
+        (gesturePill.layoutParams as? LayoutParams)?.let { lp ->
+            lp.gravity = Gravity.TOP or Gravity.START
+            lp.topMargin = dp(12)
+            lp.marginStart = dp(14)
+            gesturePill.layoutParams = lp
+        }
         gesturePill.translationX = 0f
-        gesturePill.translationY = ty
+        gesturePill.translationY = 0f
         gesturePill.animate().cancel()
         gesturePill.visibility = View.VISIBLE
         gesturePill.alpha = 1f
