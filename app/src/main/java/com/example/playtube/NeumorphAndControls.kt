@@ -558,7 +558,7 @@ class NativeVideoControlsOverlay(
         val centerRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { topMargin = dp(12); marginStart = dp(14) }
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         }
         fun makeCircleBg(alphaHex: String = "#8A141924", strokeHex: String = "#28FFFFFF") = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -730,7 +730,7 @@ class NativeVideoControlsOverlay(
             }
             visibility = View.GONE
             alpha = 0f
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { topMargin = dp(12); marginStart = dp(14) }
         }
 
         // Top 2x Speed Pill (YouTube Hold-for-2x gesture)
