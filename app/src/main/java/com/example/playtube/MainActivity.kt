@@ -1,4 +1,5 @@
 package com.example.playtube
+import androidx.core.view.ViewCompat
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -1411,8 +1412,10 @@ class MainActivity : AppCompatActivity() {
     private fun applyTheme() {
         val p = AppTheme.of(this)
         if (!inAnyFullscreen() && !isCurrentlyInPip()) {
-            window.statusBarColor = p.bg
-            window.navigationBarColor = p.bg
+            val musicEdge = isMusicMode && !isHiddenBgAudio && !isPopupMode &&
+                ::musicModeView.isInitialized && musicModeView.visibility == View.VISIBLE
+            window.statusBarColor = if (musicEdge) Color.TRANSPARENT else p.bg
+            window.navigationBarColor = if (musicEdge) Color.TRANSPARENT else p.bg
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !p.isDark
                 isAppearanceLightNavigationBars = !p.isDark
@@ -3313,6 +3316,9 @@ private fun openSearchOverlay() {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         playerContainer.addView(musicModeView)
+        musicModeView.onMusicOverlayVisibilityChanged = { visible ->
+            applyFullscreenCutout(inAnyFullscreen() && !visible)
+        }
 
         // Fullscreen Touch Lock Controls (YouTube Screen Lock feature)
         btnFsLock = ImageView(this).apply {
@@ -4246,16 +4252,31 @@ private fun openSearchOverlay() {
     }
 
     private fun applyFullscreenCutout(enable: Boolean) {
-        WindowCompat.setDecorFitsSystemWindows(window, !enable)
+        val musicEdgeToEdge = !enable && isMusicMode && !isHiddenBgAudio && !isPopupMode &&
+            !isCurrentlyInPip() && ::musicModeView.isInitialized && musicModeView.visibility == View.VISIBLE
+        val edgeToEdge = enable || musicEdgeToEdge
+        WindowCompat.setDecorFitsSystemWindows(window, !edgeToEdge)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = if (enable) {
+                layoutInDisplayCutoutMode = if (edgeToEdge) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                     else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 } else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
             }
         }
         val isDark = AppPrefs.isDarkMode(this)
+        if (musicEdgeToEdge) {
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isStatusBarContrastEnforced = false
+                window.isNavigationBarContrastEnforced = false
+            }
+        } else if (!enable) {
+            val p = AppTheme.of(this)
+            window.statusBarColor = p.bg
+            window.navigationBarColor = p.bg
+        }
         WindowCompat.getInsetsController(window, window.decorView).apply {
             if (enable) {
                 isAppearanceLightStatusBars = false
@@ -4267,6 +4288,9 @@ private fun openSearchOverlay() {
                 isAppearanceLightNavigationBars = !isDark
                 show(WindowInsetsCompat.Type.systemBars())
             }
+        }
+        if (musicEdgeToEdge && ::musicModeView.isInitialized) {
+            ViewCompat.requestApplyInsets(musicModeView)
         }
     }
 

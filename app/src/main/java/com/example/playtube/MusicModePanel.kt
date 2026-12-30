@@ -1,4 +1,6 @@
 package com.example.playtube
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.os.Handler
 import android.os.Looper
 
@@ -1866,6 +1868,17 @@ class MusicModeView(
     private var currentTrackKey = ""
     private var lastMorphPlaying: Boolean? = null
     private var lastKnownPlaying: Boolean = false
+    var onMusicOverlayVisibilityChanged: ((Boolean) -> Unit)? = null
+
+    override fun setVisibility(visibility: Int) {
+        val prev = this.visibility
+        super.setVisibility(visibility)
+        if (prev != visibility) {
+            val vis = (visibility == View.VISIBLE)
+            onMusicOverlayVisibilityChanged?.invoke(vis)
+            if (vis) ViewCompat.requestApplyInsets(this)
+        }
+    }
 
     init {
         isClickable = true
@@ -1886,10 +1899,23 @@ class MusicModeView(
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        grabHandle = View(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply { bottomMargin = dp(8) }
+        ViewCompat.setOnApplyWindowInsetsListener(outerCol) { v, insets ->
+            val sys = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(
+                dp(18) + sys.left,
+                sys.top + dp(10),
+                dp(18) + sys.right,
+                sys.bottom + dp(14)
+            )
+            insets
         }
-        outerCol.addView(grabHandle)
+
+        grabHandle = View(ctx).apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(0, 0)
+        }
 
         val topBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
