@@ -161,7 +161,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var playerContainer: PlayerHostLayout
     private lateinit var playerWebView: WebView
-    private lateinit var playerPulseLoader: VideoPulseLoaderView
+    private lateinit var playerPulseLoader: LiquidGlassVideoLoaderView
     private lateinit var watchDetailsPanel: FrameLayout
     private lateinit var watchHeaderBox: LinearLayout
     private var watchHeaderVisible = true
@@ -3145,7 +3145,7 @@ private fun openSearchOverlay() {
         }
         playerContainer.addView(nativeVideoControls)
 
-        playerPulseLoader = VideoPulseLoaderView(this).apply {
+        playerPulseLoader = LiquidGlassVideoLoaderView(this).apply {
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
@@ -3810,6 +3810,7 @@ private fun openSearchOverlay() {
 
         if (!inPipNow && customFullscreenView != null) exitLegacyCustomFullscreen()
         capturedStreamUrls.clear()
+        val wasPlayerAlreadyOpen = playerContainer.visibility == View.VISIBLE && !isPopupMode && !isHiddenBgAudio
         isPlayerVisible = true
         isPopupMode = false
         isPopupDocked = false
@@ -3839,7 +3840,8 @@ private fun openSearchOverlay() {
             watchRelatedAdapter.submit(emptyList())
             if (targetVid.length == 11) {
                 if (item != null) FeedPersonalizer.recordWatch(this, item.title, item.channel)
-                PlayBridge.update(targetVid, item?.title.orEmpty().ifBlank { "PlayTube" }, item?.channel.orEmpty().ifBlank { "YouTube" }, true, 0L, 0L)
+                val initDur = parseDurationLabelMs(item?.duration)
+                PlayBridge.update(targetVid, item?.title.orEmpty().ifBlank { "PlayTube" }, item?.channel.orEmpty().ifBlank { "YouTube" }, true, 0L, initDur)
                 loadWatchRelated(targetVid, currentWatchTitle)
             }
         } else {
@@ -3886,13 +3888,18 @@ private fun openSearchOverlay() {
         refreshMusicAndActionUi()
 
         if (!isMusicMode) showPulseLoader(inShorts)
-        playerContainer.alpha = 0.2f; playerContainer.translationY = dp(100).toFloat()
         playerContainer.visibility = View.VISIBLE
         playerContainer.elevation = dp(14).toFloat()
         playerContainer.bringToFront()
         if (isMusicMode) musicModeView.bringToFront()
         waterRippleOverlay.bringToFront()
-        playerContainer.animate().alpha(1f).translationY(0f).setDuration(250L).setInterpolator(DecelerateInterpolator(2.1f)).start()
+        if (wasPlayerAlreadyOpen) {
+            playerContainer.alpha = 1f
+            playerContainer.translationY = 0f
+        } else {
+            playerContainer.alpha = 0.2f; playerContainer.translationY = dp(100).toFloat()
+            playerContainer.animate().alpha(1f).translationY(0f).setDuration(250L).setInterpolator(DecelerateInterpolator(2.1f)).start()
+        }
 
         if (!inShorts && !isMusicMode) {
             watchDetailsPanel.animate().cancel()
