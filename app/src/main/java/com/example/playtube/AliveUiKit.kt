@@ -116,7 +116,7 @@ class SquashToggleSwitch(ctx: Context) : View(ctx) {
         if (w <= 0f || h <= 0f) return
         val isDark = AppTheme.of(context).isDark
         val offCol = if (isDark) Color.parseColor("#30FFFFFF") else Color.parseColor("#D6DDE8")
-        val onCol = Color.parseColor("#6366F1")
+        val onCol = Color.parseColor("#34C759")
 
         trackPaint.color = blend(offCol, onCol, pos.coerceIn(0f, 1f))
         rect.set(dpF(1f), dpF(1f), w - dpF(1f), h - dpF(1f))

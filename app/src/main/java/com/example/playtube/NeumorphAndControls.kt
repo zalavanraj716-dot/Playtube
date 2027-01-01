@@ -118,7 +118,7 @@ object NeumorphStyle {
     fun applyPopupBlur(ctx: Context, win: Window?, bottomSheet: Boolean = false) {
         if (win == null) return
         val isDark = AppTheme.of(ctx).isDark
-        val winBlurPx = AppTheme.dp(ctx, 22).coerceIn(22, 46)
+        val winBlurPx = AppTheme.dp(ctx, 14).coerceIn(14, 28)
         try {
             win.setBackgroundDrawableResource(android.R.color.transparent)
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
@@ -141,26 +141,26 @@ object NeumorphStyle {
             target.animate().cancel()
             target.alpha = 0f
             if (isSheet) {
-                target.translationY = AppTheme.dp(ctx, 36).toFloat()
-                target.scaleX = 0.96f
-                target.scaleY = 0.96f
+                target.translationY = AppTheme.dp(ctx, 32).toFloat()
+                target.scaleX = 0.98f
+                target.scaleY = 0.98f
                 target.animate()
                     .alpha(1f)
                     .translationY(0f)
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(270L)
-                    .setInterpolator(OvershootInterpolator(0.65f))
+                    .setDuration(250L)
+                    .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
                     .start()
             } else {
-                target.scaleX = 0.89f
-                target.scaleY = 0.89f
+                target.scaleX = 0.91f
+                target.scaleY = 0.91f
                 target.animate()
                     .alpha(1f)
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(235L)
-                    .setInterpolator(OvershootInterpolator(0.95f))
+                    .setDuration(220L)
+                    .setInterpolator(OvershootInterpolator(0.75f))
                     .start()
             }
         }
@@ -179,7 +179,7 @@ object NeumorphStyle {
             val cnt = (popupBlurRefs[act] ?: 0) + 1
             popupBlurRefs[act] = cnt
             if (cnt == 1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val r = AppTheme.dp(ctx, 13).toFloat().coerceIn(16f, 32f)
+                val r = AppTheme.dp(ctx, 9).toFloat().coerceIn(10f, 20f)
                 try {
                     content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
                 } catch (_: Throwable) {}
@@ -836,7 +836,9 @@ class NativeVideoControlsOverlay(
                     val topGuardPx = if (inFs) maxOf(dp(72).toFloat(), height * 0.20f) else 0f
                     ignoreDownSwipeFromTop = inFs && (ev.y < topGuardPx || ev.rawY < topGuardPx)
                     handler.removeCallbacks(hold2xRunnable)
-                    handler.postDelayed(hold2xRunnable, 380L)
+                    if (!ignoreDownSwipeFromTop) {
+                        handler.postDelayed(hold2xRunnable, 380L)
+                    }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -889,8 +891,13 @@ class NativeVideoControlsOverlay(
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val wasTopEdge = ignoreDownSwipeFromTop
                     ignoreDownSwipeFromTop = false
                     handler.removeCallbacks(hold2xRunnable)
+                    if (wasTopEdge && abs(ev.y - downY) > dp(12)) {
+                        gestureMode = 0
+                        return@setOnTouchListener true
+                    }
                     if (gestureMode == 4) {
                         cancelHold2x()
                         gestureMode = 0

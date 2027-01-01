@@ -267,7 +267,7 @@ object AppPermissionsManager {
             setPadding(dp(14), dp(11), dp(14), dp(11))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#5B63F6"), Color.parseColor("#8B5CF6"))
+                intArrayOf(Color.parseColor("#0A84FF"), Color.parseColor("#5E5CE6"))
             ).apply { cornerRadius = dp(16).toFloat() }
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f)
             AppTheme.attachBounce(this)

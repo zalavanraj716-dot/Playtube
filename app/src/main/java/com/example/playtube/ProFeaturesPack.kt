@@ -526,7 +526,7 @@ object BatchDownloadSheet {
             setTextColor(if (primary) Color.WHITE else accent)
             setPadding(dp(8), dp(10), dp(8), dp(10))
             background = if (primary) {
-                GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#5B63F6"), Color.parseColor("#8B5CF6"))).apply {
+                GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#0A84FF"), Color.parseColor("#5E5CE6"))).apply {
                     cornerRadius = dp(14).toFloat()
                 }
             } else {

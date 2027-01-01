@@ -180,7 +180,7 @@ class DownloadCircleBadgeView(ctx: Context) : View(ctx) {
             failed -> Color.parseColor("#EF4444")
             paused -> Color.parseColor("#F59E0B")
             done -> Color.parseColor("#10B981")
-            else -> Color.parseColor("#5B63F6")
+            else -> Color.parseColor("#0A84FF")
         }
         val angle = if (done) 360f else (360f * percent / 100f).coerceAtLeast(10f)
         canvas.drawArc(rect, -90f, angle, false, arcPaint)
@@ -1193,7 +1193,7 @@ class DownloadHubPanelView(
             Color.WHITE,
             GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#5B63F6"), Color.parseColor("#8B5CF6"))
+                intArrayOf(Color.parseColor("#0A84FF"), Color.parseColor("#5E5CE6"))
             ).apply { cornerRadius = dp(14).toFloat() }
         )
         refreshDownloads()

@@ -1365,7 +1365,7 @@ class LocalMusicPanelView(
             ItemTouchHelper.END
         ) {
             private val swipeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#5B63F6")
+                color = Color.parseColor("#0A84FF")
                 style = Paint.Style.FILL
             }
             private val swipeTxtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1848,14 +1848,14 @@ class LocalMusicPanelView(
         if (!::subTabBar.isInitialized) return
         subTabBar.background = NeumorphStyle.inset(dp(15).toFloat(), p.isDark)
         fun style(tv: TextView, sel: Boolean) {
-            tv.setTextColor(if (sel) Color.parseColor("#6366F1") else p.textSecondary)
+            tv.setTextColor(if (sel) NeumorphStyle.accentColor(p.isDark) else p.textSecondary)
             tv.background = if (sel) NeumorphStyle.raised(dp(12).toFloat(), p.isDark) else null
         }
         style(tabSongsBtn, musicSubTab == "songs")
         style(tabFoldersBtn, musicSubTab == "folders")
         style(tabFavsBtn, musicSubTab == "favs")
         btnPlayAll.background = NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
-        btnPlayAll.setTextColor(Color.parseColor("#6366F1"))
+        btnPlayAll.setTextColor(NeumorphStyle.accentColor(p.isDark))
         btnShuffleAll.background = NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
         btnShuffleAll.setTextColor(p.textPrimary)
         btnSortMode.background = NeumorphStyle.raised(dp(15).toFloat(), p.isDark)
@@ -1886,7 +1886,7 @@ class LocalMusicPanelView(
             Color.WHITE,
             GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#FF3B5C"), Color.parseColor("#6366F1"))
+                intArrayOf(Color.parseColor("#FF375F"), Color.parseColor("#0A84FF"))
             ).apply { cornerRadius = dp(15).toFloat() }
         )
         btnShufflePill.update(

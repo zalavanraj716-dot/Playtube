@@ -280,7 +280,7 @@ class TempUpdateBadgeButton(ctx: Context) : FrameLayout(ctx) {
             visibility = View.GONE
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#5B63F6"))
+                setColor(Color.parseColor("#0A84FF"))
                 setStroke(dp(1), Color.WHITE)
             }
             layoutParams = LayoutParams(dp(8), dp(8), Gravity.TOP or Gravity.END).apply {

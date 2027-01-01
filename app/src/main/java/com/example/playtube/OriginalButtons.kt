@@ -369,14 +369,10 @@ object OriginalButtonEngine {
             canvas.save()
             canvas.translate(b.left.toFloat(), b.top.toFloat())
 
-            // 1. Minimal airy iOS drop shadow (zero heavy neumorphic bevels)
-            if (kind != SurfaceKind.INSET && kind != SurfaceKind.GLASS_SHEET) {
-                val off = if (pressed) dpF(0.3f) else dpF(0.85f)
-                shadowPaint.color = when (kind) {
-                    SurfaceKind.OVERLAY_CIRCLE -> Color.parseColor("#2C000000")
-                    SurfaceKind.ACCENT_PRIMARY -> withAlpha(accentColor, if (isDark) 50 else 44)
-                    else -> if (isDark) Color.parseColor("#28000000") else Color.parseColor("#14000000")
-                }
+            // 1. Keep translucent glass crystal-clear (shadow fill only on opaque ACCENT_PRIMARY)
+            if (kind == SurfaceKind.ACCENT_PRIMARY) {
+                val off = if (pressed) dpF(0.3f) else dpF(1.0f)
+                shadowPaint.color = withAlpha(accentColor, if (isDark) 54 else 46)
                 tmpRect.set(pad, pad + off, w - pad, h - pad + off)
                 drawShape(canvas, tmpRect, radiusPx, shadowPaint)
             }
@@ -423,6 +419,8 @@ object OriginalButtonEngine {
         override fun setAlpha(alpha: Int) {
             bodyPaint.alpha = alpha
             borderPaint.alpha = alpha
+            sheenPaint.alpha = alpha
+            pressPaint.alpha = alpha
             invalidateSelf()
         }
 

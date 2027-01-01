@@ -954,7 +954,7 @@ class MainActivity : AppCompatActivity() {
 
         swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            setColorSchemeColors(Color.parseColor("#5B63F6"), Color.parseColor("#FF3B5C"), Color.parseColor("#10B981"))
+            setColorSchemeColors(Color.parseColor("#0A84FF"), Color.parseColor("#FF375F"), Color.parseColor("#34C759"))
             setSlingshotDistance(dp(84))
             setDistanceToTriggerSync(dp(64))
         }
@@ -1539,16 +1539,8 @@ class MainActivity : AppCompatActivity() {
         val musicActive = (tab == "music")
         val dlActive = (tab == "download")
 
-        fun activeCapsule(): Drawable = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            if (p.isDark) intArrayOf(Color.parseColor("#30FFFFFF"), Color.parseColor("#188AB8FF"))
-            else intArrayOf(Color.parseColor("#226366F1"), Color.parseColor("#1438BDF8"))
-        ).apply {
-            cornerRadius = dp(24).toFloat()
-            setStroke(dp(1), if (p.isDark) Color.parseColor("#38FFFFFF") else Color.parseColor("#286366F1"))
-        }
-        val activeCol = if (p.isDark) Color.WHITE else Color.parseColor("#12182B")
-        val mutedCol = if (p.isDark) Color.parseColor("#8E96B0") else Color.parseColor("#6B748C")
+        val activeCol = if (p.isDark) Color.WHITE else Color.parseColor("#007AFF")
+        val mutedCol = if (p.isDark) Color.parseColor("#8E8E93") else Color.parseColor("#8E8E93")
 
         if (::navHomeTab.isInitialized) {
             navHomeTab.background = null
@@ -1574,8 +1566,8 @@ class MainActivity : AppCompatActivity() {
         if (animate) {
             val popIcon = when { musicActive -> navMusicIcon; dlActive -> navDownloadIcon; else -> navHomeIcon }
             popIcon.animate().cancel()
-            popIcon.scaleX = 0.78f; popIcon.scaleY = 0.78f
-            popIcon.animate().scaleX(1f).scaleY(1f).setDuration(240L).setInterpolator(OvershootInterpolator(2.0f)).start()
+            popIcon.scaleX = 0.86f; popIcon.scaleY = 0.86f
+            popIcon.animate().scaleX(1f).scaleY(1f).setDuration(210L).setInterpolator(OvershootInterpolator(1.35f)).start()
         }
     }
 
@@ -1925,8 +1917,8 @@ private fun openSearchOverlay() {
             }
             if (animate && selected) {
                 tv.animate().cancel()
-                tv.scaleX = 0.88f; tv.scaleY = 0.88f
-                tv.animate().scaleX(1f).scaleY(1f).setDuration(220L).setInterpolator(OvershootInterpolator(1.7f)).start()
+                tv.scaleX = 0.92f; tv.scaleY = 0.92f
+                tv.animate().scaleX(1f).scaleY(1f).setDuration(190L).setInterpolator(OvershootInterpolator(1.2f)).start()
             }
         }
     }
@@ -3397,7 +3389,7 @@ private fun openSearchOverlay() {
         fun makeGlassPopupBtn(icon: Drawable, gravity: Int, onClick: () -> Unit): ImageView =
             ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER; setImageDrawable(icon)
-                background = PremiumGlass.oval(Color.parseColor("#C2262838"), Color.parseColor("#C212121A"), Color.parseColor("#66FFFFFF"), dp(1), true)
+                background = PremiumGlass.oval(Color.parseColor("#7A1A1D28"), Color.parseColor("#6610121A"), Color.parseColor("#4DFFFFFF"), dp(1), true)
                 layoutParams = FrameLayout.LayoutParams(dp(28), dp(28), gravity).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
                 AppTheme.attachBounce(this); setOnClickListener { onClick() }
             }
@@ -3412,7 +3404,7 @@ private fun openSearchOverlay() {
             layoutParams = FrameLayout.LayoutParams(dp(28), dp(28), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(6), dp(6), dp(6), dp(8)) }
         }
         val progressTrack = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#55FFFFFF"))
+            setBackgroundColor(Color.parseColor("#38FFFFFF"))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM)
         }
         popupProgressFill = View(this).apply {
