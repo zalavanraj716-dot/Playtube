@@ -118,12 +118,12 @@ object NeumorphStyle {
     fun applyPopupBlur(ctx: Context, win: Window?, bottomSheet: Boolean = false) {
         if (win == null) return
         val isDark = AppTheme.of(ctx).isDark
-        val winBlurPx = AppTheme.dp(ctx, 14).coerceIn(14, 28)
+        val winBlurPx = AppTheme.dp(ctx, 20).coerceIn(18, 34)
         try {
             win.setBackgroundDrawableResource(android.R.color.transparent)
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             val lp = win.attributes
-            lp.dimAmount = if (isDark) 0.28f else 0.14f
+            lp.dimAmount = if (isDark) 0.20f else 0.08f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 lp.blurBehindRadius = winBlurPx
@@ -179,7 +179,7 @@ object NeumorphStyle {
             val cnt = (popupBlurRefs[act] ?: 0) + 1
             popupBlurRefs[act] = cnt
             if (cnt == 1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val r = AppTheme.dp(ctx, 9).toFloat().coerceIn(10f, 20f)
+                val r = AppTheme.dp(ctx, 13).toFloat().coerceIn(14f, 26f)
                 try {
                     content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
                 } catch (_: Throwable) {}

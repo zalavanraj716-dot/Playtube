@@ -1421,12 +1421,16 @@ class MainActivity : AppCompatActivity() {
                 isAppearanceLightNavigationBars = !p.isDark
             }
         }
-        rootContainer.setBackgroundColor(if (isCurrentlyInPip()) Color.BLACK else p.bg)
+        if (isCurrentlyInPip()) {
+            rootContainer.setBackgroundColor(Color.BLACK)
+        } else {
+            rootContainer.background = AppTheme.backdrop(p.isDark)
+        }
         val headerBg = if (isLandscapeNow()) {
-            Color.argb(215, Color.red(p.bg), Color.green(p.bg), Color.blue(p.bg))
-        } else p.bg
+            Color.argb(145, Color.red(p.bg), Color.green(p.bg), Color.blue(p.bg))
+        } else Color.TRANSPARENT
         browseHeaderBox.setBackgroundColor(headerBg)
-        topBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
+        topBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(26).toFloat(), dp(1), p.isDark)
         topTitle.setTextColor(p.textPrimary)
         btnNowPlayingBg.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#CCFF375F"), Color.parseColor("#CC5E5CE6"))).apply { shape = GradientDrawable.OVAL; setStroke(dp(1), Color.parseColor("#66FFFFFF")) }
         btnNowPlayingBg.setImageDrawable(UiIcons.musicNote(dp(18), Color.WHITE))
@@ -1447,9 +1451,9 @@ class MainActivity : AppCompatActivity() {
         swipeRefresh.setProgressBackgroundColorSchemeColor(if (p.isDark) Color.parseColor("#20202C") else Color.WHITE)
         statusLabel.setTextColor(p.textSecondary)
         bottomPill.background = if (p.isDark) {
-            PremiumGlass.rect(Color.parseColor("#A81A1D28"), Color.parseColor("#9610121B"), Color.parseColor("#3AFFFFFF"), dp(30).toFloat(), dp(1), true)
+            PremiumGlass.rect(Color.parseColor("#7E151926"), Color.parseColor("#680E111C"), Color.parseColor("#48FFFFFF"), dp(32).toFloat(), dp(1), true)
         } else {
-            PremiumGlass.rect(Color.parseColor("#C8FFFFFF"), Color.parseColor("#B2F3F5FA"), Color.parseColor("#B8FFFFFF"), dp(30).toFloat(), dp(1), false)
+            PremiumGlass.rect(Color.parseColor("#A6FFFFFF"), Color.parseColor("#88F2F6FE"), Color.parseColor("#D8FFFFFF"), dp(32).toFloat(), dp(1), false)
         }
 
         feedShimmer.isDarkTheme = p.isDark
@@ -1466,8 +1470,8 @@ class MainActivity : AppCompatActivity() {
         btnSearchGo.setImageDrawable(AppIcons.search(dp(19), p.textPrimary))
         searchPreviewLabel.setTextColor(p.textSecondary)
 
-        watchDetailsPanel.setBackgroundColor(p.bg)
-        watchHeaderBox.setBackgroundColor(p.bg)
+        watchDetailsPanel.background = AppTheme.backdrop(p.isDark)
+        watchHeaderBox.setBackgroundColor(Color.TRANSPARENT)
         watchAmbientGlow.visibility = if (p.isDark) View.VISIBLE else View.GONE
         watchAmbientGlow.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1506,9 +1510,9 @@ class MainActivity : AppCompatActivity() {
             )
         )
         localMiniBar.background = if (p.isDark) {
-            PremiumGlass.rect(Color.parseColor("#B01C202E"), Color.parseColor("#9C121520"), Color.parseColor("#3EFFFFFF"), dp(24).toFloat(), dp(1), true)
+            PremiumGlass.rect(Color.parseColor("#86161B2A"), Color.parseColor("#700E121E"), Color.parseColor("#4AFFFFFF"), dp(26).toFloat(), dp(1), true)
         } else {
-            PremiumGlass.rect(Color.parseColor("#CCFFFFFF"), Color.parseColor("#B5F4F6FB"), Color.parseColor("#B8FFFFFF"), dp(24).toFloat(), dp(1), false)
+            PremiumGlass.rect(Color.parseColor("#AEFFFFFF"), Color.parseColor("#8EF2F6FD"), Color.parseColor("#D8FFFFFF"), dp(26).toFloat(), dp(1), false)
         }
         localMiniTitle.setTextColor(p.textPrimary)
         localMiniArtist.setTextColor(p.textSecondary)

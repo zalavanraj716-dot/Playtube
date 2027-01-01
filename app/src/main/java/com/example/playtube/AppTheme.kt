@@ -3,10 +3,12 @@ package com.example.playtube
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 
 data class GlassPalette(
     val isDark: Boolean,
@@ -37,59 +39,73 @@ data class GlassPalette(
 object AppTheme {
     val dark = GlassPalette(
         isDark = true,
-        bg = Color.parseColor("#0A0C12"),
-        barTop = Color.parseColor("#8F1A1D28"),
-        barBot = Color.parseColor("#7A10121C"),
-        barStroke = Color.parseColor("#34FFFFFF"),
-        cardTop = Color.parseColor("#701A1D28"),
-        cardBot = Color.parseColor("#5E12141E"),
-        cardStroke = Color.parseColor("#24FFFFFF"),
+        bg = Color.parseColor("#080B12"),
+        barTop = Color.parseColor("#78181D2B"),
+        barBot = Color.parseColor("#660E121D"),
+        barStroke = Color.parseColor("#44FFFFFF"),
+        cardTop = Color.parseColor("#62181C2A"),
+        cardBot = Color.parseColor("#5210131E"),
+        cardStroke = Color.parseColor("#32FFFFFF"),
         chipTop = Color.parseColor("#24FFFFFF"),
         chipBot = Color.parseColor("#12FFFFFF"),
-        chipStroke = Color.parseColor("#30FFFFFF"),
+        chipStroke = Color.parseColor("#38FFFFFF"),
         chipSelBg = Color.parseColor("#3D0A84FF"),
         chipSelText = Color.parseColor("#7CC0FF"),
-        iconTop = Color.parseColor("#28FFFFFF"),
-        iconBot = Color.parseColor("#14FFFFFF"),
-        iconStroke = Color.parseColor("#3AFFFFFF"),
-        textPrimary = Color.parseColor("#F5F5F7"),
-        textSecondary = Color.parseColor("#A1A1AA"),
-        textMuted = Color.parseColor("#71717A"),
+        iconTop = Color.parseColor("#26FFFFFF"),
+        iconBot = Color.parseColor("#12FFFFFF"),
+        iconStroke = Color.parseColor("#42FFFFFF"),
+        textPrimary = Color.parseColor("#F5F7FA"),
+        textSecondary = Color.parseColor("#B0B4C0"),
+        textMuted = Color.parseColor("#7A7F8E"),
         inputBg = Color.parseColor("#1CFFFFFF"),
-        sheetBg = Color.parseColor("#A412141E"),
-        avatarBg = Color.parseColor("#222532"),
-        thumbBg = Color.parseColor("#14161E")
+        sheetBg = Color.parseColor("#8E121520"),
+        avatarBg = Color.parseColor("#222636"),
+        thumbBg = Color.parseColor("#12151F")
     )
 
     val light = GlassPalette(
         isDark = false,
-        bg = Color.parseColor("#F2F2F7"),
-        barTop = Color.parseColor("#B8FFFFFF"),
-        barBot = Color.parseColor("#9CF4F6FB"),
-        barStroke = Color.parseColor("#B5FFFFFF"),
-        cardTop = Color.parseColor("#ACFFFFFF"),
-        cardBot = Color.parseColor("#90F5F7FC"),
-        cardStroke = Color.parseColor("#9EFFFFFF"),
-        chipTop = Color.parseColor("#A6FFFFFF"),
-        chipBot = Color.parseColor("#82F3F4F8"),
-        chipStroke = Color.parseColor("#99FFFFFF"),
+        bg = Color.parseColor("#EDF1F9"),
+        barTop = Color.parseColor("#A4FFFFFF"),
+        barBot = Color.parseColor("#84F3F6FC"),
+        barStroke = Color.parseColor("#D6FFFFFF"),
+        cardTop = Color.parseColor("#9CFFFFFF"),
+        cardBot = Color.parseColor("#7EF4F7FD"),
+        cardStroke = Color.parseColor("#C8FFFFFF"),
+        chipTop = Color.parseColor("#98FFFFFF"),
+        chipBot = Color.parseColor("#74F2F5FB"),
+        chipStroke = Color.parseColor("#C4FFFFFF"),
         chipSelBg = Color.parseColor("#24007AFF"),
-        chipSelText = Color.parseColor("#007AFF"),
-        iconTop = Color.parseColor("#B5FFFFFF"),
-        iconBot = Color.parseColor("#8CF3F5FA"),
-        iconStroke = Color.parseColor("#A8FFFFFF"),
-        textPrimary = Color.parseColor("#1C1C1E"),
-        textSecondary = Color.parseColor("#444448"),
-        textMuted = Color.parseColor("#68686E"),
-        inputBg = Color.parseColor("#85FFFFFF"),
-        sheetBg = Color.parseColor("#B6F7F8FC"),
-        avatarBg = Color.parseColor("#E5E5EA"),
-        thumbBg = Color.parseColor("#E5E5EA")
+        chipSelText = Color.parseColor("#0066E5"),
+        iconTop = Color.parseColor("#A2FFFFFF"),
+        iconBot = Color.parseColor("#7AF2F5FC"),
+        iconStroke = Color.parseColor("#D0FFFFFF"),
+        textPrimary = Color.parseColor("#12141A"),
+        textSecondary = Color.parseColor("#42454E"),
+        textMuted = Color.parseColor("#6A6E7A"),
+        inputBg = Color.parseColor("#78FFFFFF"),
+        sheetBg = Color.parseColor("#9EF7F9FE"),
+        avatarBg = Color.parseColor("#DFE5F2"),
+        thumbBg = Color.parseColor("#DFE5F2")
     )
 
     fun palette(isDark: Boolean): GlassPalette = if (isDark) dark else light
     fun of(ctx: Context): GlassPalette = palette(AppPrefs.isDarkMode(ctx))
     fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
+
+    // Soft iOS Ambient Mesh-Tinted Glass Backdrop so translucent cards, bars & docks glow with subtle depth
+    fun backdrop(isDark: Boolean): Drawable = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        if (isDark) intArrayOf(
+            Color.parseColor("#0B1020"),
+            Color.parseColor("#080B12"),
+            Color.parseColor("#0E1324")
+        ) else intArrayOf(
+            Color.parseColor("#E8EFFC"),
+            Color.parseColor("#F4F6FB"),
+            Color.parseColor("#EBF0FA")
+        )
+    )
 
     fun glassRect(top: Int, bot: Int, stroke: Int, radiusPx: Float, strokePx: Int = 1): GradientDrawable =
         GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bot)).apply {
@@ -100,13 +116,13 @@ object AppTheme {
     fun glassOval(top: Int, bot: Int, stroke: Int, strokePx: Int = 1): GradientDrawable =
         GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bot)).apply {
             shape = GradientDrawable.OVAL
-            setStroke(strokePx, stroke)
+            setStroke(strokePx.coerceAtMost(2), stroke)
         }
 
     @SuppressLint("ClickableViewAccessibility")
     fun attachBounce(v: View, pressScale: Float = 0.94f) {
         val downInterp = DecelerateInterpolator(1.6f)
-        val upInterp = android.view.animation.OvershootInterpolator(1.15f)
+        val upInterp = OvershootInterpolator(1.15f)
         v.setOnTouchListener { view, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
