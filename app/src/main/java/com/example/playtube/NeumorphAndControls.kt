@@ -390,7 +390,9 @@ class NativeVideoControlsOverlay(
     private val onOpenCast: () -> Unit = {},
     private val onSetSpeed: (Float) -> Unit = {},
     private val onSwipeFullscreen: (Boolean) -> Unit = {},
-    private val onPanDelta: (Float, Float) -> Unit = { _, _ -> }
+    private val onPanDelta: (Float, Float) -> Unit = { _, _ -> },
+    private val onControlsVisibilityChanged: (Boolean) -> Unit = {},
+    private val isFullscreenProvider: () -> Boolean = { false }
 ) : FrameLayout(ctx) {
 
     private data class StoryboardLevel(
@@ -458,6 +460,7 @@ class NativeVideoControlsOverlay(
     private var zoomScaleNow = 1f
     private var gestureMode = 0 // 0=none, 3=verticalSwipe(FS/Popup), 4=speed2x, 5=panZoom
     private var swipeHandled = false
+    private var ignoreDownSwipeFromTop = false
 
     fun setZoomLevel(level: Int, scale: Float = 1f) {
         zoomLevelNow = level.coerceIn(0, 3)
@@ -814,6 +817,9 @@ class NativeVideoControlsOverlay(
                     lastPanY = ev.y
                     gestureMode = 0
                     swipeHandled = false
+                    val inFs = isFullscreenProvider()
+                    val topGuardPx = if (inFs) maxOf(dp(72).toFloat(), height * 0.20f) else 0f
+                    ignoreDownSwipeFromTop = inFs && (ev.y < topGuardPx || ev.rawY < topGuardPx)
                     handler.removeCallbacks(hold2xRunnable)
                     handler.postDelayed(hold2xRunnable, 380L)
                     true
@@ -844,15 +850,31 @@ class NativeVideoControlsOverlay(
                             onPanDelta(stepX, stepY)
                         }
                         3 -> {
-                            if (!swipeHandled && abs(dy) > dp(52)) {
-                                swipeHandled = true
-                                onSwipeFullscreen(dy < 0f)
+                            val enterFs = dy < 0f
+                            if (enterFs) {
+                                if (!swipeHandled && abs(dy) > dp(52)) {
+                                    swipeHandled = true
+                                    onSwipeFullscreen(true)
+                                }
+                            } else {
+                                val inFs = isFullscreenProvider()
+                                if (inFs) {
+                                    val fsDownThresh = maxOf(dp(128).toFloat(), height * 0.32f)
+                                    if (!swipeHandled && !ignoreDownSwipeFromTop && dy > fsDownThresh && dy > abs(dx) * 1.6f) {
+                                        swipeHandled = true
+                                        onSwipeFullscreen(false)
+                                    }
+                                } else if (!swipeHandled && dy > dp(52)) {
+                                    swipeHandled = true
+                                    onSwipeFullscreen(false)
+                                }
                             }
                         }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    ignoreDownSwipeFromTop = false
                     handler.removeCallbacks(hold2xRunnable)
                     if (gestureMode == 4) {
                         cancelHold2x()
@@ -1170,8 +1192,11 @@ class NativeVideoControlsOverlay(
         }
     }
 
+    fun isControlsVisibleNow(): Boolean = controlsVisible
+
     fun setControlsVisible(show: Boolean) {
         controlsVisible = show
+        onControlsVisibilityChanged(show)
         handler.removeCallbacks(autoHideRunnable)
         controlsLayer.animate().cancel()
         miniProgressTrack.visibility = if (show) View.GONE else View.VISIBLE
@@ -1199,6 +1224,7 @@ class NativeVideoControlsOverlay(
     fun showTemporarily() = setControlsVisible(true)
     fun hideImmediately() {
         controlsVisible = false
+        onControlsVisibilityChanged(false)
         userScrubbing = false
         pendingSeekMs = -1L
         cancelHold2x()

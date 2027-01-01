@@ -2343,31 +2343,52 @@ private fun openSearchOverlay() {
         syncNativeVideoControlsLayout()
     }
 
+    private var fsLockEnabled = false
+
+    private fun syncFsLockBtnVisibility(controlsShown: Boolean) {
+        if (!::btnFsLock.isInitialized) return
+        btnFsLock.animate().cancel()
+        val shouldShow = fsLockEnabled && controlsShown && !isFsScreenLocked && isNativeFullscreen && !isMusicMode
+        if (shouldShow) {
+            if (btnFsLock.visibility != View.VISIBLE) {
+                btnFsLock.alpha = 0f
+                btnFsLock.visibility = View.VISIBLE
+            }
+            btnFsLock.bringToFront()
+            btnFsLock.animate().alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
+        } else if (btnFsLock.visibility == View.VISIBLE) {
+            btnFsLock.animate().alpha(0f).setDuration(160L).withEndAction {
+                val stillShown = ::nativeVideoControls.isInitialized && nativeVideoControls.isControlsVisibleNow()
+                if (!fsLockEnabled || isFsScreenLocked || !stillShown) {
+                    btnFsLock.visibility = View.GONE
+                }
+            }.start()
+        } else {
+            btnFsLock.visibility = View.GONE
+        }
+    }
+
     private fun setFsLockUiVisible(show: Boolean) {
         lockDimRunnable?.let { mainHandler.removeCallbacks(it) }
+        fsLockEnabled = show
         if (!show) {
             isFsScreenLocked = false
+            btnFsLock.animate().cancel()
             btnFsLock.visibility = View.GONE
             fsLockShield.visibility = View.GONE
             fsUnlockPill.visibility = View.GONE
             return
         }
-        btnFsLock.alpha = 0.92f
-        btnFsLock.visibility = View.VISIBLE
-        btnFsLock.bringToFront()
-        val r = Runnable {
-            if (btnFsLock.visibility == View.VISIBLE && !isFsScreenLocked) {
-                btnFsLock.animate().alpha(0.28f).setDuration(300L).start()
-            }
-        }
-        lockDimRunnable = r
-        mainHandler.postDelayed(r, 2600L)
+        val controlsShown = ::nativeVideoControls.isInitialized && nativeVideoControls.isControlsVisibleNow()
+        syncFsLockBtnVisibility(controlsShown)
     }
 
     private fun setFsScreenLocked(locked: Boolean) {
         isFsScreenLocked = locked
         if (locked) {
+            btnFsLock.animate().cancel()
             btnFsLock.visibility = View.GONE
+            if (::nativeVideoControls.isInitialized) nativeVideoControls.setControlsVisible(false)
             fsLockShield.visibility = View.VISIBLE
             fsLockShield.bringToFront()
             showFsUnlockHint()
@@ -2375,7 +2396,14 @@ private fun openSearchOverlay() {
         } else {
             fsLockShield.visibility = View.GONE
             fsUnlockPill.visibility = View.GONE
-            if (isNativeFullscreen && !isMusicMode) setFsLockUiVisible(true)
+            if (isNativeFullscreen && !isMusicMode) {
+                fsLockEnabled = true
+                if (::nativeVideoControls.isInitialized) {
+                    nativeVideoControls.showTemporarily()
+                } else {
+                    syncFsLockBtnVisibility(false)
+                }
+            }
         }
     }
 
@@ -2919,13 +2947,15 @@ private fun openSearchOverlay() {
                             val vh = if (inAnyFullscreen() || inLandSplit) v.height else portraitVideoHeight()
                             val inVideoX = if (inLandSplit) (ev.x < landscapeSplitVideoWidth()) else true
                             val localY = ev.y
-                            canSwipe = inVideoX && (localY > dp(46) && localY < (vh - dp(50)))
+                            val topGuard = if (inAnyFullscreen()) maxOf(dp(72), (vh * 0.20f).toInt()) else dp(46)
+                            canSwipe = inVideoX && (localY > topGuard && ev.rawY > topGuard && localY < (vh - dp(50)))
                         }
                         MotionEvent.ACTION_MOVE -> if (canSwipe) {
                             val dy = ev.rawY - downY
                             val dx = abs(ev.rawX - downX)
                             if (inAnyFullscreen()) {
-                                if (!swipedFs && dy > dp(74) && dy > dx * 1.6f) {
+                                val fsDownThresh = maxOf(dp(128), (v.height * 0.32f).toInt())
+                                if (!swipedFs && dy > fsDownThresh && dy > dx * 1.6f) {
                                     swipedFs = true
                                     val cancelEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                                     v.onTouchEvent(cancelEv)
@@ -3043,6 +3073,8 @@ private fun openSearchOverlay() {
                     if (isNativeFullscreen) {
                         toggleNativeFullscreen(false)
                         syncNativeVideoControlsLayout()
+                    } else if (customFullscreenView != null) {
+                        exitLegacyCustomFullscreen()
                     } else if (::btnWatchMinimize.isInitialized) {
                         btnWatchMinimize.performClick()
                     }
@@ -3055,6 +3087,10 @@ private fun openSearchOverlay() {
                     applyNativeVideoTransform()
                 }
             },
+            onControlsVisibilityChanged = { shown ->
+                syncFsLockBtnVisibility(shown)
+            },
+            isFullscreenProvider = { inAnyFullscreen() },
             onToggleFullscreen = {
                 toggleNativeFullscreen(!isNativeFullscreen)
                 syncNativeVideoControlsLayout()
