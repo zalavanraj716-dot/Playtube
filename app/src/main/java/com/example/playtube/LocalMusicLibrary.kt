@@ -552,7 +552,7 @@ object MusicFoldersSheet {
         UiIcons.applyDialogPosition(ctx, dialog.window)
         NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
         dialog.setOnDismissListener { onDismiss() }
-        dialog.show()
+        dialog.showSafe()
         root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
@@ -632,7 +632,7 @@ object LocalQueueSheet {
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
-        dialog.show()
+        dialog.showSafe()
         root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
@@ -1166,12 +1166,12 @@ class LocalMusicPanelView(
     private var sortMode: Int = 0
     private var lastFilteredSongs: List<LocalSong> = emptyList()
     private lateinit var subTabBar: LinearLayout
-    private lateinit var tabSongsBtn: TextView
-    private lateinit var tabFoldersBtn: TextView
-    private lateinit var tabFavsBtn: TextView
-    private lateinit var quickActionRow: LinearLayout
-    private lateinit var btnPlayAll: TextView
-    private lateinit var btnShuffleAll: TextView
+    private var tabSongsBtn: TextView
+    private var tabFoldersBtn: TextView
+    private var tabFavsBtn: TextView
+    private var quickActionRow: LinearLayout
+    private var btnPlayAll: TextView
+    private var btnShuffleAll: TextView
     private lateinit var btnSortMode: TextView
 
     init {
@@ -1352,7 +1352,7 @@ class LocalMusicPanelView(
                 }
             },
             onStartDrag = { vh ->
-                if (filterText.isBlank() && musicSubTab == "songs" && (adapterRef?.itemCount ?: 0) > 1) {
+                if (filterText.isBlank() && musicSubTab == "songs" && adapterRef.itemCount > 1) {
                     ensureCustomOrderForDrag()
                     helperRef.startDrag(vh)
                 }
@@ -1716,7 +1716,7 @@ class LocalMusicPanelView(
                 bRow.addView(bCancel); bRow.addView(bDel); cr.addView(bRow)
                 confirm.setContentView(cr)
                 UiIcons.applyDialogPosition(context, confirm.window)
-                confirm.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
+                confirm.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
             }
         }
         delRow.addView(ImageView(context).apply {
@@ -1732,7 +1732,7 @@ class LocalMusicPanelView(
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(context, dialog.window)
         NeumorphStyle.applyPopupBlur(context, dialog.window, bottomSheet = true)
-        dialog.show()
+        dialog.showSafe()
         root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 

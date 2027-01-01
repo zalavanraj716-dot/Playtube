@@ -235,7 +235,7 @@ object YoutubeStreamExtractor {
 
     // Ultra-lightweight background prefetch: parses WebView streamingData (0 KB!) or ~15KB Innertube JSON
     fun prefetchYouTubeFormats(
-        ctx: Context,
+        @Suppress("UNUSED_PARAMETER") ctx: Context,
         videoId: String,
         hintTitle: String,
         hintArtist: String,
@@ -1977,7 +1977,7 @@ object DownloadSheet {
         UiIcons.applyDialogPosition(ctx, dialog.window)
         NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
         dialog.setOnDismissListener { onDismiss() }
-        dialog.show()
+        dialog.showSafe()
         root.requestFocus()
         root.animate().translationY(0f).alpha(1f).setDuration(235L).setInterpolator(DecelerateInterpolator(2.0f)).start()
         return dialog

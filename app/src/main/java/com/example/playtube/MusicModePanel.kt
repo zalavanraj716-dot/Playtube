@@ -954,7 +954,7 @@ object SoundEffectsEngine {
         virtualizer = null
     }
 
-    private fun ensureReady(ctx: Context, forceCreateEq: Boolean = false) {
+    private fun ensureReady(@Suppress("UNUSED_PARAMETER") ctx: Context, forceCreateEq: Boolean = false) {
         // Never attach LoudnessEnhancer or PresetReverb on session 0 — they cause Android DRC pumping & Pause/Resume volume drop!
         try { loudnessEnhancer?.let { it.setTargetGain(0); it.enabled = false; it.release() } } catch (_: Throwable) {}
         loudnessEnhancer = null
@@ -1495,7 +1495,7 @@ object SoundEffectsEngine {
         dialog.setContentView(scroll)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
-        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
         scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
@@ -1645,7 +1645,7 @@ object FavoritesSheet {
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
-        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
         root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
@@ -1851,7 +1851,7 @@ class MusicModeView(
     private val lyricsContainer: FrameLayout
     private val lyricsView: ObsidianLyricsView
     private lateinit var heartsOverlay: FloatingHeartsOverlay
-    private lateinit var modeToastPill: TextView
+    private var modeToastPill: TextView
     private var lastFavState: Boolean = false
     private var lastFavTrackId: String = ""
     private var favLockUntilMs: Long = 0L
@@ -2029,7 +2029,6 @@ class MusicModeView(
         // Swipe Left/Right on Cover Artwork to Skip Track + Double-Tap Left/Right to Seek -10s/+10s
         run {
             var downX = 0f; var downY = 0f; var draggingH = false
-            var lastTapMs = 0L; var lastTapX = 0f
             val swipeThresh = dp(48).toFloat()
             artFrame.isClickable = true
             artFrame.setOnTouchListener { v, ev ->
@@ -2383,8 +2382,6 @@ class MusicModeView(
         if (lastMorphPlaying == playing) return
         lastMorphPlaying = playing
         val p = AppTheme.of(context)
-        val pal = meshBg.getPaletteColors()
-        val cornerPx = if (playing) dp(21).toFloat() else dp(34).toFloat()
         btnPlayPause.clearColorFilter(); btnPlayPause.imageTintList = null
         btnPlayPause.background = OriginalButtonEngine.accentOval(NeumorphStyle.accentColor(p.isDark), p.isDark)
         PremiumGlass.apply3d(btnPlayPause, 10f, p.isDark)

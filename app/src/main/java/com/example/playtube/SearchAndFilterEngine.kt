@@ -156,13 +156,14 @@ object BlockedContentStore {
         val vids = readSet(ctx, KEY_VIDS)
         val chs = readSet(ctx, KEY_CHANNELS)
         val strict = isStrictCleanEnabled(ctx)
-        return items.filter { item ->
-            if (item.id in vids) return@filter false
+        return items.filter keep@{ item ->
+            if (item.id in vids) return@keep false
+            if (isTopicBlocked(ctx, item)) return@keep false
             val ch = item.channel.trim().lowercase(Locale.US)
-            if (ch.isNotEmpty() && ch in chs) return@filter false
+            if (ch.isNotEmpty() && ch in chs) return@keep false
             if (strict) {
                 val hay = "${item.title} ${item.channel}".lowercase(Locale.US)
-                if (adultKeywords.any { hay.contains(it) }) return@filter false
+                if (adultKeywords.any { hay.contains(it) }) return@keep false
             }
             true
         }
@@ -559,9 +560,9 @@ object IdmTurboDownloader {
         fun isStopped(): Boolean = (cancelFlag?.get() == true || pauseFlag?.get() == true)
         fun stopReason(): String = if (pauseFlag?.get() == true) "Paused" else "Cancelled"
 
-        var totalSize = -1L
+        var totalSize: Long
         var supportsRanges = false
-        var finalUrl = urlStr
+        var finalUrl: String
 
         // Step 1: Probe total size & HTTP Range support
         var probeConn: HttpURLConnection? = null

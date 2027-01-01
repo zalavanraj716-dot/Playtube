@@ -106,7 +106,7 @@ object NeumorphStyle {
     private val popupBlurRefs = WeakHashMap<Activity, Int>()
     private const val TAG_POPUP_BLUR_HOOKED = 0x5074B101
 
-    private fun unwrapActivity(ctx: Context): Activity? {
+    internal fun unwrapActivity(ctx: Context): Activity? {
         var c: Context? = ctx
         while (c is ContextWrapper) {
             if (c is Activity) return c
@@ -223,6 +223,14 @@ object NeumorphStyle {
             (Color.blue(c1) * inv + Color.blue(c2) * f).toInt().coerceIn(0, 255)
         )
     }
+}
+
+fun Dialog.showSafe() {
+    try {
+        val act = NeumorphStyle.unwrapActivity(context)
+        if (act != null && (act.isFinishing || act.isDestroyed)) return
+        show()
+    } catch (_: Throwable) {}
 }
 
 // 2. GPU-Friendly Lightweight Rubber-Band Overscroll (translationY only — zero layout/GPU jank!)
@@ -953,7 +961,7 @@ class NativeVideoControlsOverlay(
         }
     }
 
-    private fun showGesturePill(label: String, tx: Float, ty: Float) {
+    private fun showGesturePill(label: String, tx: Float, @Suppress("UNUSED_PARAMETER") ty: Float) {
         handler.removeCallbacks(hideGesturePillRunnable)
         val isLeft = (tx < -1f) || label.contains("-") || label.contains("«") || label.contains("⏪")
         val isRight = !isLeft && ((tx > 1f) || label.contains("+") || label.contains("»") || label.contains("⏩"))

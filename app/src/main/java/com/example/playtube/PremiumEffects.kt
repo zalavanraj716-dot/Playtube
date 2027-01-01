@@ -50,7 +50,7 @@ object PremiumGlass {
         botColor: Int,
         strokeColor: Int,
         radiusPx: Float,
-        strokePx: Int,
+        @Suppress("UNUSED_PARAMETER") strokePx: Int,
         isDark: Boolean
     ): Drawable = OriginalButtonEngine.glassSurface(topColor, botColor, strokeColor, radiusPx, isOval = false, isDark = isDark)
 
@@ -59,7 +59,7 @@ object PremiumGlass {
         botColor: Int,
         strokeColor: Int,
         radiusPx: Float,
-        strokePx: Int,
+        @Suppress("UNUSED_PARAMETER") strokePx: Int,
         isDark: Boolean
     ): Drawable = OriginalButtonEngine.glassSurface(topColor, botColor, strokeColor, radiusPx, isOval = false, isDark = isDark)
 
@@ -69,7 +69,7 @@ object PremiumGlass {
         topColor: Int,
         botColor: Int,
         strokeColor: Int,
-        strokePx: Int,
+        @Suppress("UNUSED_PARAMETER") strokePx: Int,
         isDark: Boolean
     ): Drawable = OriginalButtonEngine.glassSurface(topColor, botColor, strokeColor, 999f, isOval = true, isDark = isDark)
 

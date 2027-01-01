@@ -71,7 +71,7 @@ object TempPatchManager {
                 val raw = conn.inputStream.bufferedReader().use { it.readText() }
                 val bytes = raw.toByteArray(Charsets.UTF_8).size
                 val obj = JSONObject(raw)
-                val rVer = obj.optInt("version", 0)
+                val rVer = obj.optInt("patchVersion", obj.optInt("version", 0))
                 val log = obj.optString("changelog", "Player & downloader hot-patch")
                 mainHandler.post { onResult(rVer > localVer, rVer, bytes, log) }
             } catch (_: Throwable) {
@@ -723,7 +723,7 @@ object TempHotUpdater {
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
-        dialog.show()
+        dialog.showSafe()
         runUpdateCheck()
     }
 }

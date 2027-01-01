@@ -297,7 +297,7 @@ object WatchLaterSheet {
         root.translationY = dp(32).toFloat(); root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
-        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
         root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(2.0f)).start()
     }
 }
@@ -438,7 +438,7 @@ object MusicSpeedSheet {
         root.translationY = dp(32).toFloat(); root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
-        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
         root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(2.0f)).start()
     }
 }
@@ -547,7 +547,7 @@ object BatchDownloadSheet {
         root.translationY = dp(32).toFloat(); root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
-        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
         root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(2.0f)).start()
     }
 }

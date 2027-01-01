@@ -2002,7 +2002,8 @@ private fun openSearchOverlay() {
                 if (reqId == feedRequestId) {
                     loadedFeedIds.clear(); items.forEach { loadedFeedIds.add(it.id) }
                     videoAdapter.submit(BlockedContentStore.filter(this, items))
-                        if (::skeletonFeedView.isInitialized) skeletonFeedView.handoffHide(); feedRecycler.scrollToPosition(0)
+                        if (::skeletonFeedView.isInitialized) skeletonFeedView.handoffHide()
+                        feedRecycler.scrollToPosition(0)
                     setFeedLoading(false)
                     nextContinuation = cont; nextEndpoint = ep
                     statusLabel.text = if (items.isEmpty()) "Could not load feed. Tap to retry." else ""
@@ -2016,7 +2017,8 @@ private fun openSearchOverlay() {
                 val items = if (forceRefresh && noShorts.size > 4) noShorts.shuffled() else noShorts
                     loadedFeedIds.clear(); items.forEach { loadedFeedIds.add(it.id) }
                     videoAdapter.submit(BlockedContentStore.filter(this, items))
-                        if (::skeletonFeedView.isInitialized) skeletonFeedView.handoffHide(); feedRecycler.scrollToPosition(0)
+                        if (::skeletonFeedView.isInitialized) skeletonFeedView.handoffHide()
+                        feedRecycler.scrollToPosition(0)
                     setFeedLoading(false)
                     nextContinuation = page.continuation; nextEndpoint = page.endpoint
                     statusLabel.text = if (items.isEmpty()) "No videos loaded. Tap to retry." else ""
@@ -2070,7 +2072,8 @@ private fun openSearchOverlay() {
                 val ranked = rankSearchResults(query, page.items)
                 loadedFeedIds.clear(); ranked.forEach { loadedFeedIds.add(it.id) }
                 videoAdapter.submit(BlockedContentStore.filter(this, ranked))
-                        if (::skeletonFeedView.isInitialized) skeletonFeedView.handoffHide(); feedRecycler.scrollToPosition(0)
+                        if (::skeletonFeedView.isInitialized) skeletonFeedView.handoffHide()
+                        feedRecycler.scrollToPosition(0)
                 setFeedLoading(false)
                 nextContinuation = page.continuation; nextEndpoint = page.endpoint
                 statusLabel.text = if (page.items.isEmpty()) "No results found." else ""

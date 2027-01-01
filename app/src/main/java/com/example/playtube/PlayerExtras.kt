@@ -263,7 +263,7 @@ object PlayTubeSettingsSheet {
         ctx: Context,
         onThemeChanged: () -> Unit,
         onSettingsChanged: () -> Unit,
-        onOpenVideo: (String) -> Unit
+        @Suppress("UNUSED_PARAMETER") onOpenVideo: (String) -> Unit
     ) {
         val p = AppTheme.of(ctx)
         fun dp(v: Int) = AppTheme.dp(ctx, v)
@@ -691,7 +691,7 @@ object PlayTubeSettingsSheet {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             UiIcons.applyDialogPosition(ctx, this)
         }
-        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
     }
 }
 
@@ -747,7 +747,7 @@ object VideoOptionsSheet {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             UiIcons.applyDialogPosition(ctx, this)
         }
-        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
         root.animate().translationY(0f).alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
     }
 }
@@ -951,7 +951,7 @@ object QueueSheet {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             UiIcons.applyDialogPosition(ctx, this)
         }
-        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
         root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.6f)).withLayer().start()
     }
 }

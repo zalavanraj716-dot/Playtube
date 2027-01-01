@@ -563,8 +563,8 @@ object UniversalMediaResolver {
         if (cancelFlag.get() || pauseFlag.get()) return null
         val sel = opt.formatSelector
 
-        var directUrl = ""
-        var mode = "" // "video", "m4a", "mp3", "file"
+        var directUrl: String
+        var mode: String // "video", "m4a", "mp3", "file"
         var resolvedThumb = thumbUrl
 
         when {

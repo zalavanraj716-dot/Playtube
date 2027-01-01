@@ -719,7 +719,7 @@ class DownloadHubPanelView(
         dlg.setContentView(root)
         UiIcons.applyDialogPosition(context, dlg.window)
         NeumorphStyle.applyPopupBlur(context, dlg.window, bottomSheet = true)
-        dlg.show()
+        dlg.showSafe()
         root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(2.0f)).start()
     }
 

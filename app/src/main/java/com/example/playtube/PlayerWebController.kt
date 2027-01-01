@@ -1239,7 +1239,7 @@ object VideoSettingsSheet {
         dialog.setContentView(scroll)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
-        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
         scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
@@ -1303,13 +1303,11 @@ object AudioOutputSheet {
         }
 
         // 1. Scan MediaRouter routes (captures Screen Cast, Smart View, Wireless TV, Miracast, Chromecast & BT!)
-        var selectedRouteId = ""
         try {
             val mr = ctx.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? android.media.MediaRouter
             if (mr != null) {
                 val selAudio = mr.getSelectedRoute(android.media.MediaRouter.ROUTE_TYPE_LIVE_AUDIO)
                 val selVideo = mr.getSelectedRoute(android.media.MediaRouter.ROUTE_TYPE_LIVE_VIDEO)
-                selectedRouteId = selAudio?.name?.toString().orEmpty()
                 val count = mr.routeCount
                 for (i in 0 until count) {
                     val r = mr.getRouteAt(i) ?: continue
@@ -1595,7 +1593,7 @@ object AudioOutputSheet {
         dialog.setContentView(scroll)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
-        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
         scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }

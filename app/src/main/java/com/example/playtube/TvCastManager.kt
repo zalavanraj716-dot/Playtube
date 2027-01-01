@@ -414,7 +414,7 @@ object TvCastManager {
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
-        dialog.show()
+        dialog.showSafe()
         root.animate().translationY(0f).alpha(1f).setDuration(210L).setInterpolator(DecelerateInterpolator(2.0f)).start()
 
         runScan()
