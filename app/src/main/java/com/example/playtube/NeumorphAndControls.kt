@@ -53,16 +53,16 @@ import kotlin.math.abs
 // 1. True Matte Neumorphism Surface Engine (Day #E8EEF5 & Night #1D222C — zero harsh borders!)
 object NeumorphStyle {
     fun bgColor(isDark: Boolean): Int =
-        if (isDark) Color.parseColor("#191D28") else Color.parseColor("#EDF1F7")
+        if (isDark) Color.parseColor("#0A0C12") else Color.parseColor("#F2F2F7")
 
     fun cardColor(isDark: Boolean): Int =
-        if (isDark) Color.parseColor("#202634") else Color.parseColor("#F3F6FB")
+        if (isDark) Color.parseColor("#8C1C1F2B") else Color.parseColor("#BFFFFFFF")
 
     fun accentColor(isDark: Boolean): Int =
-        if (isDark) Color.parseColor("#8B92FF") else Color.parseColor("#5B63F6")
+        if (isDark) Color.parseColor("#64A8FF") else Color.parseColor("#007AFF")
 
     fun accentTintBg(isDark: Boolean): Int =
-        if (isDark) Color.parseColor("#272F4D") else Color.parseColor("#E6EBFF")
+        if (isDark) Color.parseColor("#380A84FF") else Color.parseColor("#22007AFF")
 
     fun raised(radiusPx: Float, isDark: Boolean, customFill: Int? = null): Drawable {
         return OriginalButtonEngine.raised(radiusPx, isDark, customFill)
@@ -80,37 +80,12 @@ object NeumorphStyle {
         return OriginalButtonEngine.oval(isDark, customFill)
     }
 
-    // Signature Mockup Play/Pause Large Matte Circle with Soft Lavender-Indigo Halo Ring!
+    // Clean iOS Frosted Translucent Glass Circle with Subtle Luminous Rim
     fun accentRingOval(isDark: Boolean): Drawable {
-        val base = if (isDark) Color.parseColor("#23293B") else Color.parseColor("#F1F4FB")
-        val lightRim = if (isDark) Color.parseColor("#353F5C") else Color.parseColor("#FFFFFFFF")
-        val darkRim = if (isDark) Color.parseColor("#0E121D") else Color.parseColor("#C7D2E6")
-        val haloCol = if (isDark) Color.parseColor("#558B92FF") else Color.parseColor("#447882FF")
-
-        val shadow = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(darkRim) }
-        val highlight = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(lightRim) }
-        val ring = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(
-                if (isDark) Color.parseColor("#2C3450") else Color.parseColor("#FAFBFD"),
-                base,
-                if (isDark) Color.parseColor("#1D2234") else Color.parseColor("#E5EBF7")
-            )
-        ).apply {
-            shape = GradientDrawable.OVAL
-            setStroke(
-                (2.2f * android.content.res.Resources.getSystem().displayMetrics.density).toInt().coerceAtLeast(3),
-                haloCol
-            )
-        }
-        val d = android.content.res.Resources.getSystem().displayMetrics.density
-        val hi = (2.2f * d).toInt().coerceIn(3, 7)
-        val in2 = (1.5f * d).toInt().coerceIn(2, 5)
-        return LayerDrawable(arrayOf(shadow, highlight, ring)).apply {
-            setLayerInset(0, hi, hi, 0, 0)
-            setLayerInset(1, 0, 0, hi, hi)
-            setLayerInset(2, in2, in2, in2, in2)
-        }
+        val topC = if (isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#D8FFFFFF")
+        val botC = if (isDark) Color.parseColor("#1EFFFFFF") else Color.parseColor("#AEF2F4FA")
+        val rim = if (isDark) Color.parseColor("#5CFFFFFF") else Color.parseColor("#E6FFFFFF")
+        return OriginalButtonEngine.glassSurface(topC, botC, rim, 999f, isOval = true, isDark = isDark)
     }
 
     fun makePopupHandle(ctx: Context): View {
@@ -119,11 +94,11 @@ object NeumorphStyle {
         return View(ctx).apply {
             background = GradientDrawable().apply {
                 cornerRadius = 3f * d
-                setColor(if (isDark) Color.parseColor("#3D465C") else Color.parseColor("#C6D0E0"))
+                setColor(if (isDark) Color.parseColor("#4DFFFFFF") else Color.parseColor("#30000000"))
             }
-            layoutParams = LinearLayout.LayoutParams((40f * d).toInt(), (4.5f * d).toInt()).apply {
+            layoutParams = LinearLayout.LayoutParams((36f * d).toInt(), (4.5f * d).toInt()).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = (12f * d).toInt()
+                bottomMargin = (10f * d).toInt()
             }
         }
     }
@@ -140,15 +115,15 @@ object NeumorphStyle {
         return null
     }
 
-    fun applyPopupBlur(ctx: Context, win: Window?, @Suppress("UNUSED_PARAMETER") bottomSheet: Boolean = false) {
+    fun applyPopupBlur(ctx: Context, win: Window?, bottomSheet: Boolean = false) {
         if (win == null) return
         val isDark = AppTheme.of(ctx).isDark
-        val winBlurPx = AppTheme.dp(ctx, 8).coerceIn(10, 22)
+        val winBlurPx = AppTheme.dp(ctx, 22).coerceIn(22, 46)
         try {
             win.setBackgroundDrawableResource(android.R.color.transparent)
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             val lp = win.attributes
-            lp.dimAmount = if (isDark) 0.36f else 0.20f
+            lp.dimAmount = if (isDark) 0.28f else 0.14f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 lp.blurBehindRadius = winBlurPx
@@ -156,46 +131,86 @@ object NeumorphStyle {
             win.attributes = lp
         } catch (_: Throwable) {}
 
-        // Guaranteed subtle 60fps GPU RenderEffect blur on underlying Activity screen (Android 12+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val act = unwrapActivity(ctx)
-            val isShareOverlay = act != null && act.javaClass.simpleName == "ShareDownloadActivity"
-            if (act != null && !isShareOverlay) {
-                val decor = try { win.decorView } catch (_: Throwable) { null }
-                if (decor != null && decor.getTag(TAG_POPUP_BLUR_HOOKED) != true) {
-                    decor.setTag(TAG_POPUP_BLUR_HOOKED, true)
-                    val content = act.findViewById<View>(android.R.id.content)
-                    var applied = false
-                    fun addBlur() {
-                        if (applied || content == null) return
-                        applied = true
-                        val cnt = (popupBlurRefs[act] ?: 0) + 1
-                        popupBlurRefs[act] = cnt
-                        if (cnt == 1) {
-                            val r = AppTheme.dp(ctx, 6).toFloat().coerceIn(8f, 18f)
-                            try {
-                                content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-                            } catch (_: Throwable) {}
-                        }
-                    }
-                    fun removeBlur() {
-                        if (!applied || content == null) return
-                        applied = false
-                        val cnt = ((popupBlurRefs[act] ?: 1) - 1).coerceAtLeast(0)
-                        if (cnt == 0) {
-                            popupBlurRefs.remove(act)
-                            try { content.setRenderEffect(null) } catch (_: Throwable) {}
-                        } else {
-                            popupBlurRefs[act] = cnt
-                        }
-                    }
-                    decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                        override fun onViewAttachedToWindow(v: View) { addBlur() }
-                        override fun onViewDetachedFromWindow(v: View) { removeBlur() }
-                    })
-                    if (decor.isAttachedToWindow) addBlur()
-                }
+        val decor = try { win.decorView } catch (_: Throwable) { null } ?: return
+        if (decor.getTag(TAG_POPUP_BLUR_HOOKED) == true) return
+        decor.setTag(TAG_POPUP_BLUR_HOOKED, true)
+
+        fun playIosEntrance() {
+            val target = win.findViewById<View>(android.R.id.content) ?: decor
+            val isSheet = bottomSheet || (((win.attributes?.gravity ?: 0) and Gravity.BOTTOM) == Gravity.BOTTOM)
+            target.animate().cancel()
+            target.alpha = 0f
+            if (isSheet) {
+                target.translationY = AppTheme.dp(ctx, 36).toFloat()
+                target.scaleX = 0.96f
+                target.scaleY = 0.96f
+                target.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(270L)
+                    .setInterpolator(OvershootInterpolator(0.65f))
+                    .start()
+            } else {
+                target.scaleX = 0.89f
+                target.scaleY = 0.89f
+                target.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(235L)
+                    .setInterpolator(OvershootInterpolator(0.95f))
+                    .start()
             }
+        }
+
+        // Smooth 60fps iOS frosted GPU RenderEffect blur on underlying Activity screen (Android 12+)
+        val act = unwrapActivity(ctx)
+        val isShareOverlay = act != null && act.javaClass.simpleName == "ShareDownloadActivity"
+        val content = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && act != null && !isShareOverlay) {
+            act.findViewById<View>(android.R.id.content)
+        } else null
+
+        var applied = false
+        fun addBlur() {
+            if (applied || content == null || act == null) return
+            applied = true
+            val cnt = (popupBlurRefs[act] ?: 0) + 1
+            popupBlurRefs[act] = cnt
+            if (cnt == 1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val r = AppTheme.dp(ctx, 13).toFloat().coerceIn(16f, 32f)
+                try {
+                    content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+                } catch (_: Throwable) {}
+            }
+        }
+        fun removeBlur() {
+            if (!applied || content == null || act == null) return
+            applied = false
+            val cnt = ((popupBlurRefs[act] ?: 1) - 1).coerceAtLeast(0)
+            if (cnt == 0) {
+                popupBlurRefs.remove(act)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    try { content.setRenderEffect(null) } catch (_: Throwable) {}
+                }
+            } else {
+                popupBlurRefs[act] = cnt
+            }
+        }
+
+        decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                addBlur()
+                playIosEntrance()
+            }
+            override fun onViewDetachedFromWindow(v: View) {
+                removeBlur()
+            }
+        })
+        if (decor.isAttachedToWindow) {
+            addBlur()
+            playIosEntrance()
         }
     }
 

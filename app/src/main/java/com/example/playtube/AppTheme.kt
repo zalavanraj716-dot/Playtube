@@ -37,54 +37,54 @@ data class GlassPalette(
 object AppTheme {
     val dark = GlassPalette(
         isDark = true,
-        bg = Color.parseColor("#191D28"),
-        barTop = Color.parseColor("#E3242432"),
-        barBot = Color.parseColor("#D6151520"),
-        barStroke = Color.parseColor("#36FFFFFF"),
-        cardTop = Color.parseColor("#CC1B1B25"),
-        cardBot = Color.parseColor("#C213131B"),
-        cardStroke = Color.parseColor("#22FFFFFF"),
-        chipTop = Color.parseColor("#2BFFFFFF"),
-        chipBot = Color.parseColor("#14FFFFFF"),
-        chipStroke = Color.parseColor("#33FFFFFF"),
-        chipSelBg = Color.parseColor("#272F4D"),
-        chipSelText = Color.parseColor("#A5ACFF"),
-        iconTop = Color.parseColor("#30FFFFFF"),
-        iconBot = Color.parseColor("#16FFFFFF"),
-        iconStroke = Color.parseColor("#40FFFFFF"),
-        textPrimary = Color.parseColor("#F6F6FA"),
-        textSecondary = Color.parseColor("#A8A8B6"),
-        textMuted = Color.parseColor("#7D7D8C"),
-        inputBg = Color.parseColor("#26FFFFFF"),
-        sheetBg = Color.parseColor("#F2171721"),
-        avatarBg = Color.parseColor("#2C2C3A"),
-        thumbBg = Color.parseColor("#1B1B24")
+        bg = Color.parseColor("#0A0C12"),
+        barTop = Color.parseColor("#9C1C1F2B"),
+        barBot = Color.parseColor("#8812141E"),
+        barStroke = Color.parseColor("#38FFFFFF"),
+        cardTop = Color.parseColor("#7E1B1E2A"),
+        cardBot = Color.parseColor("#6E13151F"),
+        cardStroke = Color.parseColor("#28FFFFFF"),
+        chipTop = Color.parseColor("#24FFFFFF"),
+        chipBot = Color.parseColor("#12FFFFFF"),
+        chipStroke = Color.parseColor("#30FFFFFF"),
+        chipSelBg = Color.parseColor("#3D0A84FF"),
+        chipSelText = Color.parseColor("#7CC0FF"),
+        iconTop = Color.parseColor("#28FFFFFF"),
+        iconBot = Color.parseColor("#14FFFFFF"),
+        iconStroke = Color.parseColor("#3AFFFFFF"),
+        textPrimary = Color.parseColor("#F5F5F7"),
+        textSecondary = Color.parseColor("#A1A1AA"),
+        textMuted = Color.parseColor("#71717A"),
+        inputBg = Color.parseColor("#1CFFFFFF"),
+        sheetBg = Color.parseColor("#B814161F"),
+        avatarBg = Color.parseColor("#222532"),
+        thumbBg = Color.parseColor("#14161E")
     )
 
     val light = GlassPalette(
         isDark = false,
-        bg = Color.parseColor("#EDF1F7"),
-        barTop = Color.parseColor("#EBFFFFFF"),
-        barBot = Color.parseColor("#D9F2F5FB"),
-        barStroke = Color.parseColor("#FFFFFFFF"),
-        cardTop = Color.parseColor("#F2FFFFFF"),
-        cardBot = Color.parseColor("#E3F6F8FC"),
-        cardStroke = Color.parseColor("#FFFFFFFF"),
-        chipTop = Color.parseColor("#E0FFFFFF"),
-        chipBot = Color.parseColor("#B8EEF2F9"),
-        chipStroke = Color.parseColor("#FFFFFFFF"),
-        chipSelBg = Color.parseColor("#E4E9FF"),
-        chipSelText = Color.parseColor("#4750EB"),
-        iconTop = Color.parseColor("#E8FFFFFF"),
-        iconBot = Color.parseColor("#C4EDF1F8"),
-        iconStroke = Color.parseColor("#FFFFFFFF"),
-        textPrimary = Color.parseColor("#12121A"),
-        textSecondary = Color.parseColor("#545668"),
-        textMuted = Color.parseColor("#7A7D90"),
-        inputBg = Color.parseColor("#E6FFFFFF"),
-        sheetBg = Color.parseColor("#F5F5F7FC"),
-        avatarBg = Color.parseColor("#DCE2EE"),
-        thumbBg = Color.parseColor("#DDE2EC")
+        bg = Color.parseColor("#F2F2F7"),
+        barTop = Color.parseColor("#C8FFFFFF"),
+        barBot = Color.parseColor("#B0F5F6FA"),
+        barStroke = Color.parseColor("#A8FFFFFF"),
+        cardTop = Color.parseColor("#BEFFFFFF"),
+        cardBot = Color.parseColor("#A6F6F7FB"),
+        cardStroke = Color.parseColor("#99FFFFFF"),
+        chipTop = Color.parseColor("#A6FFFFFF"),
+        chipBot = Color.parseColor("#82F3F4F8"),
+        chipStroke = Color.parseColor("#99FFFFFF"),
+        chipSelBg = Color.parseColor("#24007AFF"),
+        chipSelText = Color.parseColor("#007AFF"),
+        iconTop = Color.parseColor("#B5FFFFFF"),
+        iconBot = Color.parseColor("#8CF3F5FA"),
+        iconStroke = Color.parseColor("#A8FFFFFF"),
+        textPrimary = Color.parseColor("#1C1C1E"),
+        textSecondary = Color.parseColor("#636366"),
+        textMuted = Color.parseColor("#8E8E93"),
+        inputBg = Color.parseColor("#85FFFFFF"),
+        sheetBg = Color.parseColor("#CCF8F9FC"),
+        avatarBg = Color.parseColor("#E5E5EA"),
+        thumbBg = Color.parseColor("#E5E5EA")
     )
 
     fun palette(isDark: Boolean): GlassPalette = if (isDark) dark else light
@@ -104,16 +104,17 @@ object AppTheme {
         }
 
     @SuppressLint("ClickableViewAccessibility")
-    fun attachBounce(v: View, pressScale: Float = 0.93f) {
-        val interp = DecelerateInterpolator()
+    fun attachBounce(v: View, pressScale: Float = 0.94f) {
+        val downInterp = DecelerateInterpolator(1.6f)
+        val upInterp = android.view.animation.OvershootInterpolator(1.15f)
         v.setOnTouchListener { view, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     TouchSoundEngine.playForView(view)
-                    view.animate().scaleX(pressScale).scaleY(pressScale).setDuration(90L).setInterpolator(interp).start()
+                    view.animate().scaleX(pressScale).scaleY(pressScale).setDuration(85L).setInterpolator(downInterp).start()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(130L).setInterpolator(interp).start()
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(190L).setInterpolator(upInterp).start()
             }
             false
         }

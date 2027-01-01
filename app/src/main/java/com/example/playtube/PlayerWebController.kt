@@ -895,7 +895,14 @@ object PlayerJsBuilder {
                     'button.ytp-unmute, .ytp-unmute, .ytm-mute-button, button.ytm-mute-button, .ytp-muted-autoplay-endscreen-overlay, ytm-player-unmute-button-renderer, button[aria-label*="Unmute" i], button[aria-label*="Tap to unmute" i] { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }' +
                     '.ytm-chapter-title, ytm-macro-markers-entrypoint-renderer, .macro-markers-entrypoint, .ytp-chapter-container, .player-controls-bottom .ytm-chapter-title, button[aria-label*="In this video" i], button[aria-label*="View chapters" i], .time-display + button, .ytm-time-display + button { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }' +
                     'html.pt-shorts-only like-button-view-model, html.pt-shorts-only dislike-button-view-model, html.pt-shorts-only ytm-like-button-renderer, html.pt-shorts-only #comments-button, html.pt-shorts-only ytm-reel-player-overlay-renderer button[aria-label*="like" i], html.pt-shorts-only ytm-reel-player-overlay-renderer button[aria-label*="comment" i], html.pt-shorts-only ytm-reel-player-overlay-renderer button[aria-label*="Remix" i] { display: none !important; }' +
-                    'bottom-sheet-container, ytm-bottom-sheet-renderer, .dialog-container, tp-yt-paper-dialog, yt-bottom-sheet-view-model { z-index: 2147483647 !important; pointer-events: auto !important; }';
+                    '@keyframes ptIosPop { 0% { opacity: 0; transform: translateY(16px) scale(0.96); } 100% { opacity: 1; transform: translateY(0) scale(1); } }' +
+                    'html, body, button, input { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif !important; -webkit-tap-highlight-color: transparent !important; }' +
+                    'bottom-sheet-container, ytm-bottom-sheet-renderer, .dialog-container, tp-yt-paper-dialog, yt-bottom-sheet-view-model { z-index: 2147483647 !important; pointer-events: auto !important; }' +
+                    'ytm-bottom-sheet-renderer .bottom-sheet-layout-content-wrapper, yt-bottom-sheet-view-model .bottom-sheet-layout-content-wrapper, tp-yt-paper-dialog, .dialog-container .dialog { background: rgba(20, 22, 32, 0.72) !important; backdrop-filter: blur(24px) saturate(180%) !important; -webkit-backdrop-filter: blur(24px) saturate(180%) !important; border: 1px solid rgba(255, 255, 255, 0.22) !important; border-radius: 26px !important; box-shadow: 0 18px 42px rgba(0, 0, 0, 0.34) !important; animation: ptIosPop 0.26s cubic-bezier(0.22, 1, 0.36, 1) !important; overflow: hidden !important; }' +
+                    'ytm-bottom-sheet-renderer button, yt-bottom-sheet-view-model button, .ytm-menu-item button { border-radius: 14px !important; transition: transform 0.14s ease, background 0.16s ease !important; }' +
+                    'ytm-bottom-sheet-renderer button:active, yt-bottom-sheet-view-model button:active { transform: scale(0.96) !important; background: rgba(255, 255, 255, 0.12) !important; }' +
+                    'html.pt-player-only .caption-window { background: rgba(16, 18, 26, 0.62) !important; backdrop-filter: blur(16px) saturate(160%) !important; -webkit-backdrop-filter: blur(16px) saturate(160%) !important; border: 1px solid rgba(255, 255, 255, 0.18) !important; border-radius: 14px !important; padding: 4px 10px !important; }' +
+                    'html.pt-shorts-only ytm-reel-player-overlay-renderer button { background: rgba(20, 22, 32, 0.48) !important; backdrop-filter: blur(16px) saturate(170%) !important; -webkit-backdrop-filter: blur(16px) saturate(170%) !important; border: 1px solid rgba(255, 255, 255, 0.24) !important; border-radius: 999px !important; }';
                 document.head.appendChild(s);
             }
             injectCss();
@@ -1232,7 +1239,7 @@ object VideoSettingsSheet {
         dialog.setContentView(scroll)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
-        dialog.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
         scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
@@ -1588,7 +1595,7 @@ object AudioOutputSheet {
         dialog.setContentView(scroll)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
-        dialog.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
         scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }

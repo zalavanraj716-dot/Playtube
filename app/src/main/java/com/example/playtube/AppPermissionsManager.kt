@@ -279,7 +279,7 @@ object AppPermissionsManager {
         dlg.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dlg.window)
         dlg.setOnDismissListener { onDismiss() }
-        dlg.show()
+        dlg.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
         root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(2.0f)).start()
     }
 }

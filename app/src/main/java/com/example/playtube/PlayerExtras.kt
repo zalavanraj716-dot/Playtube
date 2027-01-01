@@ -706,7 +706,7 @@ object PlayTubeSettingsSheet {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             UiIcons.applyDialogPosition(ctx, this)
         }
-        dialog.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
         scroll.animate().translationY(0f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator()).start()
     }
 }
@@ -763,7 +763,7 @@ object VideoOptionsSheet {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             UiIcons.applyDialogPosition(ctx, this)
         }
-        dialog.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
         root.animate().translationY(0f).alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
     }
 }
@@ -967,7 +967,7 @@ object QueueSheet {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             UiIcons.applyDialogPosition(ctx, this)
         }
-        dialog.show()
+        dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
         root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.6f)).withLayer().start()
     }
 }

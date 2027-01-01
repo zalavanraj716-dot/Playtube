@@ -1428,7 +1428,7 @@ class MainActivity : AppCompatActivity() {
         browseHeaderBox.setBackgroundColor(headerBg)
         topBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
         topTitle.setTextColor(p.textPrimary)
-        btnNowPlayingBg.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#FF3B5C"), Color.parseColor("#6366F1"))).apply { shape = GradientDrawable.OVAL; setStroke(dp(1), Color.parseColor("#88FFFFFF")) }
+        btnNowPlayingBg.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#CCFF375F"), Color.parseColor("#CC5E5CE6"))).apply { shape = GradientDrawable.OVAL; setStroke(dp(1), Color.parseColor("#66FFFFFF")) }
         btnNowPlayingBg.setImageDrawable(UiIcons.musicNote(dp(18), Color.WHITE))
         btnExitSearch.background = NeumorphStyle.oval(p.isDark)
         PremiumGlass.apply3d(btnExitSearch, 3f, p.isDark)
@@ -1447,21 +1447,21 @@ class MainActivity : AppCompatActivity() {
         swipeRefresh.setProgressBackgroundColorSchemeColor(if (p.isDark) Color.parseColor("#20202C") else Color.WHITE)
         statusLabel.setTextColor(p.textSecondary)
         bottomPill.background = if (p.isDark) {
-            PremiumGlass.rect(Color.parseColor("#EC161A2B"), Color.parseColor("#E60B0E1A"), Color.parseColor("#34FFFFFF"), dp(28).toFloat(), dp(1), true)
+            PremiumGlass.rect(Color.parseColor("#A81A1D28"), Color.parseColor("#9610121B"), Color.parseColor("#3AFFFFFF"), dp(30).toFloat(), dp(1), true)
         } else {
-            PremiumGlass.rect(Color.parseColor("#F5FFFFFF"), Color.parseColor("#ECF0F4FF"), Color.parseColor("#2A1E2B4A"), dp(28).toFloat(), dp(1), false)
+            PremiumGlass.rect(Color.parseColor("#C8FFFFFF"), Color.parseColor("#B2F3F5FA"), Color.parseColor("#B8FFFFFF"), dp(30).toFloat(), dp(1), false)
         }
 
         feedShimmer.isDarkTheme = p.isDark
         searchPreviewShimmer.isDarkTheme = p.isDark
         if (::waterRippleOverlay.isInitialized) waterRippleOverlay.isDarkTheme = p.isDark
 
-        searchOverlay.setBackgroundColor(p.bg)
-        searchTopBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(20).toFloat(), dp(1), p.isDark)
+        searchOverlay.setBackgroundColor(if (p.isDark) Color.parseColor("#E60A0C12") else Color.parseColor("#EBEEF0F6"))
+        searchTopBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
         btnSearchBack.setImageDrawable(AppIcons.back(dp(21), p.textPrimary))
         searchInput.setTextColor(p.textPrimary)
         searchInput.setHintTextColor(p.textMuted)
-        searchInput.background = PremiumGlass.rect(p.inputBg, p.inputBg, p.chipStroke, dp(18).toFloat(), dp(1), p.isDark)
+        searchInput.background = PremiumGlass.inset(dp(18).toFloat(), p.isDark)
         searchClearX.setImageDrawable(AppIcons.close(dp(17), p.textSecondary))
         btnSearchGo.setImageDrawable(AppIcons.search(dp(19), p.textPrimary))
         searchPreviewLabel.setTextColor(p.textSecondary)
@@ -1471,45 +1471,44 @@ class MainActivity : AppCompatActivity() {
         watchAmbientGlow.visibility = if (p.isDark) View.VISIBLE else View.GONE
         watchAmbientGlow.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.parseColor("#336366F1"), Color.TRANSPARENT)
+            intArrayOf(Color.parseColor("#14FFFFFF"), Color.TRANSPARENT)
         )
-        watchMetaCard.background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(18).toFloat(), dp(1), p.isDark)
+        watchMetaCard.background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(22).toFloat(), dp(1), p.isDark)
         watchAvatarBox.setBackgroundColor(p.avatarBg)
         watchAvatarLetter.setTextColor(p.textPrimary)
         watchTitleView.setTextColor(p.textPrimary)
         watchChannelView.setTextColor(p.textSecondary)
         watchDescView.setTextColor(p.textSecondary)
         watchUpNextLabel.setTextColor(p.textSecondary)
-        btnWatchQueue?.let { q -> q.setTextColor(p.textPrimary); q.background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(12).toFloat(), dp(1), p.isDark) }
+        btnWatchQueue?.let { q -> q.setTextColor(p.textPrimary); q.background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark) }
         btnWatchSettings.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnWatchSettings.setImageDrawable(AppIcons.settings(dp(17), p.textPrimary))
         btnWatchMinimize.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        PremiumGlass.apply3d(btnWatchMinimize, 2.5f, p.isDark)
         btnWatchMinimize.setImageDrawable(AppIcons.chevronDown(dp(18), p.textPrimary))
         btnWatchDownload.applyTheme()
-        PremiumGlass.apply3d(btnWatchDownload, 5.5f, p.isDark)
-        btnWatchMusic.background = NeumorphStyle.oval(p.isDark)
-        PremiumGlass.apply3d(btnWatchMusic, 3f, p.isDark)
+        PremiumGlass.apply3d(btnWatchDownload, 3.5f, p.isDark)
+        btnWatchMusic.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        PremiumGlass.apply3d(btnWatchMusic, 2.5f, p.isDark)
         btnWatchMusic.setImageDrawable(UiIcons.musicNote(dp(20), p.textPrimary))
-        btnWatchShare.background = NeumorphStyle.oval(p.isDark)
-        PremiumGlass.apply3d(btnWatchShare, 3f, p.isDark)
+        btnWatchShare.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
+        PremiumGlass.apply3d(btnWatchShare, 2.5f, p.isDark)
         btnWatchShare.setImageDrawable(AppIcons.share(dp(20), p.textPrimary))
-        btnWatchMinimize.background = NeumorphStyle.oval(p.isDark)
-        PremiumGlass.apply3d(btnWatchMinimize, 3f, p.isDark)
         downloadHubPanel.applyTheme()
         (bottomPill as? ElasticLiquidNavContainer)?.applyTheme()
         localMusicPanel.applyTheme()
         localMiniShadow.background = GradientDrawable(
             GradientDrawable.Orientation.BOTTOM_TOP,
             intArrayOf(
-                if (p.isDark) Color.parseColor("#CC000000") else Color.parseColor("#52141E38"),
-                if (p.isDark) Color.parseColor("#55000000") else Color.parseColor("#20141E38"),
+                if (p.isDark) Color.parseColor("#55000000") else Color.parseColor("#24000000"),
+                if (p.isDark) Color.parseColor("#1E000000") else Color.parseColor("#0C000000"),
                 Color.TRANSPARENT
             )
         )
         localMiniBar.background = if (p.isDark) {
-            PremiumGlass.rect(Color.parseColor("#F522263C"), Color.parseColor("#F5151828"), Color.parseColor("#708B9EFF"), dp(20).toFloat(), dp(1), true)
+            PremiumGlass.rect(Color.parseColor("#B01C202E"), Color.parseColor("#9C121520"), Color.parseColor("#3EFFFFFF"), dp(24).toFloat(), dp(1), true)
         } else {
-            PremiumGlass.rect(Color.parseColor("#FAFFFFFF"), Color.parseColor("#F5EEF3FF"), Color.parseColor("#886366F1"), dp(20).toFloat(), dp(1), false)
+            PremiumGlass.rect(Color.parseColor("#CCFFFFFF"), Color.parseColor("#B5F4F6FB"), Color.parseColor("#B8FFFFFF"), dp(24).toFloat(), dp(1), false)
         }
         localMiniTitle.setTextColor(p.textPrimary)
         localMiniArtist.setTextColor(p.textSecondary)
@@ -3362,7 +3361,7 @@ private fun openSearchOverlay() {
             setImageDrawable(UiIcons.lock(dp(17), Color.WHITE, false))
             visibility = View.GONE
             elevation = dp(20).toFloat()
-            background = PremiumGlass.oval(Color.parseColor("#B8202230"), Color.parseColor("#B8101018"), Color.parseColor("#55FFFFFF"), dp(1), true)
+            background = PremiumGlass.oval(Color.parseColor("#7A1A1D28"), Color.parseColor("#6610121A"), Color.parseColor("#4DFFFFFF"), dp(1), true)
             layoutParams = FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.START).apply { setMargins(dp(14), dp(14), 0, 0) }
             AppTheme.attachBounce(this)
             setOnClickListener { setFsScreenLocked(true) }
@@ -3380,7 +3379,7 @@ private fun openSearchOverlay() {
                 UiIcons.lock(dp(16), Color.WHITE, true),
                 "Screen Locked - Tap to Unlock",
                 Color.WHITE,
-                PremiumGlass.rect(Color.parseColor("#DD222436"), Color.parseColor("#DD12141E"), Color.parseColor("#77FFFFFF"), dp(20).toFloat(), dp(1), true)
+                PremiumGlass.rect(Color.parseColor("#991A1D28"), Color.parseColor("#8810121A"), Color.parseColor("#52FFFFFF"), dp(22).toFloat(), dp(1), true)
             )
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 bottomMargin = dp(24)

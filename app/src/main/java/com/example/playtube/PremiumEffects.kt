@@ -52,7 +52,7 @@ object PremiumGlass {
         radiusPx: Float,
         strokePx: Int,
         isDark: Boolean
-    ): Drawable = NeumorphStyle.raised(radiusPx, isDark)
+    ): Drawable = OriginalButtonEngine.glassSurface(topColor, botColor, strokeColor, radiusPx, isOval = false, isDark = isDark)
 
     fun squircle(
         topColor: Int,
@@ -61,7 +61,7 @@ object PremiumGlass {
         radiusPx: Float,
         strokePx: Int,
         isDark: Boolean
-    ): Drawable = NeumorphStyle.raised(radiusPx, isDark)
+    ): Drawable = OriginalButtonEngine.glassSurface(topColor, botColor, strokeColor, radiusPx, isOval = false, isDark = isDark)
 
     fun inset(radiusPx: Float, isDark: Boolean): Drawable = NeumorphStyle.inset(radiusPx, isDark)
 
@@ -71,14 +71,14 @@ object PremiumGlass {
         strokeColor: Int,
         strokePx: Int,
         isDark: Boolean
-    ): Drawable = NeumorphStyle.oval(isDark)
+    ): Drawable = OriginalButtonEngine.glassSurface(topColor, botColor, strokeColor, 999f, isOval = true, isDark = isDark)
 
     fun apply3d(view: View, elevDp: Float = 5f, isDark: Boolean = true) {
         val d = view.resources.displayMetrics.density
-        view.elevation = (elevDp * 0.58f) * d
+        view.elevation = (elevDp * 0.28f) * d
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            view.outlineAmbientShadowColor = if (isDark) Color.parseColor("#66000000") else Color.parseColor("#2A8899B4")
-            view.outlineSpotShadowColor = if (isDark) Color.parseColor("#8A000000") else Color.parseColor("#447A8CA8")
+            view.outlineAmbientShadowColor = if (isDark) Color.parseColor("#24000000") else Color.parseColor("#12000000")
+            view.outlineSpotShadowColor = if (isDark) Color.parseColor("#38000000") else Color.parseColor("#1C000000")
         }
     }
 }

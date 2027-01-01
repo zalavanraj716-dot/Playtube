@@ -1716,7 +1716,7 @@ class LocalMusicPanelView(
                 bRow.addView(bCancel); bRow.addView(bDel); cr.addView(bRow)
                 confirm.setContentView(cr)
                 UiIcons.applyDialogPosition(context, confirm.window)
-                confirm.show()
+                confirm.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
             }
         }
         delRow.addView(ImageView(context).apply {
