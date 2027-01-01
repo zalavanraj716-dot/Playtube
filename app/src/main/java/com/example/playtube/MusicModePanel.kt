@@ -2429,12 +2429,67 @@ class MusicModeView(
         }
     }
 
+    private fun setViewBlur(v: View, r: Float) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                v.setRenderEffect(if (r > 0.6f) android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP) else null)
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun blurSwapText(tv: TextView, newText: String) {
+        val oldText = tv.text?.toString().orEmpty()
+        if (oldText == newText) return
+        (tv.tag as? android.animation.ValueAnimator)?.cancel()
+        if (oldText.isBlank() || visibility != View.VISIBLE) {
+            setViewBlur(tv, 0f); tv.alpha = 1f; tv.text = newText; return
+        }
+        var swapped = false
+        val maxB = dp(10).toFloat().coerceIn(8f, 20f)
+        val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 320L; interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener { a ->
+                val f = a.animatedValue as Float
+                if (f < 0.42f) {
+                    val t = f / 0.42f
+                    tv.alpha = 1f - 0.85f * t; setViewBlur(tv, maxB * t)
+                } else {
+                    if (!swapped) { swapped = true; tv.text = newText }
+                    val t = ((f - 0.42f) / 0.58f).coerceIn(0f, 1f)
+                    tv.alpha = 0.15f + 0.85f * t; setViewBlur(tv, maxB * (1f - t))
+                }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) { if (!swapped) tv.text = newText; tv.alpha = 1f; setViewBlur(tv, 0f) }
+                override fun onAnimationCancel(a: android.animation.Animator) { if (!swapped) tv.text = newText; tv.alpha = 1f; setViewBlur(tv, 0f) }
+            })
+        }
+        tv.tag = anim; anim.start()
+    }
+
+    private fun blurRevealArt() {
+        if (visibility != View.VISIBLE) return
+        (artImg.tag as? android.animation.ValueAnimator)?.cancel()
+        val maxB = dp(14).toFloat().coerceIn(12f, 28f)
+        val anim = android.animation.ValueAnimator.ofFloat(1f, 0f).apply {
+            duration = 340L; interpolator = DecelerateInterpolator(1.8f)
+            addUpdateListener { a -> setViewBlur(artImg, maxB * (a.animatedValue as Float)) }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) { setViewBlur(artImg, 0f) }
+                override fun onAnimationCancel(a: android.animation.Animator) { setViewBlur(artImg, 0f) }
+            })
+        }
+        artImg.tag = anim; anim.start()
+    }
+
     fun setLocalSongMode(isLocal: Boolean, song: LocalSong? = null) {
         isLocalTrackMode = isLocal
         val p = AppTheme.of(context)
         if (isLocal && song != null) {
             lastArtVid = "local_${song.id}"
             currentTrackKey = lastArtVid
+            if (currentTitle != song.title || titleTv.text.isNullOrBlank()) blurSwapText(titleTv, song.title)
+            if (currentArtist != song.artist || artistTv.text.isNullOrBlank()) blurSwapText(artistTv, song.artist)
             currentTitle = song.title
             currentArtist = song.artist
             modePill.visibility = View.GONE
@@ -2448,6 +2503,7 @@ class MusicModeView(
             LocalArtLoader.loadBitmapOnly(context, song) { bmp ->
                 if (currentTrackKey != targetKey) return@loadBitmapOnly
                 artImg.setArtwork(targetKey, bmp, animate = true)
+                blurRevealArt()
                 meshBg.updateFromBitmap(bmp)
                 val pal = meshBg.getPaletteColors()
                 squigglySeek.setPaletteColors(pal)
@@ -2559,11 +2615,11 @@ class MusicModeView(
     ) {
         val p = AppTheme.of(context)
         if (title.isNotBlank()) {
-            if (titleTv.text?.toString() != title) titleTv.text = title
+            if (currentTitle != title || titleTv.text.isNullOrBlank()) blurSwapText(titleTv, title)
             currentTitle = title
         }
         if (channel.isNotBlank()) {
-            if (artistTv.text?.toString() != channel) artistTv.text = channel
+            if (currentArtist != channel || artistTv.text.isNullOrBlank()) blurSwapText(artistTv, channel)
             currentArtist = channel
         }
         if (!isLocalTrackMode && videoId.length == 11 && videoId != lastArtVid) {
@@ -2574,6 +2630,7 @@ class MusicModeView(
             ObsidianArtPalette.fetchHdUrlBitmap(artUrl) { bmp ->
                 if (lastArtVid != capturedVid) return@fetchHdUrlBitmap
                 artImg.setArtwork(capturedVid, bmp, animate = true)
+                blurRevealArt()
                 meshBg.updateFromBitmap(bmp)
                 val pal = meshBg.getPaletteColors()
                 squigglySeek.setPaletteColors(pal)

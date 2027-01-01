@@ -806,7 +806,7 @@ class NativeVideoControlsOverlay(
         }
 
         miniProgressTrack = FrameLayout(ctx).apply {
-            setBackgroundColor(Color.parseColor("#38FFFFFF"))
+            visibility = View.GONE
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM)
         }
         miniProgressFill = View(ctx).apply {
@@ -1229,7 +1229,7 @@ class NativeVideoControlsOverlay(
         onControlsVisibilityChanged(show)
         handler.removeCallbacks(autoHideRunnable)
         controlsLayer.animate().cancel()
-        miniProgressTrack.visibility = if (show) View.GONE else View.VISIBLE
+        miniProgressTrack.visibility = View.GONE
         if (show) {
             controlsLayer.visibility = View.VISIBLE
             controlsLayer.animate().alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()

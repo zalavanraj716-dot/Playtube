@@ -2676,6 +2676,7 @@ private fun openSearchOverlay() {
     }
 
     private fun showPulseLoader(inShorts: Boolean) {
+        if (isMusicMode) return
         loaderHideRunnable?.let { mainHandler.removeCallbacks(it) }
         val lp = playerPulseLoader.layoutParams as? FrameLayout.LayoutParams
             ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -3767,7 +3768,7 @@ private fun openSearchOverlay() {
             if (::localMiniShadow.isInitialized) localMiniShadow.visibility = View.GONE
         }
         autoResumedVids.clear()
-        if (::nativeVideoControls.isInitialized) {
+        if (::nativeVideoControls.isInitialized && !isMusicMode) {
             nativeVideoControls.visibility = View.VISIBLE
             nativeVideoControls.bringToFront()
             nativeVideoControls.showTemporarily()
