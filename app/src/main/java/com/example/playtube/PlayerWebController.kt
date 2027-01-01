@@ -924,7 +924,7 @@ object PlayerJsBuilder {
                 var vid = '';
                 try { vid = new URL(location.href).searchParams.get('v') || ''; } catch(e) {}
                 var now = Date.now(), playing = !v.paused && !v.ended;
-                if (!force && window.__ptLastVid === vid && window.__ptLastPlaying === playing && (now - lastSync <= 850)) return;
+                if (!force && window.__ptLastVid === vid && window.__ptLastPlaying === playing && (now - lastSync <= 420)) return;
                 if (vid && window.__ptLastVid !== vid) {
                     window.__ptUserMuted = false;
                     window.__ptUnmutedVid = '';

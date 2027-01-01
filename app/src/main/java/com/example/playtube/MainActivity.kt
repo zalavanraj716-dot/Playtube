@@ -2419,6 +2419,7 @@ private fun openSearchOverlay() {
     private fun setMusicMode(enable: Boolean) {
         if (!isPlayingLocalAudio && (!isPlayerVisible || playerWebView.url.orEmpty().contains("/shorts/"))) return
         if (enable && isNativeFullscreen) toggleNativeFullscreen(false, fromAutoRotate = false)
+        val wasMusicMode = isMusicMode
         isMusicMode = enable
         if (enable) {
             if (isPlayingLocalAudio) {
@@ -2433,29 +2434,72 @@ private fun openSearchOverlay() {
             } else {
                 musicModeView.setLocalSongMode(false, null)
             }
+            val alreadyShown = wasMusicMode && musicModeView.visibility == View.VISIBLE && musicModeView.alpha >= 0.92f
             musicModeView.animate().cancel()
-            musicModeView.alpha = 0f; musicModeView.translationY = dp(48).toFloat()
-            FluidTransitions.expandFromBottom(musicModeView)
+            musicModeView.visibility = View.VISIBLE
+            musicModeView.scaleX = 1f
+            musicModeView.scaleY = 1f
             musicModeView.bringToFront()
             waterRippleOverlay.bringToFront()
-            musicModeView.animate().alpha(1f).translationY(0f).setDuration(250L).setInterpolator(DecelerateInterpolator(2.0f)).start()
+            if (alreadyShown) {
+                musicModeView.alpha = 1f
+                musicModeView.translationY = 0f
+            } else {
+                musicModeView.alpha = 0f
+                musicModeView.translationY = dp(32).toFloat()
+                musicModeView.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(230L)
+                    .setInterpolator(DecelerateInterpolator(2.0f))
+                    .start()
+            }
             updateWatchPanelLayout(hidePanel = true)
+            applyFullscreenCutout(false)
             refreshMusicAndActionUi()
         } else {
             musicModeView.animate().cancel()
-            musicModeView.animate().alpha(0f).translationY(dp(38).toFloat()).setDuration(190L).setInterpolator(DecelerateInterpolator(1.6f)).withEndAction {
-                if (!isMusicMode) {
-                    FluidTransitions.collapseToBottom(musicModeView)
-                    musicModeView.alpha = 1f; musicModeView.translationY = 0f
-                    if (isPlayingLocalAudio) {
-                        playerContainer.visibility = View.GONE
-                        if (!isLocalMiniHidden) localMiniShadow.visibility = View.VISIBLE; localMiniShadow.bringToFront(); localMiniBar.visibility = View.VISIBLE; localMiniBar.bringToFront()
-                    }
-                }
-            }.start()
+            if (musicModeView.visibility == View.VISIBLE) {
+                musicModeView.animate()
+                    .alpha(0f)
+                    .translationY(dp(34).toFloat())
+                    .setDuration(185L)
+                    .setInterpolator(DecelerateInterpolator(1.6f))
+                    .withEndAction {
+                        if (!isMusicMode) {
+                            musicModeView.visibility = View.GONE
+                            musicModeView.alpha = 1f
+                            musicModeView.translationY = 0f
+                            musicModeView.scaleX = 1f
+                            musicModeView.scaleY = 1f
+                            applyFullscreenCutout(inAnyFullscreen())
+                            if (isPlayingLocalAudio) {
+                                playerContainer.visibility = View.GONE
+                                if (!isLocalMiniHidden) {
+                                    localMiniShadow.visibility = View.VISIBLE
+                                    localMiniShadow.bringToFront()
+                                    localMiniBar.visibility = View.VISIBLE
+                                    localMiniBar.bringToFront()
+                                    bottomPill.bringToFront()
+                                }
+                            }
+                        }
+                    }.start()
+            } else {
+                musicModeView.visibility = View.GONE
+                musicModeView.alpha = 1f
+                musicModeView.translationY = 0f
+                musicModeView.scaleX = 1f
+                musicModeView.scaleY = 1f
+                applyFullscreenCutout(inAnyFullscreen())
+            }
             if (!isPlayingLocalAudio && !isPopupMode && !isCurrentlyInPip()) {
                 updateWatchPanelLayout(hidePanel = isNativeFullscreen)
                 syncWebLayoutClasses(inShorts = false, isLand = isLandscapeNow())
+                syncNativeVideoControlsLayout()
+                if (::nativeVideoControls.isInitialized && nativeVideoControls.visibility == View.VISIBLE) {
+                    nativeVideoControls.updatePlayback(PlayBridge.isPlaying, PlayBridge.positionMs, PlayBridge.durationMs)
+                }
             }
         }
         updatePipParams()
@@ -4586,7 +4630,7 @@ private fun openSearchOverlay() {
                             playing = playing,
                             posMs = posMs,
                             durMs = durMs,
-                            isFav = false,
+                            isFav = LocalMusicFavStore.isFav(this, song.id),
                             shuffle = isShuffleEnabled,
                             repeat = repeatMode,
                             autoPlay = isAutoPlayEnabled,
@@ -4659,8 +4703,9 @@ private fun openSearchOverlay() {
             setMusicMode(true)
         } else if (!isMusicMode) {
             localMiniShadow.visibility = View.VISIBLE; localMiniShadow.bringToFront(); localMiniBar.visibility = View.VISIBLE; localMiniBar.bringToFront()
-            localMiniBar.bringToFront()
             bottomPill.bringToFront()
+        } else {
+            refreshMusicAndActionUi()
         }
     }
 

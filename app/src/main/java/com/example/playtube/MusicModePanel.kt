@@ -1853,6 +1853,7 @@ class MusicModeView(
     private lateinit var heartsOverlay: FloatingHeartsOverlay
     private lateinit var modeToastPill: TextView
     private var lastFavState: Boolean = false
+    private var lastFavTrackId: String = ""
     private var favLockUntilMs: Long = 0L
     private var showRemainingTime: Boolean = false
     private var lastPosMs: Long = 0L
@@ -2602,19 +2603,27 @@ class MusicModeView(
         }
 
         durationMs = durMs.coerceAtLeast(0L)
-        durTv.text = formatTime(durationMs)
-        posTv.text = formatTime(posMs)
-        squigglySeek.updatePlayback(posMs, durationMs, activeVisible)
-        if (isLyricsOpen) lyricsView.updatePosition(posMs)
+        val remMs = (durationMs - lastPosMs).coerceAtLeast(0L)
+        durTv.text = if (showRemainingTime && durationMs > 0L) "-${formatTime(remMs)}" else formatTime(durationMs)
+        posTv.text = formatTime(lastPosMs)
+        squigglySeek.updatePlayback(lastPosMs, durationMs, activeVisible)
+        if (isLyricsOpen) lyricsView.updatePosition(lastPosMs)
 
-        lastFavState = isFav
+        val favTrackChanged = videoId.isNotBlank() && videoId != lastFavTrackId
+        if (favTrackChanged) {
+            lastFavTrackId = videoId
+            favLockUntilMs = 0L
+        }
+        val allowFavSync = favTrackChanged || SystemClock.uptimeMillis() >= favLockUntilMs
         lastShuffleState = shuffle
         lastRepeatState = repeat
-        val accentTint = Color.parseColor("#FF3B5C")
 
-        favBtn.background = FluidTransitions.borderlessBg(context)
+        if (favBtn.background == null) favBtn.background = FluidTransitions.borderlessBg(context)
         favBtn.setIdleColor(p.textSecondary)
-        favBtn.setLiked(isFav, animate = false)
+        if (allowFavSync) {
+            lastFavState = isFav
+            favBtn.setLiked(isFav, animate = false)
+        }
         favBtn.elevation = 0f
 
         val acc = NeumorphStyle.accentColor(p.isDark)
