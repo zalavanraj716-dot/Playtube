@@ -38,12 +38,12 @@ object AppTheme {
     val dark = GlassPalette(
         isDark = true,
         bg = Color.parseColor("#0A0C12"),
-        barTop = Color.parseColor("#9C1C1F2B"),
-        barBot = Color.parseColor("#8812141E"),
-        barStroke = Color.parseColor("#38FFFFFF"),
-        cardTop = Color.parseColor("#7E1B1E2A"),
-        cardBot = Color.parseColor("#6E13151F"),
-        cardStroke = Color.parseColor("#28FFFFFF"),
+        barTop = Color.parseColor("#8F1A1D28"),
+        barBot = Color.parseColor("#7A10121C"),
+        barStroke = Color.parseColor("#34FFFFFF"),
+        cardTop = Color.parseColor("#701A1D28"),
+        cardBot = Color.parseColor("#5E12141E"),
+        cardStroke = Color.parseColor("#24FFFFFF"),
         chipTop = Color.parseColor("#24FFFFFF"),
         chipBot = Color.parseColor("#12FFFFFF"),
         chipStroke = Color.parseColor("#30FFFFFF"),
@@ -56,7 +56,7 @@ object AppTheme {
         textSecondary = Color.parseColor("#A1A1AA"),
         textMuted = Color.parseColor("#71717A"),
         inputBg = Color.parseColor("#1CFFFFFF"),
-        sheetBg = Color.parseColor("#B814161F"),
+        sheetBg = Color.parseColor("#A412141E"),
         avatarBg = Color.parseColor("#222532"),
         thumbBg = Color.parseColor("#14161E")
     )
@@ -64,12 +64,12 @@ object AppTheme {
     val light = GlassPalette(
         isDark = false,
         bg = Color.parseColor("#F2F2F7"),
-        barTop = Color.parseColor("#C8FFFFFF"),
-        barBot = Color.parseColor("#B0F5F6FA"),
-        barStroke = Color.parseColor("#A8FFFFFF"),
-        cardTop = Color.parseColor("#BEFFFFFF"),
-        cardBot = Color.parseColor("#A6F6F7FB"),
-        cardStroke = Color.parseColor("#99FFFFFF"),
+        barTop = Color.parseColor("#B8FFFFFF"),
+        barBot = Color.parseColor("#9CF4F6FB"),
+        barStroke = Color.parseColor("#B5FFFFFF"),
+        cardTop = Color.parseColor("#ACFFFFFF"),
+        cardBot = Color.parseColor("#90F5F7FC"),
+        cardStroke = Color.parseColor("#9EFFFFFF"),
         chipTop = Color.parseColor("#A6FFFFFF"),
         chipBot = Color.parseColor("#82F3F4F8"),
         chipStroke = Color.parseColor("#99FFFFFF"),
@@ -82,7 +82,7 @@ object AppTheme {
         textSecondary = Color.parseColor("#636366"),
         textMuted = Color.parseColor("#8E8E93"),
         inputBg = Color.parseColor("#85FFFFFF"),
-        sheetBg = Color.parseColor("#CCF8F9FC"),
+        sheetBg = Color.parseColor("#B6F7F8FC"),
         avatarBg = Color.parseColor("#E5E5EA"),
         thumbBg = Color.parseColor("#E5E5EA")
     )
@@ -91,13 +91,13 @@ object AppTheme {
     fun of(ctx: Context): GlassPalette = palette(AppPrefs.isDarkMode(ctx))
     fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
 
-    fun glassRect(top: Int, bot: Int, stroke: Int, radiusPx: Float, strokePx: Int = 2): GradientDrawable =
+    fun glassRect(top: Int, bot: Int, stroke: Int, radiusPx: Float, strokePx: Int = 1): GradientDrawable =
         GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bot)).apply {
             cornerRadius = radiusPx
-            setStroke(strokePx, stroke)
+            setStroke(strokePx.coerceAtMost(2), stroke)
         }
 
-    fun glassOval(top: Int, bot: Int, stroke: Int, strokePx: Int = 2): GradientDrawable =
+    fun glassOval(top: Int, bot: Int, stroke: Int, strokePx: Int = 1): GradientDrawable =
         GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bot)).apply {
             shape = GradientDrawable.OVAL
             setStroke(strokePx, stroke)

@@ -365,7 +365,7 @@ object TempHotUpdater {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(18))
-            background = NeumorphStyle.raised(dp(28).toFloat(), p.isDark)
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(28).toFloat(), dp(1), p.isDark)
         }
         root.addView(NeumorphStyle.makePopupHandle(ctx))
 
@@ -560,10 +560,10 @@ object TempHotUpdater {
                     progBar.visibility = View.GONE
                     btnMainAction.visibility = View.VISIBLE
                     btnCancel.visibility = View.GONE
-                    btnMainAction.background = OriginalButtonEngine.accentButton(dp(16).toFloat(), Color.parseColor("#10B981"), p.isDark)
+                    btnMainAction.background = OriginalButtonEngine.accentButton(dp(16).toFloat(), Color.parseColor("#34C759"), p.isDark)
                     mainBtnLabel.setTextColor(Color.WHITE)
                     mainBtnIcon.setImageDrawable(UiIcons.download(dp(17), Color.WHITE))
-                    mainBtnLabel.text = "Install Again"
+                    mainBtnLabel.text = "Install Now"
                 }
                 UiState.ERROR -> {
                     progBar.visibility = View.GONE
@@ -601,6 +601,12 @@ object TempHotUpdater {
                         hdrSub.text = "Installed: Build #${m.buildNumber}"
                         statusTitle.text = "Up to Date ✓"
                         statusDesc.text = "${m.changelog} • ${m.builtAt}"
+                    }
+                    res.isDownloadedReady -> {
+                        uiState = UiState.READY
+                        hdrSub.text = "Build #${m.buildNumber} • Saved on device"
+                        statusTitle.text = "Downloaded & Ready ✓"
+                        statusDesc.text = "Already downloaded. Tap 'Install Now' — no re-download needed."
                     }
                     else -> {
                         uiState = UiState.AVAILABLE
@@ -646,8 +652,8 @@ object TempHotUpdater {
                     if (!dialog.isShowing) return@downloadAndInstall
                     if (ok) {
                         uiState = UiState.READY
-                        statusTitle.text = "Update Ready ✓"
-                        statusDesc.text = "Tap 'Update' in Android's installer popup."
+                        statusTitle.text = "Downloaded & Ready ✓"
+                        statusDesc.text = "Tap 'Update' in Android installer. If it closes, tap 'Install Now' — no re-download!"
                         onPatchApplied()
                         renderButtons()
                     } else if (err == "Cancelled") {
@@ -672,7 +678,15 @@ object TempHotUpdater {
 
         btnMainAction.setOnClickListener {
             when (uiState) {
-                UiState.AVAILABLE, UiState.PAUSED, UiState.READY -> startOrResumeDownload()
+                UiState.READY -> {
+                    val m = latestCheck?.manifest
+                    if (m != null && DeltaApkUpdater.installReadyApk(ctx, m)) {
+                        statusDesc.text = "Opening Android installer... (already downloaded)"
+                    } else {
+                        startOrResumeDownload()
+                    }
+                }
+                UiState.AVAILABLE, UiState.PAUSED -> startOrResumeDownload()
                 UiState.DOWNLOADING -> {
                     statusTitle.text = "Pausing..."
                     DeltaApkUpdater.pauseDownload()
@@ -699,19 +713,17 @@ object TempHotUpdater {
             renderButtons()
         }
 
+        dialog.setCanceledOnTouchOutside(false)
         dialog.setOnDismissListener {
             if (uiState == UiState.DOWNLOADING) {
                 DeltaApkUpdater.pauseDownload()
             }
         }
 
-        root.translationY = dp(40).toFloat()
-        root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
         dialog.show()
-        root.animate().translationY(0f).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(2.0f)).start()
         runUpdateCheck()
     }
 }

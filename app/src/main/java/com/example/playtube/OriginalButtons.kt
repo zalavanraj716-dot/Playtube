@@ -209,8 +209,7 @@ object OriginalButtonEngine {
         private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        private val caCyanPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        private val caPinkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val innerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val causticPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
@@ -238,142 +237,143 @@ object OriginalButtonEngine {
 
         private fun rebuildShaders(w: Float, h: Float) {
             val useDarkGlass = isDark || kind == SurfaceKind.OVERLAY_CIRCLE || kind == SurfaceKind.ACCENT_PRIMARY
-            // Optical Chromatic Aberration (chromaticAberration=2): Cyan top-left + Magenta bottom-right prism edge
+            // True Apple iOS 26 Liquid Glass: pure luminous white inner refraction + whisper-thin neutral hairline rim
             if (kind != SurfaceKind.INSET) {
-                caCyanPaint.strokeWidth = dpF(1.15f)
-                caCyanPaint.shader = LinearGradient(
-                    0f, 0f, w, h,
-                    if (useDarkGlass) intArrayOf(Color.parseColor("#7A5CE8FF"), Color.parseColor("#1A5CE8FF"), Color.TRANSPARENT)
-                    else intArrayOf(Color.parseColor("#6600C2FF"), Color.parseColor("#1400C2FF"), Color.TRANSPARENT),
-                    floatArrayOf(0f, 0.42f, 0.85f),
-                    Shader.TileMode.CLAMP
-                )
-                caPinkPaint.strokeWidth = dpF(1.15f)
-                caPinkPaint.shader = LinearGradient(
-                    0f, 0f, w, h,
-                    if (useDarkGlass) intArrayOf(Color.TRANSPARENT, Color.parseColor("#1CFF4D94"), Color.parseColor("#72FF4D94"))
-                    else intArrayOf(Color.TRANSPARENT, Color.parseColor("#16FF3B8D"), Color.parseColor("#5AFF3B8D")),
-                    floatArrayOf(0.15f, 0.58f, 1f),
+                innerRimPaint.strokeWidth = dpF(1.1f)
+                innerRimPaint.shader = LinearGradient(
+                    0f, 0f, w * 0.65f, h,
+                    if (useDarkGlass) intArrayOf(
+                        Color.parseColor("#4CFFFFFF"),
+                        Color.parseColor("#0DFFFFFF"),
+                        Color.parseColor("#08FFFFFF"),
+                        Color.parseColor("#2AFFFFFF")
+                    ) else intArrayOf(
+                        Color.parseColor("#EBFFFFFF"),
+                        Color.parseColor("#42FFFFFF"),
+                        Color.parseColor("#18FFFFFF"),
+                        Color.parseColor("#A6FFFFFF")
+                    ),
+                    floatArrayOf(0f, 0.35f, 0.72f, 1f),
                     Shader.TileMode.CLAMP
                 )
                 causticPaint.shader = LinearGradient(
-                    0f, h * 0.68f, 0f, h,
+                    0f, h * 0.66f, 0f, h,
                     Color.TRANSPARENT,
-                    if (useDarkGlass) Color.parseColor("#1EFFFFFF") else Color.parseColor("#38FFFFFF"),
+                    if (useDarkGlass) Color.parseColor("#18FFFFFF") else Color.parseColor("#3EFFFFFF"),
                     Shader.TileMode.CLAMP
                 )
             } else {
-                caCyanPaint.shader = null
-                caPinkPaint.shader = null
+                innerRimPaint.shader = null
                 causticPaint.shader = null
             }
 
             when (kind) {
                 SurfaceKind.RAISED -> {
-                    val glass = capAlpha(baseColor, if (isDark) 132 else 196)
-                    val topC = withAlpha(mix(glass, Color.WHITE, if (isDark) 0.14f else 0.55f), Color.alpha(glass))
-                    val botC = withAlpha(mix(glass, Color.BLACK, if (isDark) 0.10f else 0.03f), (Color.alpha(glass) * 0.88f).toInt())
-                    bodyPaint.shader = LinearGradient(0f, 0f, w * 0.35f, h, topC, botC, Shader.TileMode.CLAMP)
-                    borderPaint.strokeWidth = dpF(0.95f)
+                    val glass = capAlpha(baseColor, if (isDark) 108 else 156)
+                    val topC = withAlpha(mix(glass, Color.WHITE, if (isDark) 0.14f else 0.62f), Color.alpha(glass))
+                    val botC = withAlpha(mix(glass, Color.BLACK, if (isDark) 0.10f else 0.02f), (Color.alpha(glass) * 0.84f).toInt())
+                    bodyPaint.shader = LinearGradient(0f, 0f, w * 0.30f, h, topC, botC, Shader.TileMode.CLAMP)
+                    borderPaint.strokeWidth = dpF(0.75f)
                     borderPaint.shader = LinearGradient(
                         0f, 0f, w, h,
-                        if (isDark) intArrayOf(Color.parseColor("#78FFFFFF"), Color.parseColor("#18FFFFFF"), Color.parseColor("#14FFFFFF"), Color.parseColor("#50FFFFFF"))
-                        else intArrayOf(Color.parseColor("#F2FFFFFF"), Color.parseColor("#55FFFFFF"), Color.parseColor("#3090A0B8"), Color.parseColor("#DCFFFFFF")),
-                        floatArrayOf(0f, 0.32f, 0.68f, 1f),
+                        if (isDark) intArrayOf(Color.parseColor("#44FFFFFF"), Color.parseColor("#14FFFFFF"), Color.parseColor("#26FFFFFF"))
+                        else intArrayOf(Color.parseColor("#CCFFFFFF"), Color.parseColor("#1A000000"), Color.parseColor("#78FFFFFF")),
+                        floatArrayOf(0f, 0.50f, 1f),
                         Shader.TileMode.CLAMP
                     )
                     sheenPaint.shader = LinearGradient(
-                        0f, 0f, 0f, h * 0.46f,
-                        if (isDark) Color.parseColor("#28FFFFFF") else Color.parseColor("#5CFFFFFF"),
+                        0f, 0f, 0f, h * 0.48f,
+                        if (isDark) Color.parseColor("#22FFFFFF") else Color.parseColor("#66FFFFFF"),
                         Color.TRANSPARENT,
                         Shader.TileMode.CLAMP
                     )
                 }
                 SurfaceKind.GLASS_SHEET -> {
-                    val maxA = if (isDark) 178 else 210
+                    val maxA = if (isDark) 162 else 190
                     val topC = capAlpha(customTop ?: baseColor, maxA)
-                    val botC = capAlpha(customBot ?: baseColor, maxA)
+                    val botC = capAlpha(customBot ?: baseColor, (maxA * 0.92f).toInt())
                     bodyPaint.shader = LinearGradient(0f, 0f, w * 0.25f, h, topC, botC, Shader.TileMode.CLAMP)
-                    borderPaint.strokeWidth = dpF(1.0f)
+                    borderPaint.strokeWidth = dpF(0.80f)
                     borderPaint.shader = LinearGradient(
                         0f, 0f, w, h,
-                        if (isDark) intArrayOf(Color.parseColor("#7CFFFFFF"), Color.parseColor("#1AFFFFFF"), Color.parseColor("#16FFFFFF"), Color.parseColor("#54FFFFFF"))
-                        else intArrayOf(Color.parseColor("#F5FFFFFF"), Color.parseColor("#58FFFFFF"), Color.parseColor("#2C8898B0"), Color.parseColor("#E0FFFFFF")),
-                        floatArrayOf(0f, 0.32f, 0.68f, 1f),
+                        if (isDark) intArrayOf(Color.parseColor("#50FFFFFF"), Color.parseColor("#18FFFFFF"), Color.parseColor("#32FFFFFF"))
+                        else intArrayOf(Color.parseColor("#D8FFFFFF"), Color.parseColor("#1C000000"), Color.parseColor("#90FFFFFF")),
+                        floatArrayOf(0f, 0.50f, 1f),
                         Shader.TileMode.CLAMP
                     )
                     sheenPaint.shader = LinearGradient(
-                        0f, 0f, 0f, h * 0.36f,
-                        if (isDark) Color.parseColor("#22FFFFFF") else Color.parseColor("#52FFFFFF"),
+                        0f, 0f, 0f, h * 0.34f,
+                        if (isDark) Color.parseColor("#1CFFFFFF") else Color.parseColor("#58FFFFFF"),
                         Color.TRANSPARENT,
                         Shader.TileMode.CLAMP
                     )
                 }
                 SurfaceKind.SELECTED -> {
-                    val topC = withAlpha(mix(accentColor, Color.WHITE, if (isDark) 0.18f else 0.32f), if (isDark) 74 else 40)
-                    val botC = withAlpha(accentColor, if (isDark) 48 else 26)
+                    val topC = withAlpha(mix(accentColor, Color.WHITE, if (isDark) 0.16f else 0.30f), if (isDark) 70 else 44)
+                    val botC = withAlpha(accentColor, if (isDark) 42 else 24)
                     bodyPaint.shader = LinearGradient(0f, 0f, w, h, topC, botC, Shader.TileMode.CLAMP)
-                    borderPaint.strokeWidth = dpF(1.05f)
+                    borderPaint.strokeWidth = dpF(0.80f)
                     borderPaint.shader = LinearGradient(
                         0f, 0f, w, h,
-                        intArrayOf(Color.parseColor("#88FFFFFF"), withAlpha(accentColor, if (isDark) 170 else 130), Color.parseColor("#58FFFFFF")),
-                        floatArrayOf(0f, 0.5f, 1f),
+                        if (isDark) intArrayOf(Color.parseColor("#66FFFFFF"), withAlpha(accentColor, 130), Color.parseColor("#38FFFFFF"))
+                        else intArrayOf(Color.parseColor("#D8FFFFFF"), withAlpha(accentColor, 92), Color.parseColor("#88FFFFFF")),
+                        floatArrayOf(0f, 0.50f, 1f),
                         Shader.TileMode.CLAMP
                     )
                     sheenPaint.shader = LinearGradient(
                         0f, 0f, 0f, h * 0.46f,
-                        if (isDark) Color.parseColor("#2EFFFFFF") else Color.parseColor("#56FFFFFF"),
+                        if (isDark) Color.parseColor("#26FFFFFF") else Color.parseColor("#5CFFFFFF"),
                         Color.TRANSPARENT,
                         Shader.TileMode.CLAMP
                     )
                 }
                 SurfaceKind.ACCENT_PRIMARY -> {
-                    val topC = withAlpha(mix(accentColor, Color.WHITE, 0.20f), 224)
-                    val botC = withAlpha(mix(accentColor, Color.BLACK, 0.16f), 218)
+                    val topC = withAlpha(mix(accentColor, Color.WHITE, 0.18f), 220)
+                    val botC = withAlpha(mix(accentColor, Color.BLACK, 0.14f), 214)
                     bodyPaint.shader = LinearGradient(0f, 0f, w, h, topC, botC, Shader.TileMode.CLAMP)
-                    borderPaint.strokeWidth = dpF(1.0f)
+                    borderPaint.strokeWidth = dpF(0.80f)
                     borderPaint.shader = LinearGradient(
                         0f, 0f, w, h,
-                        intArrayOf(Color.parseColor("#85FFFFFF"), Color.parseColor("#22FFFFFF"), Color.parseColor("#55FFFFFF")),
-                        floatArrayOf(0f, 0.5f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                    sheenPaint.shader = LinearGradient(
-                        0f, 0f, 0f, h * 0.48f,
-                        Color.parseColor("#36FFFFFF"),
-                        Color.TRANSPARENT,
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                SurfaceKind.INSET -> {
-                    val topC = if (isDark) Color.parseColor("#18FFFFFF") else Color.parseColor("#10000000")
-                    val botC = if (isDark) Color.parseColor("#10FFFFFF") else Color.parseColor("#08000000")
-                    bodyPaint.shader = LinearGradient(0f, 0f, 0f, h, topC, botC, Shader.TileMode.CLAMP)
-                    borderPaint.strokeWidth = dpF(0.85f)
-                    borderPaint.shader = LinearGradient(
-                        0f, 0f, 0f, h,
-                        if (isDark) Color.parseColor("#26FFFFFF") else Color.parseColor("#16000000"),
-                        if (isDark) Color.parseColor("#12FFFFFF") else Color.parseColor("#70FFFFFF"),
-                        Shader.TileMode.CLAMP
-                    )
-                    sheenPaint.shader = null
-                }
-                SurfaceKind.OVERLAY_CIRCLE -> {
-                    val glass = capAlpha(baseColor, if (isActive) 168 else 112)
-                    val topC = withAlpha(mix(glass, Color.WHITE, if (isActive) 0.18f else 0.12f), Color.alpha(glass))
-                    val botC = withAlpha(mix(glass, Color.BLACK, 0.22f), Color.alpha(glass))
-                    bodyPaint.shader = LinearGradient(0f, 0f, w * 0.35f, h, topC, botC, Shader.TileMode.CLAMP)
-                    borderPaint.strokeWidth = dpF(1.0f)
-                    borderPaint.shader = LinearGradient(
-                        0f, 0f, w, h,
-                        if (isActive) intArrayOf(Color.parseColor("#92FFFFFF"), withAlpha(accentColor, 200), Color.parseColor("#66FFFFFF"))
-                        else intArrayOf(Color.parseColor("#88FFFFFF"), Color.parseColor("#1EFFFFFF"), Color.parseColor("#18FFFFFF"), Color.parseColor("#5CFFFFFF")),
-                        if (isActive) floatArrayOf(0f, 0.5f, 1f) else floatArrayOf(0f, 0.32f, 0.68f, 1f),
+                        intArrayOf(Color.parseColor("#6CFFFFFF"), Color.parseColor("#1AFFFFFF"), Color.parseColor("#40FFFFFF")),
+                        floatArrayOf(0f, 0.50f, 1f),
                         Shader.TileMode.CLAMP
                     )
                     sheenPaint.shader = LinearGradient(
                         0f, 0f, 0f, h * 0.46f,
                         Color.parseColor("#30FFFFFF"),
+                        Color.TRANSPARENT,
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                SurfaceKind.INSET -> {
+                    val topC = if (isDark) Color.parseColor("#14FFFFFF") else Color.parseColor("#0B000000")
+                    val botC = if (isDark) Color.parseColor("#0CFFFFFF") else Color.parseColor("#06000000")
+                    bodyPaint.shader = LinearGradient(0f, 0f, 0f, h, topC, botC, Shader.TileMode.CLAMP)
+                    borderPaint.strokeWidth = dpF(0.65f)
+                    borderPaint.shader = LinearGradient(
+                        0f, 0f, 0f, h,
+                        if (isDark) Color.parseColor("#1AFFFFFF") else Color.parseColor("#12000000"),
+                        if (isDark) Color.parseColor("#0EFFFFFF") else Color.parseColor("#58FFFFFF"),
+                        Shader.TileMode.CLAMP
+                    )
+                    sheenPaint.shader = null
+                }
+                SurfaceKind.OVERLAY_CIRCLE -> {
+                    val glass = capAlpha(baseColor, if (isActive) 158 else 96)
+                    val topC = withAlpha(mix(glass, Color.WHITE, if (isActive) 0.16f else 0.10f), Color.alpha(glass))
+                    val botC = withAlpha(mix(glass, Color.BLACK, 0.20f), Color.alpha(glass))
+                    bodyPaint.shader = LinearGradient(0f, 0f, w * 0.30f, h, topC, botC, Shader.TileMode.CLAMP)
+                    borderPaint.strokeWidth = dpF(0.80f)
+                    borderPaint.shader = LinearGradient(
+                        0f, 0f, w, h,
+                        if (isActive) intArrayOf(Color.parseColor("#78FFFFFF"), withAlpha(accentColor, 170), Color.parseColor("#44FFFFFF"))
+                        else intArrayOf(Color.parseColor("#62FFFFFF"), Color.parseColor("#18FFFFFF"), Color.parseColor("#38FFFFFF")),
+                        floatArrayOf(0f, 0.50f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    sheenPaint.shader = LinearGradient(
+                        0f, 0f, 0f, h * 0.46f,
+                        Color.parseColor("#2AFFFFFF"),
                         Color.TRANSPARENT,
                         Shader.TileMode.CLAMP
                     )
@@ -454,28 +454,21 @@ object OriginalButtonEngine {
                 drawShape(canvas, bodyRect, radiusPx, pressPaint)
             }
 
-            // 5. Chromatic Aberration (2px Cyan/Magenta optical prism rim) + Crisp Liquid Glass border
-            val caShift = dpF(0.9f)
-            if (caCyanPaint.shader != null && bodyRect.width() > caShift * 4f && bodyRect.height() > caShift * 4f) {
-                val caR = (radiusPx - caShift).coerceAtLeast(0f)
-                tmpRect.set(
-                    bodyRect.left + caShift * 0.45f,
-                    bodyRect.top + caShift * 0.45f,
-                    bodyRect.right - caShift * 1.45f,
-                    bodyRect.bottom - caShift * 1.25f
-                )
-                drawShape(canvas, tmpRect, caR, caCyanPaint)
-
-                tmpRect.set(
-                    bodyRect.left + caShift * 1.45f,
-                    bodyRect.top + caShift * 1.25f,
-                    bodyRect.right - caShift * 0.45f,
-                    bodyRect.bottom - caShift * 0.45f
-                )
-                drawShape(canvas, tmpRect, caR, caPinkPaint)
+            // 5. Apple iPhone Liquid Glass inner specular refraction + razor-thin hairline border
+            val halfStroke = borderPaint.strokeWidth * 0.5f
+            if (innerRimPaint.shader != null) {
+                val innerOff = borderPaint.strokeWidth + innerRimPaint.strokeWidth * 0.5f
+                if (bodyRect.width() > innerOff * 3f && bodyRect.height() > innerOff * 3f) {
+                    tmpRect.set(
+                        bodyRect.left + innerOff,
+                        bodyRect.top + innerOff,
+                        bodyRect.right - innerOff,
+                        bodyRect.bottom - innerOff
+                    )
+                    drawShape(canvas, tmpRect, (radiusPx - innerOff).coerceAtLeast(0f), innerRimPaint)
+                }
             }
 
-            val halfStroke = borderPaint.strokeWidth * 0.5f
             tmpRect.set(
                 bodyRect.left + halfStroke,
                 bodyRect.top + halfStroke,
@@ -490,8 +483,7 @@ object OriginalButtonEngine {
         override fun setAlpha(alpha: Int) {
             bodyPaint.alpha = alpha
             borderPaint.alpha = alpha
-            caCyanPaint.alpha = alpha
-            caPinkPaint.alpha = alpha
+            innerRimPaint.alpha = alpha
             causticPaint.alpha = alpha
             sheenPaint.alpha = alpha
             pressPaint.alpha = alpha

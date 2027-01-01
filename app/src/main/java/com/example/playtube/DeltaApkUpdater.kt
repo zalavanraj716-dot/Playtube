@@ -54,7 +54,8 @@ data class DeltaCheckResult(
     val canUseDelta: Boolean,
     val installedSha256: String,
     val error: String? = null,
-    val mismatchReason: String? = null
+    val mismatchReason: String? = null,
+    val isDownloadedReady: Boolean = false
 )
 
 // True Byte-Exact Delta APK Updater with Real Pause / Resume (HTTP Range) & Cancel
@@ -98,6 +99,7 @@ object DeltaApkUpdater {
                 File(otaDir, "PlayTube_Update.apk").delete()
                 File(otaDir, "delta.ptd.gz").delete()
                 File(otaDir, "ota_state.txt").delete()
+                File(otaDir, "ota_ready_sha.txt").delete()
             } catch (_: Throwable) {}
         }
     }
@@ -141,6 +143,54 @@ object DeltaApkUpdater {
             sb.append(String.format(Locale.US, "%02x", b.toInt() and 0xFF))
         }
         return sb.toString()
+    }
+
+    private fun fileSha256(file: File): String {
+        return try {
+            val md = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(64 * 1024)
+            FileInputStream(file).use { inp ->
+                while (true) {
+                    val r = inp.read(buf)
+                    if (r <= 0) break
+                    md.update(buf, 0, r)
+                }
+            }
+            bytesToHex(md.digest())
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    fun getReadyApk(ctx: Context, manifest: DeltaReleaseManifest): File? {
+        return try {
+            val otaDir = File(ctx.applicationContext.cacheDir, "ota")
+            val apk = File(otaDir, "PlayTube_Update.apk")
+            val readyFile = File(otaDir, "ota_ready_sha.txt")
+            if (!apk.exists() || apk.length() <= 4096L || !readyFile.exists()) return null
+            if (manifest.fullApkSize > 0L && apk.length() != manifest.fullApkSize) return null
+            val savedTag = readyFile.readText().trim()
+            val expectedTag = manifest.targetSha256.ifBlank { "build:${manifest.buildNumber}" }
+            if (savedTag.equals(expectedTag, ignoreCase = true)) apk else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun installReadyApk(ctx: Context, manifest: DeltaReleaseManifest): Boolean {
+        val ready = getReadyApk(ctx, manifest) ?: return false
+        installApkFile(ctx, ready)
+        return true
+    }
+
+    private fun clearOtaCache(appCtx: Context) {
+        try {
+            val otaDir = File(appCtx.cacheDir, "ota")
+            File(otaDir, "PlayTube_Update.apk").delete()
+            File(otaDir, "delta.ptd.gz").delete()
+            File(otaDir, "ota_state.txt").delete()
+            File(otaDir, "ota_ready_sha.txt").delete()
+        } catch (_: Throwable) {}
     }
 
     fun getInstalledApkSha256(ctx: Context): String {
@@ -297,15 +347,19 @@ object DeltaApkUpdater {
 
                 val hasUpdate = manifest.targetSha256.isNotBlank() &&
                     !manifest.targetSha256.equals(installedSha, ignoreCase = true)
+                if (!hasUpdate) {
+                    clearOtaCache(appCtx)
+                }
+                val isReady = hasUpdate && (getReadyApk(appCtx, manifest) != null)
                 val installedApk = File(appCtx.applicationInfo.sourceDir)
                 var mismatchReason: String? = null
-                val canDelta = if (hasUpdate && manifest.libRefs.isNotEmpty()) {
+                val canDelta = if (hasUpdate && !isReady && manifest.libRefs.isNotEmpty()) {
                     val idx = readZipLibIndex(installedApk)
                     mismatchReason = verifyInstalledLibsMatch(installedApk, idx, manifest.libRefs)
                     mismatchReason == null
                 } else false
 
-                mainHandler.post { onResult(DeltaCheckResult(manifest, hasUpdate, canDelta, installedSha, null, mismatchReason)) }
+                mainHandler.post { onResult(DeltaCheckResult(manifest, hasUpdate, canDelta, installedSha, null, mismatchReason, isReady)) }
             } catch (t: Throwable) {
                 mainHandler.post {
                     onResult(DeltaCheckResult(null, false, false, "", t.javaClass.simpleName))
@@ -335,10 +389,21 @@ object DeltaApkUpdater {
 
         exec.execute {
             if (myGen != sessionGen.get()) return@execute
+            val existingReady = getReadyApk(appCtx, manifest)
+            if (existingReady != null) {
+                mainHandler.post {
+                    onProgress(100, "Already downloaded ✓ Opening installer...")
+                    installApkFile(ctx, existingReady)
+                    onDone(true, null)
+                }
+                return@execute
+            }
+
             val otaDir = File(appCtx.cacheDir, "ota").apply { mkdirs() }
             val outApk = File(otaDir, "PlayTube_Update.apk")
             val tmpDelta = File(otaDir, "delta.ptd.gz")
             val stateFile = File(otaDir, "ota_state.txt")
+            val readyFile = File(otaDir, "ota_ready_sha.txt")
             val expectedState = "${manifest.targetSha256}|$useDelta"
             val targetFile = if (useDelta) tmpDelta else outApk
             val expectedSize = if (useDelta) manifest.deltaSize else manifest.fullApkSize
@@ -356,7 +421,7 @@ object DeltaApkUpdater {
                 val canResume = (prevState == expectedState && targetFile.exists() && targetFile.length() > 0L)
                 val existingBytes = if (canResume) targetFile.length() else 0L
                 if (!canResume) {
-                    try { outApk.delete(); tmpDelta.delete() } catch (_: Throwable) {}
+                    try { outApk.delete(); tmpDelta.delete(); readyFile.delete() } catch (_: Throwable) {}
                     try { stateFile.writeText(expectedState) } catch (_: Throwable) {}
                 }
 
@@ -526,7 +591,19 @@ object DeltaApkUpdater {
                     }
                 }
 
-                try { stateFile.delete() } catch (_: Throwable) {}
+                if (!useDelta && manifest.targetSha256.isNotBlank()) {
+                    mainHandler.post { onProgress(98, "Verifying update package...") }
+                    val actualFullSha = fileSha256(outApk)
+                    if (!actualFullSha.equals(manifest.targetSha256, ignoreCase = true)) {
+                        try { outApk.delete(); stateFile.delete(); readyFile.delete() } catch (_: Throwable) {}
+                        mainHandler.post { onDone(false, "Downloaded APK verification failed") }
+                        return@execute
+                    }
+                }
+                try {
+                    readyFile.writeText(manifest.targetSha256.ifBlank { "build:${manifest.buildNumber}" })
+                    stateFile.delete()
+                } catch (_: Throwable) {}
                 mainHandler.post {
                     onProgress(100, "Verified ✓ Opening installer...")
                     installApkFile(ctx, outApk)
@@ -540,10 +617,10 @@ object DeltaApkUpdater {
                         if (onPaused != null) onPaused(p, savedLen, tot) else onDone(false, "Paused")
                     }
                 } else if (cancelRequested || myGen != sessionGen.get()) {
-                    try { outApk.delete(); tmpDelta.delete(); stateFile.delete() } catch (_: Throwable) {}
+                    try { outApk.delete(); tmpDelta.delete(); stateFile.delete(); readyFile.delete() } catch (_: Throwable) {}
                     if (cancelRequested) mainHandler.post { onDone(false, "Cancelled") }
                 } else {
-                    try { outApk.delete(); tmpDelta.delete(); stateFile.delete() } catch (_: Throwable) {}
+                    try { outApk.delete(); tmpDelta.delete(); stateFile.delete(); readyFile.delete() } catch (_: Throwable) {}
                     mainHandler.post { onDone(false, t.message ?: t.javaClass.simpleName) }
                 }
             } finally {
