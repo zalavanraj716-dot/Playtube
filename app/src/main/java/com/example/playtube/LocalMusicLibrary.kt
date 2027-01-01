@@ -1352,7 +1352,7 @@ class LocalMusicPanelView(
                 }
             },
             onStartDrag = { vh ->
-                if (filterText.isBlank() && musicSubTab == "songs" && adapterRef.itemCount > 1) {
+                if (filterText.isBlank() && musicSubTab == "songs" && (adapterRef?.itemCount ?: 0) > 1) {
                     ensureCustomOrderForDrag()
                     helperRef.startDrag(vh)
                 }
@@ -1375,6 +1375,7 @@ class LocalMusicPanelView(
                 textAlign = Paint.Align.LEFT
             }
 
+            @Suppress("UNNECESSARY_SAFE_CALL")
             override fun isLongPressDragEnabled(): Boolean =
                 filterText.isBlank() && musicSubTab == "songs" && (adapterRef?.itemCount ?: 0) > 1
 
