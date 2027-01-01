@@ -1159,9 +1159,10 @@ object SoundEffectsEngine {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false; clipToPadding = false
-            setPadding(dp(15), dp(14), dp(15), dp(15))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(22).toFloat(), dp(1), p.isDark)
+            setPadding(dp(15), dp(12), dp(15), dp(15))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(28).toFloat(), dp(1), p.isDark)
         }
+        root.addView(NeumorphStyle.makePopupHandle(ctx))
         val titleRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
@@ -1179,14 +1180,15 @@ object SoundEffectsEngine {
         val safeBadge = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(9), dp(4), dp(9), dp(4))
+            val safeGreen = if (p.isDark) Color.parseColor("#30D158") else Color.parseColor("#15803D")
             background = GradientDrawable().apply {
-                cornerRadius = dp(11).toFloat()
-                setColor(Color.parseColor("#2410B981"))
-                setStroke(dp(1), Color.parseColor("#6610B981"))
+                cornerRadius = dp(12).toFloat()
+                setColor(if (p.isDark) Color.parseColor("#2430D158") else Color.parseColor("#1A15803D"))
+                setStroke(dp(1), if (p.isDark) Color.parseColor("#5530D158") else Color.parseColor("#4415803D"))
             }
             addView(ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.CENTER
-                setImageDrawable(UiIcons.shieldCheck(dp(13), Color.parseColor("#10B981")))
+                setImageDrawable(UiIcons.shieldCheck(dp(13), safeGreen))
                 layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(4) }
             })
             addView(TextView(ctx).apply {
@@ -2383,7 +2385,7 @@ class MusicModeView(
         val pal = meshBg.getPaletteColors()
         val cornerPx = if (playing) dp(21).toFloat() else dp(34).toFloat()
         btnPlayPause.clearColorFilter(); btnPlayPause.imageTintList = null
-        btnPlayPause.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#6B72FF"), Color.parseColor("#4F56E8"))).apply { shape = GradientDrawable.OVAL }
+        btnPlayPause.background = OriginalButtonEngine.accentOval(NeumorphStyle.accentColor(p.isDark), p.isDark)
         PremiumGlass.apply3d(btnPlayPause, 10f, p.isDark)
         btnPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(28), Color.WHITE) else AppIcons.play(dp(28), Color.WHITE))
     }

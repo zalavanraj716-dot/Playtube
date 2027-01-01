@@ -272,24 +272,10 @@ object PlayTubeSettingsSheet {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(22))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), p.barStroke)
-            }
+            setPadding(dp(18), dp(12), dp(18), dp(20))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(28).toFloat(), dp(1), p.isDark)
         }
-
-        val handle = View(ctx).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = dp(4).toFloat()
-                setColor(p.textMuted)
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(14)
-            }
-        }
-        root.addView(handle)
+        root.addView(NeumorphStyle.makePopupHandle(ctx))
 
         fun sectionTitle(txt: String) = TextView(ctx).apply {
             text = txt
@@ -463,10 +449,10 @@ object PlayTubeSettingsSheet {
 
             fun refreshSoundBtns() {
                 val on = AppPrefs.isTouchSoundEnabled(ctx)
-                val onBg = if (on) android.graphics.drawable.GradientDrawable().apply { cornerRadius = tdp(14).toFloat(); setColor(tp.chipSelBg) }
-                    else PremiumGlass.rect(tp.chipTop, tp.chipBot, tp.chipStroke, tdp(14).toFloat(), tdp(1), tp.isDark)
-                val offBg = if (!on) android.graphics.drawable.GradientDrawable().apply { cornerRadius = tdp(14).toFloat(); setColor(tp.chipSelBg) }
-                    else PremiumGlass.rect(tp.chipTop, tp.chipBot, tp.chipStroke, tdp(14).toFloat(), tdp(1), tp.isDark)
+                val onBg = if (on) NeumorphStyle.chipSelected(tdp(14).toFloat(), tp.isDark)
+                    else NeumorphStyle.raised(tdp(14).toFloat(), tp.isDark)
+                val offBg = if (!on) NeumorphStyle.chipSelected(tdp(14).toFloat(), tp.isDark)
+                    else NeumorphStyle.raised(tdp(14).toFloat(), tp.isDark)
                 val onFg = if (on) tp.chipSelText else tp.textPrimary
                 val offFg = if (!on) tp.chipSelText else tp.textPrimary
                 btnOn.update(AudioOutputSheet.icon(tdp(14), onFg), "Sound ON", onFg, onBg)
@@ -521,7 +507,7 @@ object PlayTubeSettingsSheet {
                     ExtraIcons.refresh(tdp(14), tp.textPrimary),
                     "Reset Home Feed",
                     tp.textPrimary,
-                    PremiumGlass.rect(tp.chipTop, tp.chipBot, tp.chipStroke, tdp(14).toFloat(), tdp(1), tp.isDark)
+                    NeumorphStyle.raised(tdp(14).toFloat(), tp.isDark)
                 )
             }
             root.addView(btnResetFeed)
@@ -685,10 +671,11 @@ object PlayTubeSettingsSheet {
             }.apply {
                 gravity = android.view.Gravity.CENTER
                 layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                val okGreen = if (bp.isDark) android.graphics.Color.parseColor("#30D158") else android.graphics.Color.parseColor("#15803D")
                 update(
-                    AppIcons.settings(bdp(15), if (permOk) android.graphics.Color.parseColor("#10B981") else bp.textPrimary),
+                    AppIcons.settings(bdp(15), if (permOk) okGreen else bp.textPrimary),
                     if (permOk) "Permissions OK" else "Permissions",
-                    if (permOk) android.graphics.Color.parseColor("#10B981") else bp.textPrimary,
+                    if (permOk) okGreen else bp.textPrimary,
                     if (permOk) NeumorphStyle.chipSelected(bdp(16).toFloat(), bp.isDark) else NeumorphStyle.raised(bdp(16).toFloat(), bp.isDark)
                 )
             }
@@ -698,8 +685,6 @@ object PlayTubeSettingsSheet {
 
         val scroll = ScrollView(ctx).apply {
             addView(root)
-            translationY = dp(40).toFloat()
-            alpha = 0f
         }
         dialog.setContentView(scroll)
         dialog.window?.apply {
@@ -707,7 +692,6 @@ object PlayTubeSettingsSheet {
             UiIcons.applyDialogPosition(ctx, this)
         }
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.show()
-        scroll.animate().translationY(0f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator()).start()
     }
 }
 
