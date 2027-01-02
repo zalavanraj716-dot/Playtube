@@ -695,7 +695,7 @@ class MainActivity : AppCompatActivity() {
             isPopupDocked = false
             popupOverlay.visibility = View.GONE
             playerWebView.scaleX = 1f; playerWebView.scaleY = 1f; playerWebView.translationX = 0f; playerWebView.translationY = 0f; currentZoomScale = 1f; currentZoomLevel = 0; videoPanX = 0f; videoPanY = 0f
-            playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { topMargin = watchTopInset() }
             playerContainer.animate().cancel()
             playerContainer.x = 0f; playerContainer.y = 0f
             playerContainer.translationX = 0f; playerContainer.translationY = 0f
@@ -936,8 +936,8 @@ class MainActivity : AppCompatActivity() {
                 feedRecycler.layoutManager = GridLayoutManager(this, 2)
                 if (prevPos > 0) feedRecycler.scrollToPosition(prevPos)
             }
-            feedRecycler.setPadding(dp(6), dp(6), dp(6), dp(18))
-            feedShimmer.setPadding(0, dp(6), 0, 0)
+            feedRecycler.setPadding(dp(6), dp(6) + sysTopInset, dp(6), dp(18) + sysBotInset)
+            feedShimmer.setPadding(0, dp(6) + sysTopInset, 0, 0)
             swipeRefresh.setProgressViewOffset(false, dp(8), dp(60))
             if (activeTab != "music" && activeTab != "download") setBrowseBarsVisible(false, animate)
         } else {
@@ -946,8 +946,8 @@ class MainActivity : AppCompatActivity() {
                 if (prevPos > 0) feedRecycler.scrollToPosition(prevPos)
             }
             val applyPortPad = {
-                val h = if (browseHeaderBox.height > 0) browseHeaderBox.height else dp(120)
-                feedRecycler.setPadding(0, h, 0, dp(74))
+                val h = if (browseHeaderBox.height > 0) browseHeaderBox.height else (dp(120) + sysTopInset)
+                feedRecycler.setPadding(0, h, 0, dp(74) + sysBotInset)
                 feedShimmer.setPadding(0, h, 0, 0)
                 swipeRefresh.setProgressViewOffset(true, h + dp(4), h + dp(66))
             }
@@ -4544,14 +4544,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applySystemBarInsets() {
-        if (::browseHeaderBox.isInitialized && browseHeaderBox.paddingTop != sysTopInset) {
-            browseHeaderBox.setPadding(0, sysTopInset, 0, 0)
+        if (::browseHeaderBox.isInitialized) {
+            if (browseHeaderBox.paddingTop != sysTopInset) {
+                browseHeaderBox.setPadding(0, sysTopInset, 0, 0)
+            }
             if (!isLandscapeNow()) {
                 browseHeaderBox.post {
                     val h = if (browseHeaderBox.height > 0) browseHeaderBox.height else (dp(120) + sysTopInset)
-                    feedRecycler.setPadding(0, h, 0, dp(74) + sysBotInset)
-                    feedShimmer.setPadding(0, h, 0, 0)
-                    swipeRefresh.setProgressViewOffset(true, h + dp(4), h + dp(66))
+                    if (feedRecycler.paddingTop != h || feedRecycler.paddingBottom != dp(74) + sysBotInset) {
+                        feedRecycler.setPadding(0, h, 0, dp(74) + sysBotInset)
+                        feedShimmer.setPadding(0, h, 0, 0)
+                        swipeRefresh.setProgressViewOffset(true, h + dp(4), h + dp(66))
+                    }
                 }
             }
         }

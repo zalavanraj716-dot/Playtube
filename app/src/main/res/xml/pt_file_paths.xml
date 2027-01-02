@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <files-path name="ota_files" path="ota/" />
+    <files-path name="all_files" path="." />
     <cache-path name="ota_cache" path="ota/" />
     <cache-path name="all_cache" path="." />
     <external-path name="external_files" path="." />

@@ -99,10 +99,18 @@ object DeltaApkUpdater {
 
     fun getAnyReadyApkOffline(ctx: Context): File? {
         return try {
-            val otaDir = persistentOtaDir(ctx.applicationContext)
+            val appCtx = ctx.applicationContext
+            val otaDir = persistentOtaDir(appCtx)
             val apk = File(otaDir, "PlayTube_Update.apk")
             val readyFile = File(otaDir, "ota_ready_sha.txt")
-            if (apk.exists() && apk.length() > 4096L && readyFile.exists()) apk else null
+            if (!apk.exists() || apk.length() <= 4096L || !readyFile.exists()) return null
+            val savedTag = readyFile.readText().trim()
+            val installedSha = getInstalledApkSha256(appCtx)
+            if (installedSha.isNotBlank() && savedTag.equals(installedSha, ignoreCase = true)) {
+                clearOtaCache(appCtx)
+                return null
+            }
+            apk
         } catch (_: Throwable) { null }
     }
 
@@ -532,11 +540,12 @@ object DeltaApkUpdater {
                     conn = null
                 }
 
-                if (cancelRequested || myGen != sessionGen.get()) {
-                    try { outApk.delete(); tmpDelta.delete(); stateFile.delete() } catch (_: Throwable) {}
-                    if (cancelRequested) mainHandler.post { onDone(false, "Cancelled") }
+                if (cancelRequested) {
+                    clearOtaCache(appCtx)
+                    mainHandler.post { onDone(false, "Cancelled") }
                     return@execute
                 }
+                if (myGen != sessionGen.get()) return@execute
                 if (pauseRequested) {
                     val p = if (tot > 0L) ((dl * maxDlPct.toLong()) / tot).toInt().coerceIn(2, maxDlPct) else 25
                     mainHandler.post {
@@ -563,11 +572,12 @@ object DeltaApkUpdater {
                             DigestOutputStream(FileOutputStream(outApk), outDigest).use { dos ->
                                 val ioBuf = ByteArray(64 * 1024)
                                 for (i in 0 until recCount) {
-                                    if (cancelRequested || myGen != sessionGen.get()) {
-                                        try { outApk.delete(); tmpDelta.delete(); stateFile.delete() } catch (_: Throwable) {}
-                                        if (cancelRequested) mainHandler.post { onDone(false, "Cancelled") }
+                                    if (cancelRequested) {
+                                        clearOtaCache(appCtx)
+                                        mainHandler.post { onDone(false, "Cancelled") }
                                         return@execute
                                     }
+                                    if (myGen != sessionGen.get()) return@execute
                                     val op = dis.readUnsignedByte()
                                     if (op == 1) {
                                         var rem = dis.readInt()
