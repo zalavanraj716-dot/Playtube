@@ -195,12 +195,8 @@ object FluidTransitions {
             return
         }
         val token = nextToken(v)
-        val d = v.resources.displayMetrics.density
         v.animate().cancel()
         v.animate()
-            .translationY(52f * d)
-            .scaleX(0.94f)
-            .scaleY(0.94f)
             .alpha(0f)
             .setDuration(175L)
             .setInterpolator(smoothSpring)

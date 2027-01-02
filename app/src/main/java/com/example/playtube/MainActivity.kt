@@ -214,6 +214,7 @@ class MainActivity : AppCompatActivity() {
     private var browseBarsVisible = true
     private var sysTopInset = 0
     private var sysBotInset = 0
+    private var sysRightInset = 0
     private var lastRootW = -1
     private var lastRootH = -1
 
@@ -354,11 +355,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private fun inAnyFullscreen(): Boolean = isNativeFullscreen || customFullscreenView != null
-    private fun isLandscapeNow(): Boolean {
-        if (::rootContainer.isInitialized && rootContainer.width > 0 && rootContainer.height > 0) {
+    private fun isLandscapeNow(cfg: Configuration = resources.configuration): Boolean {
+        val inMultiWin = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode
+        if (inMultiWin && ::rootContainer.isInitialized && rootContainer.width > 0 && rootContainer.height > 0) {
             return rootContainer.width > dp(520) && rootContainer.width > rootContainer.height * 1.15f
         }
-        return resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return cfg.orientation == Configuration.ORIENTATION_LANDSCAPE
     }
     private fun isCurrentlyInPip(): Boolean = isInPipMode || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)
 
@@ -452,6 +454,7 @@ class MainActivity : AppCompatActivity() {
                 val inMultiWin = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode
                 sysTopInset = if (inMultiWin) sb.top else if (sb.top > 0) sb.top else 0
                 sysBotInset = nb.bottom
+                sysRightInset = sb.right
             }
             applySystemBarInsets()
             insets
@@ -469,8 +472,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             if (!isCurrentlyInPip() && isPlayerVisible) {
-                if (!isPopupMode && !inAnyFullscreen() && !isMusicMode && !playerWebView.url.orEmpty().contains("/shorts/")) {
-                    updateWatchPanelLayout(hidePanel = false)
+                val inShorts = playerWebView.url.orEmpty().contains("/shorts/")
+                if (!isPopupMode && !inAnyFullscreen() && !isMusicMode && !inShorts) {
+                    val landNow = isLandscapeNow()
+                    updateWatchPanelLayout(hidePanel = false, forceLand = landNow)
+                    syncWebLayoutClasses(inShorts = false, isLand = landNow)
                 } else if (isPopupMode && !isPopupDocked) {
                     clampPopupWithinBounds()
                     syncNativeVideoControlsLayout()
@@ -595,8 +601,8 @@ class MainActivity : AppCompatActivity() {
             isCurrentlyInPip() -> "window.__ptInPip=true;window.__ptFs=false;document.documentElement.classList.remove('pt-popup-mode','pt-native-fs','pt-land-split','pt-zoom-fill');document.documentElement.classList.add('pt-pip-mode');"
             isPopupMode -> "window.__ptInPip=false;window.__ptFs=false;document.documentElement.classList.remove('pt-pip-mode','pt-native-fs','pt-land-split','pt-zoom-fill');document.documentElement.classList.add('pt-popup-mode');"
             isNativeFullscreen -> "window.__ptInPip=false;window.__ptFs=true;document.documentElement.classList.remove('pt-pip-mode','pt-popup-mode','pt-land-split');document.documentElement.classList.add('pt-native-fs');window.dispatchEvent(new Event('resize'));"
-            !inShorts && isLand -> "window.__ptInPip=false;window.__ptFs=false;document.documentElement.classList.remove('pt-pip-mode','pt-popup-mode','pt-native-fs','pt-zoom-fill');document.documentElement.classList.add('pt-land-split');window.dispatchEvent(new Event('resize'));"
-            else -> "window.__ptInPip=false;window.__ptFs=false;document.documentElement.classList.remove('pt-pip-mode','pt-popup-mode','pt-native-fs','pt-land-split','pt-zoom-fill');window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));"
+            !inShorts && isLand -> "window.__ptInPip=false;window.__ptFs=false;document.documentElement.classList.remove('pt-pip-mode','pt-popup-mode','pt-native-fs','pt-zoom-fill');document.documentElement.classList.add('pt-land-split');window.dispatchEvent(new Event('resize'));setTimeout(function(){window.dispatchEvent(new Event('resize'));},120);"
+            else -> "window.__ptInPip=false;window.__ptFs=false;document.documentElement.classList.remove('pt-pip-mode','pt-popup-mode','pt-native-fs','pt-land-split','pt-zoom-fill');window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));setTimeout(function(){window.dispatchEvent(new Event('resize'));},120);"
         }
         playerWebView.evaluateJavascript("(function(){$js})();", null)
     }
@@ -1531,7 +1537,15 @@ class MainActivity : AppCompatActivity() {
         searchPreviewLabel.setTextColor(p.textSecondary)
 
         watchDetailsPanel.background = AppTheme.backdrop(p.isDark)
-        watchHeaderBox.setBackgroundColor(Color.TRANSPARENT)
+        watchHeaderBox.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                p.bg,
+                Color.argb(238, Color.red(p.bg), Color.green(p.bg), Color.blue(p.bg)),
+                Color.argb(215, Color.red(p.bg), Color.green(p.bg), Color.blue(p.bg)),
+                Color.TRANSPARENT
+            )
+        )
         watchAmbientGlow.visibility = if (p.isDark) View.VISIBLE else View.GONE
         watchAmbientGlow.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -2385,15 +2399,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateWatchPanelLayout(hidePanel: Boolean) {
+    private fun updateWatchPanelLayout(hidePanel: Boolean, forceLand: Boolean? = null) {
         if (hidePanel || isCurrentlyInPip() || isMusicMode) {
             watchDetailsPanel.visibility = View.GONE
             syncNativeVideoControlsLayout()
             return
         }
+        val land = forceLand ?: isLandscapeNow()
         val lp = (watchDetailsPanel.layoutParams as? FrameLayout.LayoutParams)
             ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        if (isLandscapeNow()) {
+        if (land) {
             val splitW = landscapeSplitVideoWidth()
             val rightW = (rootW() - splitW).coerceAtLeast(dp(180))
             if (lp.width != rightW || lp.height != ViewGroup.LayoutParams.MATCH_PARENT || lp.leftMargin != splitW || lp.topMargin != 0) {
@@ -2403,6 +2418,7 @@ class MainActivity : AppCompatActivity() {
                 lp.topMargin = 0
                 watchDetailsPanel.layoutParams = lp
             }
+            watchDetailsPanel.setPadding(0, sysTopInset, sysRightInset, sysBotInset)
         } else {
             val topM = watchTopInset() + portraitVideoHeight()
             if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT || lp.height != ViewGroup.LayoutParams.MATCH_PARENT || lp.leftMargin != 0 || lp.topMargin != topM) {
@@ -2412,6 +2428,7 @@ class MainActivity : AppCompatActivity() {
                 lp.topMargin = topM
                 watchDetailsPanel.layoutParams = lp
             }
+            watchDetailsPanel.setPadding(0, 0, 0, sysBotInset)
         }
         watchDetailsPanel.visibility = View.VISIBLE
         syncPlayerWebTopInset()
@@ -2535,13 +2552,14 @@ class MainActivity : AppCompatActivity() {
                 musicModeView.alpha = 1f
                 musicModeView.translationY = 0f
             } else {
-                musicModeView.alpha = if (isPlayingLocalAudio) 0f else 1f
-                musicModeView.translationY = dp(24).toFloat()
+                musicModeView.alpha = 0f
+                musicModeView.translationY = 0f
+                musicModeView.scaleX = 1f
+                musicModeView.scaleY = 1f
                 musicModeView.animate()
                     .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(230L)
-                    .setInterpolator(DecelerateInterpolator(2.0f))
+                    .setDuration(185L)
+                    .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
                     .withLayer()
                     .start()
             }
@@ -2551,11 +2569,21 @@ class MainActivity : AppCompatActivity() {
         } else {
             musicModeView.animate().cancel()
             if (musicModeView.visibility == View.VISIBLE) {
+                if (isPlayingLocalAudio && !isLocalMiniHidden) {
+                    localMiniShadow.visibility = View.VISIBLE
+                    localMiniShadow.bringToFront()
+                    localMiniBar.visibility = View.VISIBLE
+                    localMiniBar.bringToFront()
+                    bottomPill.bringToFront()
+                    playerContainer.bringToFront()
+                }
+                musicModeView.translationY = 0f
+                musicModeView.scaleX = 1f
+                musicModeView.scaleY = 1f
                 musicModeView.animate()
                     .alpha(0f)
-                    .translationY(dp(34).toFloat())
-                    .setDuration(185L)
-                    .setInterpolator(DecelerateInterpolator(1.6f))
+                    .setDuration(165L)
+                    .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
                     .withLayer()
                     .withEndAction {
                         if (!isMusicMode) {
@@ -2567,13 +2595,6 @@ class MainActivity : AppCompatActivity() {
                             applyFullscreenCutout(inAnyFullscreen())
                             if (isPlayingLocalAudio) {
                                 playerContainer.visibility = View.GONE
-                                if (!isLocalMiniHidden) {
-                                    localMiniShadow.visibility = View.VISIBLE
-                                    localMiniShadow.bringToFront()
-                                    localMiniBar.visibility = View.VISIBLE
-                                    localMiniBar.bringToFront()
-                                    bottomPill.bringToFront()
-                                }
                             }
                         }
                     }.start()
@@ -3380,8 +3401,9 @@ class MainActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                    if (dy > dp(4)) setWatchHeaderVisible(false, animate = true)
-                    else if (dy < -dp(4)) setWatchHeaderVisible(true, animate = true)
+                    if (rv.scrollState == RecyclerView.SCROLL_STATE_IDLE) return
+                    if (dy > dp(5)) setWatchHeaderVisible(false, animate = true)
+                    else if (dy < -dp(5)) setWatchHeaderVisible(true, animate = true)
                 }
             })
         }
@@ -3817,9 +3839,9 @@ class MainActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
         if (isCurrentlyInPip()) return
         ViewCompat.requestApplyInsets(rootContainer)
-        val isLand = isLandscapeNow()
+        val isLand = isLandscapeNow(newConfig)
         applyTheme()
-        updateBrowseLayoutForOrientation(isLand, animate = true)
+        updateBrowseLayoutForOrientation(isLand, animate = false)
 
         if (isPlayerVisible && !isPopupMode && !isMusicMode && !playerWebView.url.orEmpty().contains("/shorts/")) {
             val wasPlaying = PlayBridge.isPlaying
@@ -3835,27 +3857,27 @@ class MainActivity : AppCompatActivity() {
                 applyFullscreenCutout(false)
             }
             val hidePanel = isNativeFullscreen
-            updateWatchPanelLayout(hidePanel)
+            setWatchHeaderVisible(true, animate = false)
+            updateWatchPanelLayout(hidePanel, forceLand = isLand)
             syncWebLayoutClasses(inShorts = false, isLand = isLand)
-            if (!hidePanel) {
-                watchDetailsPanel.animate().cancel()
-                watchDetailsPanel.alpha = 0f
-                if (isLand) {
-                    watchDetailsPanel.translationX = dp(48).toFloat()
-                    watchDetailsPanel.translationY = 0f
-                    watchDetailsPanel.animate().alpha(1f).translationX(0f).setDuration(240L).setInterpolator(DecelerateInterpolator(2.0f)).start()
-                } else {
-                    watchDetailsPanel.translationX = 0f
-                    watchDetailsPanel.translationY = dp(36).toFloat()
-                    watchDetailsPanel.animate().alpha(1f).translationY(0f).setDuration(240L).setInterpolator(DecelerateInterpolator(2.0f)).start()
-                }
-            }
-            rootContainer.post {
+            watchDetailsPanel.animate().cancel()
+            watchDetailsPanel.translationX = 0f
+            watchDetailsPanel.translationY = 0f
+            watchDetailsPanel.alpha = 1f
+
+            val resyncWatch = {
                 if (isPlayerVisible && !isPopupMode && !isMusicMode && !isCurrentlyInPip()) {
-                    updateWatchPanelLayout(isNativeFullscreen)
+                    val landNow = isLandscapeNow()
+                    setWatchHeaderVisible(true, animate = false)
+                    updateWatchPanelLayout(isNativeFullscreen, forceLand = landNow)
+                    syncWebLayoutClasses(inShorts = false, isLand = landNow)
+                    syncPlayerWebTopInset()
+                    syncNativeVideoControlsLayout()
                     updatePipParams()
                 }
             }
+            rootContainer.post(resyncWatch)
+            rootContainer.postDelayed(resyncWatch, 180L)
         }
         if (isPopupMode) {
             rootContainer.post {
