@@ -1885,10 +1885,7 @@ class LocalMusicPanelView(
             AppIcons.play(dp(14), Color.WHITE),
             "Play All",
             Color.WHITE,
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#FF375F"), Color.parseColor("#0A84FF"))
-            ).apply { cornerRadius = dp(15).toFloat() }
+            OriginalButtonEngine.accentButton(dp(15).toFloat(), NeumorphStyle.accentColor(p.isDark), p.isDark)
         )
         btnShufflePill.update(
             UiIcons.shuffle(dp(14), p.textPrimary),

@@ -112,7 +112,7 @@ class PremiumThickSlider(
         if (w > 0) {
             activeShader = LinearGradient(
                 0f, 0f, w.toFloat(), 0f,
-                intArrayOf(Color.parseColor("#FF4D6D"), Color.parseColor("#7C5CFF"), Color.parseColor("#38BDF8")),
+                intArrayOf(Color.parseColor("#0A84FF"), Color.parseColor("#0A84FF"), Color.parseColor("#007AFF")),
                 null,
                 Shader.TileMode.CLAMP
             )
@@ -214,7 +214,7 @@ class PremiumThickSlider(
 
         thumbPaint.color = Color.WHITE
         canvas.drawCircle(thumbX, cy, thumbR, thumbPaint)
-        thumbRimPaint.color = if (dragging) Color.parseColor("#FF4D6D") else Color.parseColor("#7C5CFF")
+        thumbRimPaint.color = if (dragging) Color.parseColor("#0A84FF") else Color.parseColor("#0A84FF")
         canvas.drawCircle(thumbX, cy, thumbR - dpF(0.6f), thumbRimPaint)
 
         // Velocity-Tilted Floating Value Bubble above thumb!
@@ -1345,7 +1345,7 @@ object SoundEffectsEngine {
         val initBal = MusicPrefs.getStereoBalance(ctx)
         val balStatusTv = TextView(ctx).apply {
             text = formatBal(initBal)
-            textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#7C5CFF"))
+            textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark)))
         }
         balHeader.addView(TextView(ctx).apply {
             text = "Speaker Balance (L / R)"
