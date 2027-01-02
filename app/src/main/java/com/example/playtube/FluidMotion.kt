@@ -210,24 +210,6 @@ object FluidTransitions {
             })
             .start()
     }
-        val token = nextToken(v)
-        v.animate().cancel()
-        v.animate()
-            .alpha(0f)
-            .setDuration(175L)
-            .setInterpolator(smoothSpring)
-            .withLayer()
-            .setListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (animTokens[v] == token) {
-                        v.visibility = View.GONE
-                        v.translationY = 0f; v.scaleX = 1f; v.scaleY = 1f; v.alpha = 1f
-                        onFinished()
-                    }
-                }
-            })
-            .start()
-    }
 
     fun tabReveal(v: View) {
         val token = nextToken(v)

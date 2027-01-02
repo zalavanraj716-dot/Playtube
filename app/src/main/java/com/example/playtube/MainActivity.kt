@@ -4147,7 +4147,6 @@ class MainActivity : AppCompatActivity() {
         val wasPlaying = PlayBridge.isPlaying
         isPopupMode = true
         playerContainer.elevation = dp(18).toFloat()
-        playerContainer.elevation = dp(18).toFloat()
         playerContainer.clipToOutline = true
         isPopupDocked = false
         popupDockTab.visibility = View.GONE
