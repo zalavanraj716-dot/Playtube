@@ -179,7 +179,8 @@ object NativeCaptionEngine {
                 if (txt.isNotBlank()) out.add(CaptionCue(st, st + dur, txt))
             }
         }
-        out.sortBy { it.startMs }; return out
+        out.sortBy { it.startMs }
+        return out
     }
 
     private fun cleanText(s: String): String = tagRe.replace(s, "")
