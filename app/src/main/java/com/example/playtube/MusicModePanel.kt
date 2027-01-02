@@ -97,8 +97,18 @@ class PremiumThickSlider(
         color = Color.WHITE
     }
     private val rect = RectF()
+    private val glossRect = RectF()
+    private val shaderMat = Matrix()
     private var dragging = false
     private var activeShader: LinearGradient? = null
+    private var fillGlossShader: LinearGradient? = null
+    private var thumbBodyIdleShader: LinearGradient? = null
+    private var thumbBodyDragShader: LinearGradient? = null
+    private var thumbGlossShader: LinearGradient? = null
+    private var thumbRimIdleShader: android.graphics.SweepGradient? = null
+    private var thumbRimDragShader: android.graphics.SweepGradient? = null
+    private var cachedSliderH = -1
+    private var cachedSliderDark = true
 
     // Velocity Tilt physics state
     private var lastTouchX = 0f
@@ -189,11 +199,40 @@ class PremiumThickSlider(
         trackRimPaint.color = if (isDarkTheme) Color.parseColor("#26FFFFFF") else Color.parseColor("#96FFFFFF")
         canvas.drawRoundRect(rect, trackR, trackR, trackRimPaint)
 
+        if (cachedSliderH != height || cachedSliderDark != isDarkTheme || fillGlossShader == null) {
+            cachedSliderH = height; cachedSliderDark = isDarkTheme
+            fillGlossShader = LinearGradient(0f, cy - trackR, 0f, cy + trackR * 0.25f, intArrayOf(Color.parseColor("#78FFFFFF"), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            fillGlossPaint.shader = fillGlossShader
+            thumbBodyIdleShader = LinearGradient(
+                0f, -dpF(9f), 0f, dpF(9f),
+                if (isDarkTheme) intArrayOf(Color.parseColor("#E6FFFFFF"), Color.parseColor("#C2EEF6FF"))
+                else intArrayOf(Color.parseColor("#F6FFFFFF"), Color.parseColor("#DEEFF6FF")),
+                null, Shader.TileMode.CLAMP
+            )
+            thumbBodyDragShader = LinearGradient(
+                0f, -dpF(10.5f), 0f, dpF(10.5f),
+                if (isDarkTheme) intArrayOf(Color.parseColor("#6EFFFFFF"), Color.parseColor("#26A8D8FF"), Color.parseColor("#4CFFFFFF"))
+                else intArrayOf(Color.parseColor("#A4FFFFFF"), Color.parseColor("#42DCEBFF"), Color.parseColor("#88FFFFFF")),
+                null, Shader.TileMode.CLAMP
+            )
+            thumbGlossShader = LinearGradient(0f, -dpF(10f), 0f, 0f, intArrayOf(Color.parseColor("#C8FFFFFF"), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            thumbGlossPaint.shader = thumbGlossShader
+            thumbRimIdleShader = android.graphics.SweepGradient(
+                0f, 0f,
+                intArrayOf(Color.parseColor("#48007AFF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#30007AFF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#48007AFF")),
+                floatArrayOf(0f, 0.18f, 0.46f, 0.72f, 1f)
+            )
+            thumbRimDragShader = android.graphics.SweepGradient(
+                0f, 0f,
+                intArrayOf(Color.parseColor("#8864D2FF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#660A84FF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#8864D2FF")),
+                floatArrayOf(0f, 0.18f, 0.46f, 0.72f, 1f)
+            )
+        }
+
         fun drawLiquidFill(fL: Float, fR: Float) {
             if (fR - fL <= 1.5f) return
             rect.set(fL, cy - trackR, fR, cy + trackR)
             canvas.drawRoundRect(rect, trackR, trackR, fillPaint)
-            fillGlossPaint.shader = LinearGradient(fL, cy - trackR, fL, cy + trackR * 0.25f, intArrayOf(Color.parseColor("#78FFFFFF"), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
             rect.set(fL + dpF(1f), cy - trackR + dpF(0.6f), fR - dpF(1f), cy)
             canvas.drawRoundRect(rect, trackR * 0.5f, trackR * 0.5f, fillGlossPaint)
         }
@@ -212,26 +251,20 @@ class PremiumThickSlider(
         rect.set(thumbX - halfW, cy - halfH + dpF(1.8f), thumbX + halfW, cy + halfH + dpF(2.2f))
         canvas.drawRoundRect(rect, tRad, tRad, shadowPaint)
 
+        shaderMat.setTranslate(thumbX, cy)
+        val tShader = if (dragging) thumbBodyDragShader else thumbBodyIdleShader
+        tShader?.setLocalMatrix(shaderMat)
+        thumbPaint.shader = tShader
         rect.set(thumbX - halfW, cy - halfH, thumbX + halfW, cy + halfH)
-        thumbPaint.shader = LinearGradient(
-            rect.left, rect.top, rect.right * 0.9f, rect.bottom,
-            if (dragging) {
-                if (isDarkTheme) intArrayOf(Color.parseColor("#6EFFFFFF"), Color.parseColor("#26A8D8FF"), Color.parseColor("#4CFFFFFF"))
-                else intArrayOf(Color.parseColor("#A4FFFFFF"), Color.parseColor("#42DCEBFF"), Color.parseColor("#88FFFFFF"))
-            } else {
-                if (isDarkTheme) intArrayOf(Color.parseColor("#E6FFFFFF"), Color.parseColor("#C2EEF6FF"))
-                else intArrayOf(Color.parseColor("#F6FFFFFF"), Color.parseColor("#DEEFF6FF"))
-            }, null, Shader.TileMode.CLAMP
-        )
         canvas.drawRoundRect(rect, tRad, tRad, thumbPaint)
-        thumbGlossPaint.shader = LinearGradient(rect.left, rect.top, rect.left, rect.centerY(), intArrayOf(Color.parseColor("#C8FFFFFF"), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(RectF(rect.left + dpF(2.2f), rect.top + dpF(1.0f), rect.right - dpF(2.2f), rect.centerY()), tRad * 0.6f, tRad * 0.6f, thumbGlossPaint)
-        thumbRimPaint.shader = android.graphics.SweepGradient(
-            thumbX, cy,
-            if (dragging) intArrayOf(Color.parseColor("#8864D2FF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#660A84FF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#8864D2FF"))
-            else intArrayOf(Color.parseColor("#48007AFF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#30007AFF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#48007AFF")),
-            floatArrayOf(0f, 0.18f, 0.46f, 0.72f, 1f)
-        )
+
+        thumbGlossShader?.setLocalMatrix(shaderMat)
+        glossRect.set(rect.left + dpF(2.2f), rect.top + dpF(1.0f), rect.right - dpF(2.2f), rect.centerY())
+        canvas.drawRoundRect(glossRect, tRad * 0.6f, tRad * 0.6f, thumbGlossPaint)
+
+        val rShader = if (dragging) thumbRimDragShader else thumbRimIdleShader
+        rShader?.setLocalMatrix(shaderMat)
+        thumbRimPaint.shader = rShader
         canvas.drawRoundRect(rect, tRad, tRad, thumbRimPaint)
 
         if (bubbleScale > 0.04f) {

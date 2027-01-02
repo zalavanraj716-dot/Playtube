@@ -122,18 +122,19 @@ object AppTheme {
             setStroke(strokePx.coerceAtMost(2), stroke)
         }
 
+    private val bounceDownInterp = DecelerateInterpolator(1.6f)
+    private val bounceUpInterp = OvershootInterpolator(1.1f)
+
     @SuppressLint("ClickableViewAccessibility")
     fun attachBounce(v: View, pressScale: Float = 0.94f) {
-        val downInterp = DecelerateInterpolator(1.6f)
-        val upInterp = OvershootInterpolator(1.15f)
         v.setOnTouchListener { view, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     TouchSoundEngine.playForView(view)
-                    view.animate().scaleX(pressScale).scaleY(pressScale).setDuration(85L).setInterpolator(downInterp).start()
+                    view.animate().scaleX(pressScale).scaleY(pressScale).setDuration(75L).setInterpolator(bounceDownInterp).start()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(190L).setInterpolator(upInterp).start()
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(165L).setInterpolator(bounceUpInterp).start()
             }
             false
         }

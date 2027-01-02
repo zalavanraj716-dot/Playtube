@@ -1538,7 +1538,7 @@ class MainActivity : AppCompatActivity() {
             intArrayOf(Color.parseColor("#14FFFFFF"), Color.TRANSPARENT)
         )
         watchMetaCard.background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(22).toFloat(), dp(1), p.isDark)
-        topBar.invalidate(); bottomPill.invalidate(); localMiniBar.invalidate(); watchMetaCard.invalidate()
+        topBar.invalidateBlurBackdrop(); (bottomPill as? GlassBlurLinearLayout)?.invalidateBlurBackdrop(); localMiniBar.invalidateBlurBackdrop(); watchMetaCard.invalidateBlurBackdrop()
         watchAvatarBox.setBackgroundColor(p.avatarBg)
         watchAvatarLetter.setTextColor(p.textPrimary)
         watchTitleView.setTextColor(p.textPrimary)
@@ -1943,7 +1943,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val oPct = AppPrefs.getOuterBlurPct(this)
                 if (oPct > 0) {
-                    val r = dp(((oPct * 18) / 100).coerceAtLeast(2)).toFloat().coerceIn(3f, 38f)
+                    val r = dp(((oPct * 10) / 100).coerceAtLeast(2)).toFloat().coerceIn(3f, 20f)
                     nativeShell.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP))
                 } else nativeShell.setRenderEffect(null)
             } catch (_: Throwable) {}
@@ -1952,7 +1952,7 @@ class MainActivity : AppCompatActivity() {
         searchOverlay.alpha = 0f; searchOverlay.translationY = dp(42).toFloat(); searchOverlay.scaleX = 0.94f; searchOverlay.scaleY = 0.94f
         searchOverlay.visibility = View.VISIBLE; searchOverlay.bringToFront()
         waterRippleOverlay.bringToFront()
-        searchOverlay.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(240L).setInterpolator(DecelerateInterpolator(2.0f)).start()
+        searchOverlay.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(205L).setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).withLayer().start()
         searchInput.setText(currentSearchQuery); searchInput.setSelection(searchInput.text.length)
         val initQ = searchInput.text?.toString().orEmpty()
         if (initQ.isBlank()) renderSavedSearchHistory() else refreshLiveSearch(initQ)
@@ -1969,7 +1969,7 @@ class MainActivity : AppCompatActivity() {
         if (searchOverlay.visibility != View.VISIBLE) return
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(searchInput.windowToken, 0)
         searchOverlay.animate().cancel()
-        searchOverlay.animate().alpha(0f).translationY(dp(34).toFloat()).scaleX(0.95f).scaleY(0.95f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.6f)).withEndAction {
+        searchOverlay.animate().alpha(0f).translationY(dp(28).toFloat()).scaleX(0.96f).scaleY(0.96f).setDuration(165L).setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).withLayer().withEndAction {
             searchOverlay.visibility = View.GONE; searchOverlay.alpha = 1f; searchOverlay.translationY = 0f; searchOverlay.scaleX = 1f; searchOverlay.scaleY = 1f
         }.start()
     }

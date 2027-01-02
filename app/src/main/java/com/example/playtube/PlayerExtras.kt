@@ -339,16 +339,20 @@ object PlayTubeSettingsSheet {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             val sliderRefs = mutableListOf<Pair<PremiumThickSlider, TextView>>()
+            var glassChangedInDialog = false
             fun invalidateAll(v: View) {
                 v.invalidate()
                 if (v is ViewGroup) {
                     for (i in 0 until v.childCount) invalidateAll(v.getChildAt(i))
                 }
             }
-            fun applyGlassLive() {
-                NeumorphStyle.refreshActivePopupBlur(ctx, dialog.window)
-                dialog.window?.decorView?.let { invalidateAll(it) }
-                onThemeChanged()
+            fun applyGlassLive(reblurPopup: Boolean, redrawGlass: Boolean) {
+                glassChangedInDialog = true
+                if (reblurPopup) NeumorphStyle.refreshActivePopupBlur(ctx, dialog.window)
+                if (redrawGlass) dialog.window?.decorView?.let { invalidateAll(it) }
+            }
+            dialog.setOnDismissListener {
+                if (glassChangedInDialog) onThemeChanged()
             }
             gHdr.addView(TextView(ctx).apply {
                 text = "Reset"; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark))
@@ -358,7 +362,8 @@ object PlayTubeSettingsSheet {
                     AppPrefs.resetGlassDefaults(ctx)
                     val defs = listOf(AppPrefs.DEF_INNER_BLUR, AppPrefs.DEF_OUTER_BLUR, AppPrefs.DEF_GLASS_BLEND, AppPrefs.DEF_OUTER_BLEND)
                     sliderRefs.forEachIndexed { idx, (sl, lbl) -> val v = defs[idx]; sl.progress = v; lbl.text = "$v%" }
-                    applyGlassLive()
+                    applyGlassLive(reblurPopup = true, redrawGlass = true)
+                    onThemeChanged()
                 }
             })
             root.addView(gHdr)
@@ -368,7 +373,7 @@ object PlayTubeSettingsSheet {
                 setPadding(dp(12), dp(8), dp(12), dp(8)); background = NeumorphStyle.raised(dp(20).toFloat(), p.isDark)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
-            fun addGlassSlider(label: String, initVal: Int, onChange: (Int) -> Unit) {
+            fun addGlassSlider(label: String, initVal: Int, reblur: Boolean, redrawGlass: Boolean, onChange: (Int) -> Unit) {
                 val r = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(2) }
@@ -380,14 +385,14 @@ object PlayTubeSettingsSheet {
                 val sl = PremiumThickSlider(ctx).apply {
                     maxValue = 100; progress = initVal; isDarkTheme = p.isDark; valueFormatter = { v -> "$v%" }
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28))
-                    onValueChanged = { v, fromUser -> if (fromUser) { valTv.text = "$v%"; onChange(v); applyGlassLive() } }
+                    onValueChanged = { v, fromUser -> if (fromUser) { valTv.text = "$v%"; onChange(v); applyGlassLive(reblur, redrawGlass) } }
                 }
                 sliderRefs.add(sl to valTv); r.addView(topR); r.addView(sl); studioCard.addView(r)
             }
-            addGlassSlider("Inner Blur (Popup / Tab)", AppPrefs.getInnerBlurPct(ctx)) { AppPrefs.setInnerBlurPct(ctx, it) }
-            addGlassSlider("Outer Blur (Surrounding)", AppPrefs.getOuterBlurPct(ctx)) { AppPrefs.setOuterBlurPct(ctx, it) }
-            addGlassSlider("Glass Blend (Clear / Frost)", AppPrefs.getGlassBlendPct(ctx)) { AppPrefs.setGlassBlendPct(ctx, it) }
-            addGlassSlider("Outer Blend (Backdrop Dim)", AppPrefs.getOuterBlendPct(ctx)) { AppPrefs.setOuterBlendPct(ctx, it) }
+            addGlassSlider("Inner Blur (Popup / Tab)", AppPrefs.getInnerBlurPct(ctx), reblur = true, redrawGlass = false) { AppPrefs.setInnerBlurPct(ctx, it) }
+            addGlassSlider("Outer Blur (Surrounding)", AppPrefs.getOuterBlurPct(ctx), reblur = true, redrawGlass = false) { AppPrefs.setOuterBlurPct(ctx, it) }
+            addGlassSlider("Glass Blend (Clear / Frost)", AppPrefs.getGlassBlendPct(ctx), reblur = false, redrawGlass = true) { AppPrefs.setGlassBlendPct(ctx, it) }
+            addGlassSlider("Outer Blend (Backdrop Dim)", AppPrefs.getOuterBlendPct(ctx), reblur = true, redrawGlass = false) { AppPrefs.setOuterBlendPct(ctx, it) }
             root.addView(studioCard)
         }
 

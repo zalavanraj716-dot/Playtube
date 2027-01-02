@@ -137,6 +137,7 @@ object IconMicroAnim {
 // Race-proof App Open/Close & Panel Morph Transitions (One UI style spring physics!)
 object FluidTransitions {
     private val animTokens = WeakHashMap<View, Int>()
+    private val smoothSpring = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
 
     private fun nextToken(v: View): Int {
         val t = (animTokens[v] ?: 0) + 1
@@ -175,8 +176,9 @@ object FluidTransitions {
             .scaleX(1f)
             .scaleY(1f)
             .alpha(1f)
-            .setDuration(265L)
-            .setInterpolator(DecelerateInterpolator(2.2f))
+            .setDuration(230L)
+            .setInterpolator(smoothSpring)
+            .withLayer()
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (animTokens[v] == token) {
@@ -200,8 +202,9 @@ object FluidTransitions {
             .scaleX(0.94f)
             .scaleY(0.94f)
             .alpha(0f)
-            .setDuration(195L)
-            .setInterpolator(DecelerateInterpolator(1.6f))
+            .setDuration(175L)
+            .setInterpolator(smoothSpring)
+            .withLayer()
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (animTokens[v] == token) {
@@ -228,8 +231,9 @@ object FluidTransitions {
             .translationY(0f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(185L)
-            .setInterpolator(DecelerateInterpolator(1.9f))
+            .setDuration(165L)
+            .setInterpolator(smoothSpring)
+            .withLayer()
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (animTokens[v] == token) {
@@ -254,8 +258,9 @@ object FluidTransitions {
                 .scaleX(1f)
                 .scaleY(1f)
                 .alpha(1f)
-                .setDuration(240L)
-                .setInterpolator(DecelerateInterpolator(2.1f))
+                .setDuration(210L)
+                .setInterpolator(smoothSpring)
+                .withLayer()
                 .setListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
                         if (animTokens[v] == token) {
@@ -284,8 +289,9 @@ object FluidTransitions {
             .scaleX(1f)
             .scaleY(1f)
             .alpha(1f)
-            .setDuration(220L)
-            .setInterpolator(DecelerateInterpolator(2.0f))
+            .setDuration(195L)
+            .setInterpolator(smoothSpring)
+            .withLayer()
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (animTokens[v] == token) {
