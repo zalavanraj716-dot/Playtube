@@ -2628,20 +2628,27 @@ class MusicModeView(
             currentArtist = channel
         }
         if (!isLocalTrackMode && videoId.length == 11 && videoId != lastArtVid) {
-            lastArtVid = videoId
-            currentTrackKey = videoId
+            lastArtVid = videoId; currentTrackKey = videoId
             val artUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
             val capturedVid = videoId
+            val fast = ThumbLoader.getCached(artUrl)
+                ?: ThumbLoader.getCached("https://i.ytimg.com/vi/$videoId/mqdefault.jpg")
+                ?: ThumbLoader.getCached("https://i.ytimg.com/vi/$videoId/sddefault.jpg")
+            if (fast != null) {
+                artImg.setArtwork(capturedVid, fast, animate = true); blurRevealArt()
+                meshBg.updateFromBitmap(fast)
+                val pal = meshBg.getPaletteColors()
+                squigglySeek.setPaletteColors(pal); visualizer.setPaletteColors(pal)
+                lastMorphPlaying = null; updatePlayPauseMorph(playing)
+            }
             ObsidianArtPalette.fetchHdUrlBitmap(artUrl) { bmp ->
-                if (lastArtVid != capturedVid) return@fetchHdUrlBitmap
-                artImg.setArtwork(capturedVid, bmp, animate = true)
-                blurRevealArt()
+                if (lastArtVid != capturedVid || bmp == null) return@fetchHdUrlBitmap
+                artImg.setArtwork(capturedVid, bmp, animate = (fast == null))
+                if (fast == null) blurRevealArt()
                 meshBg.updateFromBitmap(bmp)
                 val pal = meshBg.getPaletteColors()
-                squigglySeek.setPaletteColors(pal)
-                visualizer.setPaletteColors(pal)
-                lastMorphPlaying = null
-                updatePlayPauseMorph(playing)
+                squigglySeek.setPaletteColors(pal); visualizer.setPaletteColors(pal)
+                lastMorphPlaying = null; updatePlayPauseMorph(playing)
             }
             if (isLyricsOpen) lyricsView.loadForTrack(currentTrackKey, currentTitle, currentArtist)
         }

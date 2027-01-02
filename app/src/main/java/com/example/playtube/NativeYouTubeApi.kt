@@ -87,6 +87,11 @@ object ThumbLoader {
     private val pool = Executors.newFixedThreadPool(4)
     private val main = Handler(Looper.getMainLooper())
 
+    fun getCached(url: String): Bitmap? {
+        val clean = if (url.startsWith("//")) "https:$url" else url
+        return if (clean.isBlank()) null else cache.get(clean)?.takeIf { !it.isRecycled }
+    }
+
     fun load(url: String, iv: ImageView) {
         val clean = if (url.startsWith("//")) "https:$url" else url
         iv.tag = clean

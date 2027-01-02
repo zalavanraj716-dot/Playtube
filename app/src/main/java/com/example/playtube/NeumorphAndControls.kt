@@ -700,6 +700,7 @@ class NativeVideoControlsOverlay(
     private val timeTv: TextView
     private val seekBar: YouTubeSlimSeekBar
     private lateinit var gesturePill: TextView
+    private lateinit var captionTv: TextView
     private lateinit var speed2xPill: TextView
     private val miniProgressTrack: FrameLayout
     private val miniProgressFill: View
@@ -1060,6 +1061,18 @@ class NativeVideoControlsOverlay(
 
         addView(miniProgressTrack)
         addView(controlsLayer)
+        captionTv = TextView(ctx).apply {
+            textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER; maxLines = 3; setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setShadowLayer(4f, 0f, 1.5f, Color.parseColor("#CC000000"))
+            background = OriginalButtonEngine.overlayPill(NeumorphStyle.accentColor(true), highlighted = false)
+            visibility = View.GONE; isClickable = false; isFocusable = false
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                marginStart = dp(16); marginEnd = dp(16); bottomMargin = dp(12)
+            }
+        }
+        addView(captionTv)
         addView(previewCard)
         addView(gesturePill)
         addView(speed2xPill)
@@ -1206,8 +1219,9 @@ class NativeVideoControlsOverlay(
 
     private fun showGesturePill(label: String, tx: Float, @Suppress("UNUSED_PARAMETER") ty: Float) {
         handler.removeCallbacks(hideGesturePillRunnable)
-        val isLeft = (tx < -1f) || label.contains("-") || label.contains("«") || label.contains("⏪")
-        val isRight = !isLeft && ((tx > 1f) || label.contains("+") || label.contains("»") || label.contains("⏩"))
+        val isActionToast = (tx == 0f)
+        val isLeft = !isActionToast && ((tx < -1f) || label.startsWith("-") || label.contains("«") || label.contains("⏪"))
+        val isRight = !isActionToast && !isLeft && ((tx > 1f) || label.startsWith("+") || label.contains("»") || label.contains("⏩"))
         val cleanText = label
             .replace("»", "")
             .replace("«", "")
@@ -1243,20 +1257,17 @@ class NativeVideoControlsOverlay(
                     lp.topMargin = 0
                 }
                 else -> {
-                    lp.gravity = Gravity.TOP or Gravity.START
+                    lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                     lp.topMargin = dp(12)
                     lp.marginStart = dp(14)
-                    lp.marginEnd = 0
+                    lp.marginEnd = dp(14)
                 }
             }
             gesturePill.layoutParams = lp
         }
-        gesturePill.translationX = 0f
-        gesturePill.translationY = 0f
-        gesturePill.animate().cancel()
-        gesturePill.visibility = View.VISIBLE
-        gesturePill.alpha = 1f
-        handler.postDelayed(hideGesturePillRunnable, 680L)
+        gesturePill.translationX = 0f; gesturePill.translationY = 0f
+        gesturePill.animate().cancel(); gesturePill.visibility = View.VISIBLE; gesturePill.alpha = 1f
+        handler.postDelayed(hideGesturePillRunnable, if (isActionToast) 1450L else 680L)
     }
 
     // Kept silent intentionally so tapping buttons never pops up distracting text
@@ -1274,6 +1285,24 @@ class NativeVideoControlsOverlay(
         captionsActive = active
         btnCc.background = if (active) OriginalButtonEngine.accentOval(NeumorphStyle.accentColor(true), true) else OriginalButtonEngine.overlayCircle(false)
         btnCc.setImageDrawable(UiIcons.captions(dp(17), Color.WHITE))
+        if (!active) { captionTv.visibility = View.GONE; captionTv.text = "" } else refreshCaptionText()
+    }
+
+    fun refreshCaptionText() {
+        if (!::captionTv.isInitialized) return
+        if (!captionsActive || currentVideoId.length != 11) {
+            if (captionTv.visibility == View.VISIBLE) { captionTv.visibility = View.GONE; captionTv.text = "" }
+            return
+        }
+        val line = NativeCaptionEngine.cueAt(currentVideoId, curPosMs)
+        if (line.isNotBlank()) {
+            if (captionTv.text?.toString() != line) captionTv.text = line
+            if (captionTv.visibility != View.VISIBLE) captionTv.visibility = View.VISIBLE
+            val wantY = if (controlsVisible) -dp(46).toFloat() else 0f
+            if (abs(captionTv.translationY - wantY) > 1f) captionTv.animate().translationY(wantY).setDuration(150L).start()
+        } else if (captionTv.visibility == View.VISIBLE) {
+            captionTv.visibility = View.GONE
+        }
     }
 
     fun setStoryboardSpec(vid: String, spec: String) {
@@ -1470,6 +1499,9 @@ class NativeVideoControlsOverlay(
         handler.removeCallbacks(autoHideRunnable)
         controlsLayer.animate().cancel()
         miniProgressTrack.visibility = View.GONE
+        if (::captionTv.isInitialized && captionsActive && captionTv.visibility == View.VISIBLE) {
+            captionTv.animate().translationY(if (show) -dp(46).toFloat() else 0f).setDuration(150L).start()
+        }
         if (show) {
             controlsLayer.visibility = View.VISIBLE
             controlsLayer.animate().alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
@@ -1526,6 +1558,7 @@ class NativeVideoControlsOverlay(
                     }
                 }
             }
+            refreshCaptionText()
         }
     }
 
