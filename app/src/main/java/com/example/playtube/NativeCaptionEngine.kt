@@ -137,22 +137,27 @@ object NativeCaptionEngine {
         } catch (_: Throwable) { "" } finally { conn?.disconnect() }
     }
 
-    private fun parseJson3(raw: String): List<CaptionCue> = try {
-        val evs = JSONObject(raw).optJSONArray("events") ?: return emptyList()
-        val out = ArrayList<CaptionCue>(evs.length())
-        for (i in 0 until evs.length()) {
-            val ev = evs.optJSONObject(i) ?: continue
-            val segs = ev.optJSONArray("segs") ?: continue
-            val sb = StringBuilder()
-            for (j in 0 until segs.length()) sb.append(segs.optJSONObject(j)?.optString("utf8").orEmpty())
-            val txt = cleanText(sb.toString())
-            if (txt.isBlank()) continue
-            val st = ev.optLong("tStartMs", 0L)
-            val dur = ev.optLong("dDurationMs", 2800L).coerceAtLeast(900L)
-            out.add(CaptionCue(st, st + dur, txt))
+    private fun parseJson3(raw: String): List<CaptionCue> {
+        return try {
+            val evs = JSONObject(raw).optJSONArray("events") ?: return emptyList()
+            val out = ArrayList<CaptionCue>(evs.length())
+            for (i in 0 until evs.length()) {
+                val ev = evs.optJSONObject(i) ?: continue
+                val segs = ev.optJSONArray("segs") ?: continue
+                val sb = StringBuilder()
+                for (j in 0 until segs.length()) sb.append(segs.optJSONObject(j)?.optString("utf8").orEmpty())
+                val txt = cleanText(sb.toString())
+                if (txt.isBlank()) continue
+                val st = ev.optLong("tStartMs", 0L)
+                val dur = ev.optLong("dDurationMs", 2800L).coerceAtLeast(900L)
+                out.add(CaptionCue(st, st + dur, txt))
+            }
+            out.sortBy { it.startMs }
+            out
+        } catch (_: Throwable) {
+            emptyList()
         }
-        out.sortBy { it.startMs }; out
-    } catch (_: Throwable) { emptyList() }
+    }
 
     private val xmlTextRe = Regex("<text\\s+[^>]*start=\"([0-9.]+)\"[^>]*?(?:dur=\"([0-9.]+)\")?[^>]*>([\\s\\S]*?)</text>", RegexOption.IGNORE_CASE)
     private val xmlPRe = Regex("<p\\s+[^>]*t=\"(\\d+)\"[^>]*?(?:d=\"(\\d+)\")?[^>]*>([\\s\\S]*?)</p>", RegexOption.IGNORE_CASE)

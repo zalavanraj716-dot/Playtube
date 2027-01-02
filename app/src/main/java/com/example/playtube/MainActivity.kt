@@ -2932,6 +2932,175 @@ class MainActivity : AppCompatActivity() {
                                 refreshMusicAndActionUi()
                             },
                             onToggleCaptions = { toggleCaptionsSmart() },
+                            onRunControl = { cmd ->
+                                when (cmd) {
+                                    "next" -> executeMediaCommand("NEXT", 0L)
+                                    "prev" -> executeMediaCommand("PREV", 0L)
+                                    else -> playerWebView.evaluateJavascript("window.__ptRunControl&&window.__ptRunControl('$cmd');", null)
+                                }
+                            },
+                            onOpenAudioOutput = {
+                                AudioOutputSheet.show(this@MainActivity) {
+                                    if (inAnyFullscreen()) applyFullscreenCutout(true)
+                                }
+                            },
+                            onOpenAppSettings = { openAppSettingsSheet() },
+                            onDismiss = { if (inAnyFullscreen()) applyFullscreenCutout(true) }
+                        )
+                    }
+                }
+            }, "PlayTubeBridge")
+
+            webChromeClient = object : WebChromeClient() {
+                override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (view == null) return
+                    if (isPopupMode) expandFromPopup()
+                    if (customFullscreenView != null) { callback?.onCustomViewHidden(); return }
+                    customFullscreenView = view; customViewCallback = callback
+                    view.setBackgroundColor(Color.BLACK)
+                    fullscreenContainer.removeAllViews()
+                    fullscreenContainer.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                    fullscreenContainer.alpha = 0f; fullscreenContainer.visibility = View.VISIBLE; fullscreenContainer.bringToFront()
+                    waterRippleOverlay.bringToFront()
+                    fullscreenContainer.animate().alpha(1f).setDuration(200L).start()
+                    fsGestures?.reset(); fsGestures?.attachHud(fullscreenContainer)
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    applyFullscreenCutout(true)
+                }
+                override fun onHideCustomView() = exitLegacyCustomFullscreen()
+            }
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    val u = request?.url?.toString().orEmpty()
+                    if (u.contains("googlevideo.com/videoplayback") && capturedStreamUrls.size < 24) {
+                        capturedStreamUrls.add(u)
+                    }
+                    return if (PlayTubeAdBlocker.isAdOrTrackerUrl(u)) PlayTubeAdBlocker.emptyResponse() else super.shouldInterceptRequest(view, request)
+                }
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean =
+                    PlayTubeAdBlocker.isBlockedNavigation(request?.url?.toString().orEmpty())
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    if (!url.isNullOrBlank() && url != "about:blank" && !url.endsWith("/generate_204")) {
+                        view?.evaluateJavascript(PlayerJsBuilder.build(AppPrefs.getQuality(this@MainActivity), AppPrefs.getSleepMinutes(this@MainActivity) * 60_000L), null)
+                    }
+                }
+                override fun onPageCommitVisible(view: WebView?, url: String?) {
+                    super.onPageCommitVisible(view, url)
+                    if (!url.isNullOrBlank() && url != "about:blank" && !url.endsWith("/generate_204")) {
+                        view?.evaluateJavascript(PlayerJsBuilder.build(AppPrefs.getQuality(this@MainActivity), AppPrefs.getSleepMinutes(this@MainActivity) * 60_000L), null)
+                        syncWebLayoutClasses(url.contains("/shorts/"), isLandscapeNow())
+                        if (repeatMode == RepeatMode.ONE) {
+                            view?.evaluateJavascript("window.__ptSetLoop&&window.__ptSetLoop(true);", null)
+                        }
+                    }
+                }
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    view?.evaluateJavascript("window.__ptKillChrome&&window.__ptKillChrome();", null)
+                    if (!url.isNullOrBlank() && url != "about:blank" && !url.endsWith("/generate_204")) {
+                        view?.evaluateJavascript(PlayerJsBuilder.build(AppPrefs.getQuality(this@MainActivity), AppPrefs.getSleepMinutes(this@MainActivity) * 60_000L), null)
+                        syncWebLayoutClasses(url.contains("/shorts/"), isLandscapeNow())
+                    }
+                }
+            }
+
+            var downY = 0f; var downX = 0f; var canSwipe = false; var dragging = false; var swipedFs = false
+            setOnTouchListener { v, ev ->
+                val inShorts = url.orEmpty().contains("/shorts/")
+                if (!isPopupMode && !inShorts && !isCurrentlyInPip() && !isFsScreenLocked && !isMusicMode) {
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downY = ev.rawY; downX = ev.rawX
+                            dragging = false; swipedFs = false
+                            val inLandSplit = isLandscapeNow() && !inAnyFullscreen()
+                            val vh = if (inAnyFullscreen() || inLandSplit) v.height else portraitVideoHeight()
+                            val inVideoX = if (inLandSplit) (ev.x < landscapeSplitVideoWidth()) else true
+                            val localY = ev.y
+                            val topGuard = if (inAnyFullscreen()) maxOf(dp(72), (vh * 0.20f).toInt()) else dp(46)
+                            canSwipe = inVideoX && (localY > topGuard && ev.rawY > topGuard && localY < (vh - dp(50)))
+                        }
+                        MotionEvent.ACTION_MOVE -> if (canSwipe) {
+                            val dy = ev.rawY - downY
+                            val dx = abs(ev.rawX - downX)
+                            if (inAnyFullscreen()) {
+                                val fsDownThresh = maxOf(dp(128), (v.height * 0.32f).toInt())
+                                if (!swipedFs && dy > fsDownThresh && dy > dx * 1.6f) {
+                                    swipedFs = true
+                                    val cancelEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                                    v.onTouchEvent(cancelEv)
+                                    cancelEv.recycle()
+                                    if (isNativeFullscreen) toggleNativeFullscreen(false, fromAutoRotate = false)
+                                    else exitLegacyCustomFullscreen()
+                                    return@setOnTouchListener true
+                                }
+                            } else {
+                                if (!dragging && !swipedFs && dy < -dp(62) && abs(dy) > dx * 1.6f) {
+                                    swipedFs = true
+                                    val cancelEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                                    v.onTouchEvent(cancelEv)
+                                    cancelEv.recycle()
+                                    waterRippleOverlay.bringToFront()
+                                    waterRippleOverlay.spawn(ev.rawX, ev.rawY, 1.15f)
+                                    toggleNativeFullscreen(true, fromAutoRotate = false)
+                                    return@setOnTouchListener true
+                                }
+                                if (!dragging && !swipedFs && dy > dp(46) && dy > dx * 1.7f) {
+                                    dragging = true
+                                    val cancelEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                                    v.onTouchEvent(cancelEv)
+                                    cancelEv.recycle()
+                                    playerContainer.animate().cancel()
+                                }
+                                if (dragging) {
+                                    waterRippleOverlay.bringToFront()
+                                    waterRippleOverlay.spawnTrail(ev.rawX, ev.rawY)
+                                    val clampedDy = (dy - dp(20)).coerceAtLeast(0f)
+                                    val prog = (clampedDy / dp(200)).coerceIn(0f, 1f)
+                                    playerContainer.translationY = clampedDy * 0.62f
+                                    watchDetailsPanel.alpha = (1f - prog * 1.6f).coerceIn(0f, 1f)
+                                    return@setOnTouchListener true
+                                }
+                            }
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            canSwipe = false
+                            if (dragging) {
+                                dragging = false
+                                val dy = ev.rawY - downY
+                                if (dy > dp(90)) {
+                                    watchDetailsPanel.alpha = 1f
+                                    enterInAppPopup()
+                                } else {
+                                    playerContainer.animate().translationY(0f).setDuration(220L).setInterpolator(OvershootInterpolator(1.1f)).start()
+                                    watchDetailsPanel.animate().alpha(1f).setDuration(190L).start()
+                                }
+                                return@setOnTouchListener true
+                            }
+                            if (swipedFs) {
+                                swipedFs = false
+                                return@setOnTouchListener true
+                            }
+                        }
+                    }
+                }
+                false
+            }
+        }
+        playerContainer.addView(playerWebView)
+        nativeVideoControls = NativeVideoControlsOverlay(
+            ctx = this,
+            onPlayPause = { val playingNow = if (isPlayingLocalAudio) LocalAudioPlayer.isPlaying() else PlayBridge.isPlaying; executeMediaCommand(if (playingNow) "PAUSE" else "PLAY", 0L) },
+            onNext = { executeMediaCommand("NEXT", 0L) },
+            onPrev = { executeMediaCommand("PREV", 0L) },
+            onSeekMs = { ms -> executeMediaCommand("SEEK", ms) },
+            onSeekDeltaSec = { sec ->
+                val msDelta = kotlin.math.abs(sec).toLong() * 1000L
+                executeMediaCommand(if (sec >= 0) "FWD" else "REW", msDelta)
+            },
+            onToggleCaptions = { toggleCaptionsSmart() },
             onOpenAudioOutput = { AudioOutputSheet.show(this) },
             onOpenSettings = { playerWebView.evaluateJavascript("window.__ptOpenNativeSettings&&window.__ptOpenNativeSettings();", null) },
             onOpenCast = {
