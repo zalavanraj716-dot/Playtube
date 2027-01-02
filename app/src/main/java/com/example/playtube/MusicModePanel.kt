@@ -257,20 +257,32 @@ class PremiumThickSlider(
 }
 
 object UiIcons {
-    fun isLandscape(ctx: Context): Boolean =
-        ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private fun activeWindowSize(ctx: Context): Pair<Int, Int> {
+        val act = NeumorphStyle.unwrapActivity(ctx)
+        val dv = act?.window?.decorView
+        val w = dv?.width?.takeIf { it > 120 } ?: ctx.resources.displayMetrics.widthPixels
+        val h = dv?.height?.takeIf { it > 120 } ?: ctx.resources.displayMetrics.heightPixels
+        return w to h
+    }
+
+    fun isLandscape(ctx: Context): Boolean {
+        val (w, h) = activeWindowSize(ctx)
+        return (w > AppTheme.dp(ctx, 500) && w > h * 1.15f)
+    }
 
     fun compactDialogWidth(ctx: Context): Int {
-        val dm = ctx.resources.displayMetrics
-        val dpW = AppTheme.dp(ctx, if (isLandscape(ctx)) 336 else 314)
-        val frac = if (isLandscape(ctx)) 0.48f else 0.84f
-        return (dm.widthPixels * frac).toInt().coerceAtMost(dpW)
+        val (winW, _) = activeWindowSize(ctx)
+        val land = isLandscape(ctx)
+        val dpW = AppTheme.dp(ctx, if (land) 336 else 314)
+        val frac = if (land) 0.48f else 0.88f
+        return (winW * frac).toInt().coerceAtMost(dpW).coerceAtMost((winW - AppTheme.dp(ctx, 20)).coerceAtLeast(AppTheme.dp(ctx, 190)))
     }
 
     fun compactDialogMaxHeight(ctx: Context): Int {
-        val dm = ctx.resources.displayMetrics
-        val frac = if (isLandscape(ctx)) 0.76f else 0.66f
-        return (dm.heightPixels * frac).toInt()
+        val (_, winH) = activeWindowSize(ctx)
+        val land = isLandscape(ctx)
+        val frac = if (land) 0.76f else 0.70f
+        return (winH * frac).toInt().coerceAtLeast(AppTheme.dp(ctx, 200))
     }
 
     fun applyDialogPosition(ctx: Context, window: Window?) {
@@ -2393,7 +2405,67 @@ class MusicModeView(
         btnPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(28), Color.WHITE) else AppIcons.play(dp(28), Color.WHITE))
     }
 
+    private var lastRespW = -1
+    private var lastRespH = -1
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0 && (w != lastRespW || h != lastRespH)) {
+            post { applyResponsiveSize(w, h) }
+        }
+    }
+
+    fun applyResponsiveSize(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        lastRespW = w; lastRespH = h
+        val wideLand = (w > dp(440) && w > h * 1.12f)
+        val compact = (w < dp(320) || h < dp(560))
+        isLandLayout = wideLand
+        qualityBadge.visibility = if (w < dp(325)) View.GONE else View.VISIBLE
+
+        if (wideLand) {
+            bodyContainer.orientation = LinearLayout.HORIZONTAL
+            leftStage.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.44f).apply { marginEnd = dp(12) }
+            rightStage.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.56f)
+            val artSz = minOf(h - dp(124), (w * 0.36f).toInt()).coerceIn(dp(116), dp(224))
+            artWrap.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, artSz + dp(14)).apply { bottomMargin = dp(4) }
+            artFrame.layoutParams = LayoutParams(artSz, artSz, Gravity.CENTER)
+            visualizer.layoutParams = LinearLayout.LayoutParams((artSz * 0.88f).toInt().coerceIn(dp(110), dp(210)), dp(20))
+        } else {
+            bodyContainer.orientation = LinearLayout.VERTICAL
+            leftStage.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            rightStage.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            val maxByW = (w - dp(54)).coerceAtLeast(dp(110))
+            val maxByH = (h * (if (h < dp(500)) 0.31f else 0.37f)).toInt().coerceAtLeast(dp(110))
+            val artSz = minOf(maxByW, maxByH).coerceIn(dp(112), dp(304))
+            artWrap.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, artSz + dp(if (compact) 14 else 28)).apply {
+                topMargin = dp(if (compact) 2 else 4)
+                bottomMargin = dp(if (compact) 6 else 10)
+            }
+            artFrame.layoutParams = LayoutParams(artSz, artSz, Gravity.CENTER)
+            visualizer.layoutParams = LinearLayout.LayoutParams((artSz * 0.84f).toInt().coerceIn(dp(110), dp(256)), dp(if (compact) 18 else 24)).apply {
+                bottomMargin = dp(if (compact) 6 else 12)
+            }
+        }
+
+        val playSz = if (compact) dp(54) else dp(66)
+        val skipSz = if (compact) dp(42) else dp(52)
+        val sideSz = if (compact) dp(34) else dp(42)
+        val playM = if (compact) dp(8) else dp(12)
+        val sideM = if (compact) dp(5) else dp(8)
+        btnPlayPause.layoutParams = LinearLayout.LayoutParams(playSz, playSz).apply { setMargins(playM, 0, playM, 0) }
+        btnPrev.layoutParams = LinearLayout.LayoutParams(skipSz, skipSz).apply { setMargins(sideM, 0, sideM, 0) }
+        btnNext.layoutParams = LinearLayout.LayoutParams(skipSz, skipSz).apply { setMargins(sideM, 0, sideM, 0) }
+        btnShuffle.layoutParams = LinearLayout.LayoutParams(sideSz, sideSz).apply { setMargins(sideM, 0, sideM, 0) }
+        btnRepeat.layoutParams = LinearLayout.LayoutParams(sideSz, sideSz).apply { setMargins(sideM, 0, sideM, 0) }
+        titleTv.textSize = if (compact) 17f else 21f
+    }
+
     fun setLandscapeMode(land: Boolean) {
+        if (width > 0 && height > 0) {
+            applyResponsiveSize(width, height)
+            return
+        }
         if (isLandLayout == land) return
         isLandLayout = land
         if (land) {

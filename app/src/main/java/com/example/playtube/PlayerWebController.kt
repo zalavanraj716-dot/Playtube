@@ -1332,19 +1332,30 @@ object AudioOutputSheet {
             override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
         }
 
+    @Volatile private var userSelectedSpeaker: Boolean = false
+
+    @Suppress("DEPRECATION")
+    private fun enforceNormalMediaMode(am: android.media.AudioManager) {
+        try {
+            if (am.mode != android.media.AudioManager.MODE_NORMAL) {
+                am.mode = android.media.AudioManager.MODE_NORMAL
+            }
+        } catch (_: Throwable) {}
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            try { am.clearCommunicationDevice() } catch (_: Throwable) {}
+        } else {
+            try { am.isSpeakerphoneOn = false } catch (_: Throwable) {}
+        }
+    }
+
     @Suppress("DEPRECATION")
     fun collectOutputs(ctx: Context): List<AudioRouteOption> {
         val out = mutableListOf<AudioRouteOption>()
         val seenTitles = HashSet<String>()
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        enforceNormalMediaMode(am)
 
-        val forcedSpeaker = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            am.communicationDevice?.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        } else {
-            am.isSpeakerphoneOn
-        }
-
-        // 1. Scan MediaRouter routes (captures Screen Cast, Smart View, Wireless TV, Miracast, Chromecast & BT!)
+        // 1. Scan MediaRouter routes (Screen Cast, Smart View, Wireless TV, Miracast, Chromecast & BT)
         try {
             val mr = ctx.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? android.media.MediaRouter
             if (mr != null) {
@@ -1362,7 +1373,7 @@ object AudioOutputSheet {
                         r.presentationDisplay != null ||
                         low.contains("tv") || low.contains("cast") || low.contains("display") ||
                         low.contains("daiwa") || low.contains("mirror") || low.contains("smart")
-                    val isSel = (!forcedSpeaker) && (r == selAudio || r == selVideo)
+                    val isSel = (!userSelectedSpeaker) && (r == selAudio || r == selVideo)
                     val desc = r.description?.toString()?.trim().orEmpty().ifBlank {
                         if (isVideoCast) "TV / Screen Cast" else "Wireless Audio"
                     }
@@ -1382,7 +1393,7 @@ object AudioOutputSheet {
             }
         } catch (_: Throwable) {}
 
-        // 2. Scan AudioManager physical/Bluetooth/USB/HDMI/Cast-submix outputs
+        // 2. Scan physical/Bluetooth/USB/HDMI outputs (skip earpiece/telephony completely!)
         var speakerDevice: android.media.AudioDeviceInfo? = null
         val extDevices = mutableListOf<AudioRouteOption>()
         try {
@@ -1396,18 +1407,17 @@ object AudioOutputSheet {
                 val prodName = d.productName?.toString()?.trim().orEmpty()
                 val (label, sub, kind) = when {
                     type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                        type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
                         (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
                             (type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET || type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)) ->
-                        Triple(prodName.ifBlank { "Bluetooth Audio" }, "Bluetooth Device", "bt")
+                        Triple(prodName.ifBlank { "Bluetooth Audio" }, "Bluetooth Media", "bt")
 
                     type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                         type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ->
-                        Triple(prodName.ifBlank { "Wired Headphones" }, "3.5mm Audio", "wired")
+                        Triple(prodName.ifBlank { "Wired Headphones" }, "3.5mm Media Audio", "wired")
 
                     type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
                         (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) ->
-                        Triple(prodName.ifBlank { "USB Audio" }, "USB Output", "wired")
+                        Triple(prodName.ifBlank { "USB Audio" }, "USB Media Output", "wired")
 
                     type == android.media.AudioDeviceInfo.TYPE_HDMI ||
                         type == android.media.AudioDeviceInfo.TYPE_HDMI_ARC ||
@@ -1419,12 +1429,7 @@ object AudioOutputSheet {
                 }
                 val key = label.lowercase(java.util.Locale.US)
                 if (seenTitles.add(key)) {
-                    val activeNow = if (forcedSpeaker) false
-                    else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && am.communicationDevice != null) {
-                        am.communicationDevice?.id == d.id
-                    } else {
-                        out.none { it.isActive } && extDevices.isEmpty()
-                    }
+                    val activeNow = (!userSelectedSpeaker) && out.none { it.isActive } && extDevices.isEmpty()
                     extDevices.add(AudioRouteOption("am_${d.id}", label, sub, kind, activeNow, deviceInfo = d))
                 }
             }
@@ -1432,16 +1437,16 @@ object AudioOutputSheet {
 
         out.addAll(extDevices)
 
-        // 3. Always include Phone Speaker cleanly
+        // 3. Always include Phone Speaker cleanly in standard stereo Media mode
         val anyExtActive = out.any { it.isActive }
         out.add(
             0,
             AudioRouteOption(
                 id = "phone_speaker",
                 title = "Phone Speaker",
-                subtitle = "Built-in Speaker",
+                subtitle = "Media Stereo Speaker",
                 kind = "speaker",
-                isActive = forcedSpeaker || !anyExtActive,
+                isActive = userSelectedSpeaker || !anyExtActive,
                 deviceInfo = speakerDevice
             )
         )
@@ -1452,18 +1457,22 @@ object AudioOutputSheet {
     fun selectOutput(ctx: Context, opt: AudioRouteOption): Boolean {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
         return try {
+            // CRITICAL: ALWAYS keep MODE_NORMAL & clear communication device so Android NEVER enters Call Mode / Earpiece / Call Volume!
+            enforceNormalMediaMode(am)
+            NeumorphStyle.unwrapActivity(ctx)?.let { act ->
+                act.volumeControlStream = android.media.AudioManager.STREAM_MUSIC
+            }
+
             if (opt.mediaRoute != null) {
+                userSelectedSpeaker = false
+                LocalAudioPlayer.setPreferredOutputDevice(null)
                 val mr = ctx.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? android.media.MediaRouter
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    try { am.clearCommunicationDevice() } catch (_: Throwable) {}
-                } else {
-                    try { am.isSpeakerphoneOn = false } catch (_: Throwable) {}
-                }
                 val types = opt.mediaRoute.supportedTypes and
                     (android.media.MediaRouter.ROUTE_TYPE_LIVE_AUDIO or android.media.MediaRouter.ROUTE_TYPE_LIVE_VIDEO)
                 mr?.selectRoute(if (types != 0) types else android.media.MediaRouter.ROUTE_TYPE_LIVE_AUDIO, opt.mediaRoute)
                 true
             } else if (opt.kind == "speaker") {
+                userSelectedSpeaker = true
                 try {
                     val mr = ctx.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? android.media.MediaRouter
                     mr?.defaultRoute?.let { mr.selectRoute(android.media.MediaRouter.ROUTE_TYPE_LIVE_AUDIO, it) }
@@ -1472,25 +1481,28 @@ object AudioOutputSheet {
                     it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
                 }
                 LocalAudioPlayer.setPreferredOutputDevice(spk)
-                // MODE_IN_COMMUNICATION forces Android audio HAL to route media out of Phone Speaker even when earphones are plugged in!
-                try { am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION } catch (_: Throwable) {}
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    val commSpk = am.availableCommunicationDevices.firstOrNull {
-                        it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                    } ?: spk
-                    if (commSpk != null) am.setCommunicationDevice(commSpk)
-                } else {
-                    am.isSpeakerphoneOn = true
+                // If an external Bluetooth/Wired device is connected, offer system Media Output switcher safely without entering Call Mode
+                val hasExternal = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any {
+                    it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                        (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                            (it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER))
+                }
+                if (hasExternal && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    try {
+                        ctx.startActivity(
+                            Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG").apply {
+                                putExtra("package_name", ctx.packageName)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        )
+                    } catch (_: Throwable) {}
                 }
                 true
             } else {
+                userSelectedSpeaker = false
                 LocalAudioPlayer.setPreferredOutputDevice(opt.deviceInfo)
-                try { am.mode = android.media.AudioManager.MODE_NORMAL } catch (_: Throwable) {}
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    am.clearCommunicationDevice()
-                } else {
-                    am.isSpeakerphoneOn = false
-                }
                 true
             }
         } catch (_: Throwable) {
@@ -1501,14 +1513,10 @@ object AudioOutputSheet {
     @Suppress("DEPRECATION")
     fun resetToDefault(ctx: Context) {
         try {
+            userSelectedSpeaker = false
             val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
             LocalAudioPlayer.setPreferredOutputDevice(null)
-            try { am.mode = android.media.AudioManager.MODE_NORMAL } catch (_: Throwable) {}
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                am.clearCommunicationDevice()
-            } else {
-                am.isSpeakerphoneOn = false
-            }
+            enforceNormalMediaMode(am)
         } catch (_: Throwable) {}
     }
 

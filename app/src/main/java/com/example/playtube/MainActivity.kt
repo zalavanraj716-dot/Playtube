@@ -214,6 +214,8 @@ class MainActivity : AppCompatActivity() {
     private var browseBarsVisible = true
     private var sysTopInset = 0
     private var sysBotInset = 0
+    private var lastRootW = -1
+    private var lastRootH = -1
 
     private var isMusicMode = false
     private var returnToMusicOnExpand = false
@@ -352,7 +354,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private fun inAnyFullscreen(): Boolean = isNativeFullscreen || customFullscreenView != null
-    private fun isLandscapeNow(): Boolean = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private fun isLandscapeNow(): Boolean {
+        if (::rootContainer.isInitialized && rootContainer.width > 0 && rootContainer.height > 0) {
+            return rootContainer.width > dp(520) && rootContainer.width > rootContainer.height * 1.15f
+        }
+        return resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    }
     private fun isCurrentlyInPip(): Boolean = isInPipMode || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)
 
     private fun isSystemAutoRotateEnabled(): Boolean = try {
@@ -375,6 +382,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppPrefs.syncGlassCache(this)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
+        AudioOutputSheet.resetToDefault(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -439,14 +448,26 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, insets ->
             val sb = insets.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout())
             val nb = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            if (sb.top > 0) sysTopInset = sb.top
-            if (nb.bottom >= 0 && !inAnyFullscreen() && !isCurrentlyInPip()) sysBotInset = nb.bottom
+            if (!inAnyFullscreen() && !isCurrentlyInPip()) {
+                val inMultiWin = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode
+                sysTopInset = if (inMultiWin) sb.top else if (sb.top > 0) sb.top else 0
+                sysBotInset = nb.bottom
+            }
             applySystemBarInsets()
             insets
         }
         ViewCompat.requestApplyInsets(rootContainer)
 
-        rootContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        rootContainer.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+            val nw = r - l
+            val nh = b - t
+            if (nw > 0 && nh > 0 && (nw != lastRootW || nh != lastRootH)) {
+                lastRootW = nw
+                lastRootH = nh
+                if (!isCurrentlyInPip()) {
+                    applyResponsiveWindowLayout(nw, nh)
+                }
+            }
             if (!isCurrentlyInPip() && isPlayerVisible) {
                 if (!isPopupMode && !inAnyFullscreen() && !isMusicMode && !playerWebView.url.orEmpty().contains("/shorts/")) {
                     updateWatchPanelLayout(hidePanel = false)
@@ -2186,7 +2207,8 @@ class MainActivity : AppCompatActivity() {
     private fun syncPopupGeometry(animate: Boolean) {
         val fullW = rootW()
         val fullH = rootH()
-        val popW = dp(176); val popH = (popW * 9) / 16
+        val popW = minOf(dp(176), (fullW * 0.48f).toInt().coerceAtLeast(dp(120)))
+        val popH = (popW * 9) / 16
         val b = popupBounds(popW, popH)
         val savedX = AppPrefs.getPopupX(this)
         val savedY = AppPrefs.getPopupY(this)
@@ -3738,10 +3760,64 @@ class MainActivity : AppCompatActivity() {
         popupProgressFill.scaleX = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
     }
 
+    private fun applyResponsiveWindowLayout(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        val compactW = w < dp(320)
+        val compactH = h < dp(480)
+
+        if (::bottomPill.isInitialized) {
+            val wantW = (w - dp(24)).coerceIn(dp(196), dp(288))
+            val wantH = if (compactH) dp(50) else dp(56)
+            (bottomPill.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                if (lp.width != wantW || lp.height != wantH) {
+                    lp.width = wantW
+                    lp.height = wantH
+                    bottomPill.layoutParams = lp
+                    bottomPill.post {
+                        val idx = when (activeTab) { "download" -> 2; "music" -> 1; else -> 0 }
+                        (bottomPill as? ElasticLiquidNavContainer)?.glideToIndex(idx, animate = false)
+                    }
+                }
+            }
+        }
+
+        if (::topBar.isInitialized) {
+            val hPad = if (compactW) dp(8) else dp(12)
+            if (topBar.paddingLeft != hPad) topBar.setPadding(hPad, dp(6), hPad, dp(6))
+            topTitle.textSize = if (compactW) 16f else 19f
+        }
+
+        if (::musicModeView.isInitialized) {
+            musicModeView.applyResponsiveSize(w, h)
+        }
+
+        val landNow = isLandscapeNow()
+        updateBrowseLayoutForOrientation(landNow, animate = false)
+        if (isPlayerVisible && isPopupMode && !isPopupDocked) {
+            syncPopupGeometry(animate = false)
+        }
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (isCurrentlyInPip()) return
+        if (isInMultiWindowMode) {
+            sysTopInset = 0
+            applySystemBarInsets()
+        }
+        ViewCompat.requestApplyInsets(rootContainer)
+        rootContainer.post {
+            if (!isCurrentlyInPip() && rootContainer.width > 0 && rootContainer.height > 0) {
+                applyResponsiveWindowLayout(rootContainer.width, rootContainer.height)
+            }
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (isCurrentlyInPip()) return
-        val isLand = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        ViewCompat.requestApplyInsets(rootContainer)
+        val isLand = isLandscapeNow()
         applyTheme()
         updateBrowseLayoutForOrientation(isLand, animate = true)
 
