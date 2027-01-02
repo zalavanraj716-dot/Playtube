@@ -1345,7 +1345,7 @@ object SoundEffectsEngine {
         val initBal = MusicPrefs.getStereoBalance(ctx)
         val balStatusTv = TextView(ctx).apply {
             text = formatBal(initBal)
-            textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark)))
+            textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark))
         }
         balHeader.addView(TextView(ctx).apply {
             text = "Speaker Balance (L / R)"
