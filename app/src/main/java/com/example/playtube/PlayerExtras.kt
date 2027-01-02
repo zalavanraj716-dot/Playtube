@@ -710,16 +710,10 @@ object VideoOptionsSheet {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(22))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), p.barStroke)
-            }
+            setPadding(dp(18), dp(12), dp(18), dp(20))
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(28).toFloat(), dp(1), p.isDark)
         }
-        root.addView(View(ctx).apply {
-            background = GradientDrawable().apply { cornerRadius = dp(4).toFloat(); setColor(p.textMuted) }
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12) }
-        })
+        root.addView(NeumorphStyle.makePopupHandle(ctx))
         root.addView(TextView(ctx).apply {
             text = item.title; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary)
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
@@ -729,7 +723,7 @@ object VideoOptionsSheet {
         fun optBtn(title: String, sub: String, onClick: () -> Unit) = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = AppTheme.glassRect(p.cardTop, p.cardBot, p.cardStroke, dp(14).toFloat(), dp(1))
+            background = NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
             addView(TextView(ctx).apply { text = title; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary) })
             addView(TextView(ctx).apply { text = sub; textSize = 12f; setTextColor(p.textSecondary) })
@@ -741,14 +735,12 @@ object VideoOptionsSheet {
         root.addView(optBtn("Add to Queue", "Play automatically in order", onAddQueue))
         root.addView(optBtn("Share Video", "Send YouTube link", onShare))
 
-        root.translationY = dp(32).toFloat(); root.alpha = 0f
         dialog.setContentView(root)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             UiIcons.applyDialogPosition(ctx, this)
         }
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        root.animate().translationY(0f).alpha(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
     }
 }
 

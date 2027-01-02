@@ -1029,11 +1029,7 @@ class NativeVideoControlsOverlay(
 
     fun setCaptionsActive(active: Boolean) {
         captionsActive = active
-        btnCc.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(if (active) Color.parseColor("#E65B63F6") else Color.parseColor("#44141924"))
-            setStroke(dp(1), Color.parseColor(if (active) "#CCFFFFFF" else "#24FFFFFF"))
-        }
+        btnCc.background = OriginalButtonEngine.overlayCircle(active)
     }
 
     fun setStoryboardSpec(vid: String, spec: String) {

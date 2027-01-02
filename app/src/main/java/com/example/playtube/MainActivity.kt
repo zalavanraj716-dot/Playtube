@@ -1528,6 +1528,7 @@ class MainActivity : AppCompatActivity() {
 
         videoAdapter.setDark(p.isDark)
         searchPreviewAdapter.setDark(p.isDark)
+        if (::playerPulseLoader.isInitialized) playerPulseLoader.applyTheme()
         watchRelatedAdapter.setDark(p.isDark)
         updateChipStyles(animate = false)
         updateNavTabs(activeTab, animate = false)
@@ -1544,13 +1545,13 @@ class MainActivity : AppCompatActivity() {
         val dlActive = (tab == "download")
 
         val activeCol = if (p.isDark) Color.WHITE else Color.parseColor("#007AFF")
-        val mutedCol = if (p.isDark) Color.parseColor("#8E8E93") else Color.parseColor("#8E8E93")
+        val mutedCol = if (p.isDark) Color.parseColor("#8E8E93") else p.textMuted
 
         if (::navHomeTab.isInitialized) {
             navHomeTab.background = null
             navMusicTab.background = null
             navDownloadTab.background = null
-            (bottomPill as? ElasticLiquidNavContainer)?.glideToIndex(when { dlActive -> 2; musicActive -> 1; else -> 0 }, animate = true)
+            (bottomPill as? ElasticLiquidNavContainer)?.glideToIndex(when { dlActive -> 2; musicActive -> 1; else -> 0 }, animate = animate)
         }
 
         navHomeIcon.setImageDrawable(AppIcons.home(dp(21), homeActive, if (homeActive) activeCol else mutedCol))
@@ -2761,10 +2762,12 @@ private fun openSearchOverlay() {
                         val resumeMs = WatchProgressStore.getResumeMs(this@MainActivity, videoId)
                         if (resumeMs > 8_000L && resumeMs < safeDur - 8_000L) {
                             runOnUiThread {
-                                if (isPlayerVisible && !isPlayingLocalAudio) {
+                                if (isPlayerVisible && !isPlayingLocalAudio && currentWatchVid == videoId) {
                                     executeMediaCommand("SEEK", resumeMs)
                                     val rs = resumeMs / 1000L
-                                    Toast.makeText(this@MainActivity, "Resumed from ${rs / 60}:${String.format(java.util.Locale.US, "%02d", rs % 60)}", Toast.LENGTH_SHORT).show()
+                                    val rh = rs / 3600L; val rm = (rs % 3600L) / 60L; val rsec = rs % 60L
+                                    val rFmt = if (rh > 0L) String.format(java.util.Locale.US, "%d:%02d:%02d", rh, rm, rsec) else String.format(java.util.Locale.US, "%d:%02d", rm, rsec)
+                                    Toast.makeText(this@MainActivity, "Resumed from $rFmt", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -2775,8 +2778,8 @@ private fun openSearchOverlay() {
                         if ((videoId == expectedWatchVid || expectedWatchVid.isEmpty()) && (playing || posMs > 0L)) {
                             hidePulseLoader()
                         }
-                        btnPopupPlayPause.setImageDrawable(if (playing) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
-                        updatePopupProgress(posMs, durMs)
+                        btnPopupPlayPause.setImageDrawable(if (safePlay) AppIcons.pause(dp(18)) else AppIcons.play(dp(18)))
+                        updatePopupProgress(safePos, safeDur)
                         if (::nativeVideoControls.isInitialized && !isPlayingLocalAudio) {
                             syncNativeVideoControlsLayout()
                             if (nativeVideoControls.visibility == View.VISIBLE) {
