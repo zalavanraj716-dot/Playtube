@@ -90,7 +90,10 @@ object AppTheme {
     )
 
     fun palette(isDark: Boolean): GlassPalette = if (isDark) dark else light
-    fun of(ctx: Context): GlassPalette = palette(AppPrefs.isDarkMode(ctx))
+    fun of(ctx: Context): GlassPalette {
+        if (!AppPrefs.glassSynced) AppPrefs.syncGlassCache(ctx)
+        return palette(AppPrefs.isDarkMode(ctx))
+    }
     fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
 
     // Soft iOS Ambient Mesh-Tinted Glass Backdrop so translucent cards, bars & docks glow with subtle depth

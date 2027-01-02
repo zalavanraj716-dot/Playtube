@@ -428,11 +428,13 @@ open class GlassBlurLinearLayout(ctx: Context) : LinearLayout(ctx) {
     }
 
     override fun draw(canvas: Canvas) {
+        val livePct = AppPrefs.getInnerBlurPct(context)
+        val liveRadiusDp = if (livePct <= 0) 0f else (blurRadiusDp * (livePct / 65f)).coerceIn(2f, 34f)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             canvas.isHardwareAccelerated &&
             !isCapturingBlur &&
             width > 2 && height > 2 &&
-            blurRadiusDp > 0.5f
+            liveRadiusDp > 0.5f
         ) {
             val sources = blurSourcesProvider?.invoke()
             if (!sources.isNullOrEmpty()) {
@@ -441,7 +443,7 @@ open class GlassBlurLinearLayout(ctx: Context) : LinearLayout(ctx) {
                     val node = (blurNode as? RenderNode) ?: RenderNode("PTGlassTabBlur").also { blurNode = it }
                     val w = width
                     val h = height
-                    val rPx = bdp(blurRadiusDp).coerceIn(10f, 52f)
+                    val rPx = bdp(liveRadiusDp).coerceIn(4f, 68f)
                     node.setPosition(0, 0, w, h)
                     node.setRenderEffect(RenderEffect.createBlurEffect(rPx, rPx, Shader.TileMode.CLAMP))
 
@@ -578,16 +580,28 @@ class ElasticLiquidNavContainer(ctx: Context) : GlassBlurLinearLayout(ctx) {
 
             // Clean single-rim matte capsule (no double halo artifact)
 
-            // True Translucent iOS Liquid Glass Active Capsule Lens
+            // True iOS 26 Crystal Clear Refractive Droplet Lens
+            val b = AppPrefs.glassBlendFactor.coerceIn(0f, 1f)
             lensPaint.shader = LinearGradient(
-                pillRect.left, pillRect.top, pillRect.right, pillRect.bottom,
-                if (isDarkTheme) intArrayOf(Color.parseColor("#420A84FF"), Color.parseColor("#22FFFFFF"))
-                else intArrayOf(Color.parseColor("#C8FFFFFF"), Color.parseColor("#66DCEBFF")),
-                null,
-                Shader.TileMode.CLAMP
+                pillRect.left, pillRect.top, pillRect.right * 0.85f, pillRect.bottom,
+                if (isDarkTheme) intArrayOf(Color.argb((46 + b * 42f).toInt(), 255, 255, 255), Color.argb((18 + b * 24f).toInt(), 100, 180, 255), Color.argb((34 + b * 36f).toInt(), 255, 255, 255))
+                else intArrayOf(Color.argb((95 + b * 85f).toInt(), 255, 255, 255), Color.argb((24 + b * 45f).toInt(), 220, 238, 255), Color.argb((74 + b * 75f).toInt(), 255, 255, 255)),
+                floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
             )
             canvas.drawRoundRect(pillRect, rad, rad, lensPaint)
-            rimPaint.color = if (isDarkTheme) Color.parseColor("#6E64A8FF") else Color.parseColor("#88007AFF")
+            glowPaint.shader = LinearGradient(
+                pillRect.left, pillRect.top, pillRect.left, pillRect.top + (bot - top) * 0.45f,
+                intArrayOf(if (isDarkTheme) Color.parseColor("#54FFFFFF") else Color.parseColor("#CCFFFFFF"), Color.TRANSPARENT),
+                null, Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(pillRect, rad, rad, glowPaint)
+            rimPaint.strokeWidth = dpF(1.35f)
+            rimPaint.shader = android.graphics.SweepGradient(
+                pillRect.centerX(), pillRect.centerY(),
+                if (isDarkTheme) intArrayOf(Color.parseColor("#44FFFFFF"), Color.parseColor("#B0FFFFFF"), Color.parseColor("#28FFFFFF"), Color.parseColor("#E6FFFFFF"), Color.parseColor("#44FFFFFF"))
+                else intArrayOf(Color.parseColor("#70007AFF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#42007AFF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#70007AFF")),
+                floatArrayOf(0f, 0.16f, 0.44f, 0.68f, 1f)
+            )
             canvas.drawRoundRect(pillRect, rad, rad, rimPaint)
         }
         super.dispatchDraw(canvas)

@@ -166,7 +166,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var watchHeaderBox: LinearLayout
     private var watchHeaderVisible = true
     private lateinit var watchAmbientGlow: View
-    private lateinit var watchMetaCard: LinearLayout
+    private lateinit var watchMetaCard: GlassBlurLinearLayout
     private lateinit var watchAvatarBox: FrameLayout
     private lateinit var watchAvatarLetter: TextView
     private lateinit var watchAvatarImg: ImageView
@@ -218,6 +218,7 @@ class MainActivity : AppCompatActivity() {
     private var isShuffleEnabled = false
     private var repeatMode = RepeatMode.OFF
     private var isAutoPlayEnabled = true
+    private var captionsActiveNow = false
 
     private var currentWatchVid = ""
     private val autoResumedVids = HashSet<String>()
@@ -368,6 +369,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppPrefs.syncGlassCache(this)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
         isAutoPlayEnabled = MusicPrefs.isAutoPlayEnabled(this)
         SoundEffectsEngine.init(this)
@@ -1487,6 +1489,7 @@ class MainActivity : AppCompatActivity() {
             intArrayOf(Color.parseColor("#14FFFFFF"), Color.TRANSPARENT)
         )
         watchMetaCard.background = PremiumGlass.rect(p.cardTop, p.cardBot, p.cardStroke, dp(22).toFloat(), dp(1), p.isDark)
+        topBar.invalidate(); bottomPill.invalidate(); localMiniBar.invalidate(); watchMetaCard.invalidate()
         watchAvatarBox.setBackgroundColor(p.avatarBg)
         watchAvatarLetter.setTextColor(p.textPrimary)
         watchTitleView.setTextColor(p.textPrimary)
@@ -1889,8 +1892,11 @@ class MainActivity : AppCompatActivity() {
     private fun openSearchOverlay() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ::nativeShell.isInitialized) {
             try {
-                val r = dp(7).toFloat().coerceIn(8f, 18f)
-                nativeShell.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP))
+                val oPct = AppPrefs.getOuterBlurPct(this)
+                if (oPct > 0) {
+                    val r = dp(((oPct * 18) / 100).coerceAtLeast(2)).toFloat().coerceIn(3f, 38f)
+                    nativeShell.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP))
+                } else nativeShell.setRenderEffect(null)
             } catch (_: Throwable) {}
         }
         searchOverlay.animate().cancel()
@@ -2776,7 +2782,7 @@ class MainActivity : AppCompatActivity() {
                         lastProgressSaveMs = nowUp
                         WatchProgressStore.save(this@MainActivity, videoId, safePos, safeDur)
                     }
-                    if (videoId.length == 11 && safeDur > 20_000L && safePos < 4_500L && autoResumedVids.add(videoId)) {
+                    if (!isMusicMode && videoId.length == 11 && safeDur > 180_000L && safePos < 4_500L && autoResumedVids.add(videoId)) {
                         val resumeMs = WatchProgressStore.getResumeMs(this@MainActivity, videoId)
                         if (resumeMs > 8_000L && resumeMs < safeDur - 8_000L) {
                             runOnUiThread {
@@ -2823,6 +2829,7 @@ class MainActivity : AppCompatActivity() {
                             }
                             if (videoId != currentWatchVid) {
                                 currentWatchVid = videoId
+                                captionsActiveNow = false
                                 if (::nativeVideoControls.isInitialized) nativeVideoControls.setCaptionsActive(false)
                                 fsGestures?.resetZoom()
                                 FastNativeDownloader.prefetchYouTubeAsync(videoId)
@@ -2897,6 +2904,7 @@ class MainActivity : AppCompatActivity() {
                             currentQuality = curQ,
                             currentSpeed = speed,
                             loopEnabled = loop || repeatMode == RepeatMode.ONE,
+                            captionsEnabled = captionsActiveNow,
                             onSelectQuality = { q ->
                                 playerWebView.evaluateJavascript("window.__ptSetQuality&&window.__ptSetQuality('$q');", null)
                                 Toast.makeText(this@MainActivity, "Quality: ${VideoSettingsSheet.qualityLabel(q)}", Toast.LENGTH_SHORT).show()
@@ -2914,13 +2922,14 @@ class MainActivity : AppCompatActivity() {
                             onToggleCaptions = {
                 playerWebView.evaluateJavascript("(function(){return window.__ptToggleCaptions ? window.__ptToggleCaptions() : 'NONE';})();") { raw ->
                     val res = raw?.trim()?.trim('"').orEmpty()
-                    val isOn = res.startsWith("ON")
+                    val isOn = res.startsWith("ON"); captionsActiveNow = isOn
                     if (::nativeVideoControls.isInitialized) nativeVideoControls.setCaptionsActive(isOn)
                     val msg = when {
-                        isOn -> "Captions ON" + res.removePrefix("ON").takeIf { it.length > 1 }?.let { " ($it)".replace("(:", "(") }.orEmpty()
-                        res == "OFF" -> "Captions OFF"
-                        else -> "No captions available for this video"
+                        isOn -> "CC ON" + res.removePrefix("ON").takeIf { it.length > 1 }?.let { " • " + it.removePrefix(":") }.orEmpty()
+                        res == "OFF" -> "CC OFF"
+                        else -> "No captions available"
                     }
+                    if (::nativeVideoControls.isInitialized) nativeVideoControls.showActionFeedback(msg)
                     Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                 }
             },
@@ -3099,14 +3108,17 @@ class MainActivity : AppCompatActivity() {
                         when {
                             res.startsWith("ON") -> {
                                 val lang = res.substringAfter(":", "").ifBlank { "ON" }
+                                captionsActiveNow = true
                                 nativeVideoControls.setCaptionsActive(true)
                                 nativeVideoControls.showActionFeedback("CC ON • $lang")
                             }
                             res == "OFF" -> {
+                                captionsActiveNow = false
                                 nativeVideoControls.setCaptionsActive(false)
                                 nativeVideoControls.showActionFeedback("CC OFF")
                             }
                             else -> {
+                                captionsActiveNow = false
                                 nativeVideoControls.setCaptionsActive(false)
                                 nativeVideoControls.showActionFeedback("No captions available")
                             }
@@ -3188,7 +3200,10 @@ class MainActivity : AppCompatActivity() {
         }
         watchHeaderBox.addView(watchAmbientGlow)
 
-        watchMetaCard = LinearLayout(this).apply {
+        watchMetaCard = GlassBlurLinearLayout(this).apply {
+            blurCornerDp = 22f
+            blurRadiusDp = 18f
+            blurSourcesProvider = { listOf(watchRelatedRecycler) }
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -3779,8 +3794,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openVideoInPlayer(url: String, item: VideoItem? = null, recordHistory: Boolean = true) {
+        captionsActiveNow = false
         if (::nativeVideoControls.isInitialized) nativeVideoControls.setCaptionsActive(false)
-        if (::playerWebView.isInitialized) playerWebView.evaluateJavascript("window.__ptCaptionsOn=false;document.documentElement.classList.remove('pt-cc-off');", null)
+        if (::playerWebView.isInitialized) playerWebView.evaluateJavascript("window.__ptCaptionsOn=false;if(window.__ptStopNativeCc)window.__ptStopNativeCc();document.documentElement.classList.remove('pt-cc-off');", null)
         if (isPlayingLocalAudio) {
             LocalAudioPlayer.stop()
             isPlayingLocalAudio = false

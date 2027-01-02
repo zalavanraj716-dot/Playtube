@@ -119,30 +119,47 @@ object NeumorphStyle {
     // Dual-Zone iOS Liquid Glass Blur:
     // - Zone 1 (Directly behind the popup/sheet): Strong hardware frosted blur clipped to rounded popup shape
     // - Zone 2 (Surrounding background): Lighter, softer ambient blur
-    fun applyPopupBlur(ctx: Context, win: Window?, bottomSheet: Boolean = false) {
+    fun refreshActivePopupBlur(ctx: Context, win: Window?) {
         if (win == null) return
         val isDark = AppTheme.of(ctx).isDark
-        val innerBlurPx = AppTheme.dp(ctx, 26).coerceIn(38, 72)
-        val outerBlurPx = AppTheme.dp(ctx, 7).coerceIn(8, 18)
+        val innerPct = AppPrefs.getInnerBlurPct(ctx)
+        val outerPct = AppPrefs.getOuterBlurPct(ctx)
+        val outerBlend = AppPrefs.getOuterBlendPct(ctx) / 100f
+        val innerBlurPx = if (innerPct <= 0) 0 else AppTheme.dp(ctx, ((innerPct * 38) / 100).coerceAtLeast(4)).coerceIn(8, 110)
+        val outerBlurPx = if (outerPct <= 0) 0 else AppTheme.dp(ctx, ((outerPct * 24) / 100).coerceAtLeast(2)).coerceIn(4, 68)
+        val dimAmt = (if (isDark) (0.02f + outerBlend * 0.56f) else (0.01f + outerBlend * 0.36f)).coerceIn(0f, 0.70f)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                win.setBackgroundDrawable(GradientDrawable().apply {
-                    cornerRadius = AppTheme.dp(ctx, 26).toFloat()
-                    setColor(Color.parseColor("#01000000"))
-                })
+                win.setBackgroundDrawable(GradientDrawable().apply { cornerRadius = AppTheme.dp(ctx, 26).toFloat(); setColor(Color.parseColor("#01000000")) })
                 win.setBackgroundBlurRadius(innerBlurPx)
-            } else {
-                win.setBackgroundDrawableResource(android.R.color.transparent)
-            }
-            win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            } else win.setBackgroundDrawableResource(android.R.color.transparent)
+            if (dimAmt > 0.005f) win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) else win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             val lp = win.attributes
-            lp.dimAmount = if (isDark) 0.14f else 0.05f
+            lp.dimAmount = dimAmt
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                if (outerBlurPx > 0) win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND) else win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 lp.blurBehindRadius = outerBlurPx
             }
             win.attributes = lp
         } catch (_: Throwable) {}
+        val act = unwrapActivity(ctx)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && act != null && act.javaClass.simpleName != "ShareDownloadActivity") {
+            val content = act.findViewById<View>(android.R.id.content)
+            if (content != null && (popupBlurRefs[act] ?: 0) > 0) {
+                try {
+                    if (outerPct <= 0) content.setRenderEffect(null)
+                    else {
+                        val r = AppTheme.dp(ctx, ((outerPct * 20) / 100).coerceAtLeast(1)).toFloat().coerceIn(2f, 44f)
+                        content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+                    }
+                } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    fun applyPopupBlur(ctx: Context, win: Window?, bottomSheet: Boolean = false) {
+        if (win == null) return
+        refreshActivePopupBlur(ctx, win)
 
         val decor = try { win.decorView } catch (_: Throwable) { null } ?: return
         if (bottomSheet) decor.setTag(TAG_POPUP_IS_SHEET, true)
@@ -194,9 +211,13 @@ object NeumorphStyle {
             val cnt = (popupBlurRefs[act] ?: 0) + 1
             popupBlurRefs[act] = cnt
             if (cnt == 1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val r = AppTheme.dp(ctx, 5).toFloat().coerceIn(6f, 12f)
+                val outerPct = AppPrefs.getOuterBlurPct(ctx)
                 try {
-                    content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+                    if (outerPct <= 0) content.setRenderEffect(null)
+                    else {
+                        val r = AppTheme.dp(ctx, ((outerPct * 20) / 100).coerceAtLeast(1)).toFloat().coerceIn(2f, 44f)
+                        content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+                    }
                 } catch (_: Throwable) {}
             }
         }
@@ -1023,7 +1044,7 @@ class NativeVideoControlsOverlay(
     }
 
     // Kept silent intentionally so tapping buttons never pops up distracting text
-    fun showActionFeedback(@Suppress("UNUSED_PARAMETER") label: String) {}
+    fun showActionFeedback(label: String) { if (label.isNotBlank()) showGesturePill(label, 0f, 0f) }
 
     fun setCurrentVideoId(vid: String) {
         if (vid.length == 11 && vid != currentVideoId) {
@@ -1035,7 +1056,8 @@ class NativeVideoControlsOverlay(
 
     fun setCaptionsActive(active: Boolean) {
         captionsActive = active
-        btnCc.background = OriginalButtonEngine.overlayCircle(active)
+        btnCc.background = if (active) OriginalButtonEngine.accentOval(NeumorphStyle.accentColor(true), true) else OriginalButtonEngine.overlayCircle(false)
+        btnCc.setImageDrawable(UiIcons.captions(dp(17), Color.WHITE))
     }
 
     fun setStoryboardSpec(vid: String, spec: String) {

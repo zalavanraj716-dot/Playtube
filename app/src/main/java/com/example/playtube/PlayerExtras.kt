@@ -330,6 +330,58 @@ object PlayTubeSettingsSheet {
         themeRow.addView(makeThemeBtn("light", "Light"))
         root.addView(themeRow)
 
+        run {
+            val gHdr = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(13); bottomMargin = dp(6) }
+            }
+            gHdr.addView(TextView(ctx).apply {
+                text = "Liquid Glass & Blur Studio"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val sliderRefs = mutableListOf<Pair<PremiumThickSlider, TextView>>()
+            fun applyGlassLive() { NeumorphStyle.refreshActivePopupBlur(ctx, dialog.window); root.invalidate(); onThemeChanged() }
+            gHdr.addView(TextView(ctx).apply {
+                text = "Reset"; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark))
+                setPadding(dp(11), dp(4), dp(11), dp(4)); background = NeumorphStyle.raised(dp(99).toFloat(), p.isDark)
+                AppTheme.attachBounce(this)
+                setOnClickListener {
+                    AppPrefs.resetGlassDefaults(ctx)
+                    val defs = listOf(AppPrefs.DEF_INNER_BLUR, AppPrefs.DEF_OUTER_BLUR, AppPrefs.DEF_GLASS_BLEND, AppPrefs.DEF_OUTER_BLEND)
+                    sliderRefs.forEachIndexed { idx, (sl, lbl) -> val v = defs[idx]; sl.progress = v; lbl.text = "$v%" }
+                    applyGlassLive()
+                }
+            })
+            root.addView(gHdr)
+
+            val studioCard = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
+                setPadding(dp(12), dp(8), dp(12), dp(8)); background = NeumorphStyle.raised(dp(20).toFloat(), p.isDark)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            fun addGlassSlider(label: String, initVal: Int, onChange: (Int) -> Unit) {
+                val r = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
+                }
+                val topR = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val valTv = TextView(ctx).apply { text = "$initVal%"; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark)) }
+                topR.addView(TextView(ctx).apply { text = label; textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+                topR.addView(valTv)
+                val sl = PremiumThickSlider(ctx).apply {
+                    maxValue = 100; progress = initVal; isDarkTheme = p.isDark; valueFormatter = { v -> "$v%" }
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34))
+                    onValueChanged = { v, fromUser -> if (fromUser) { valTv.text = "$v%"; onChange(v); applyGlassLive() } }
+                }
+                sliderRefs.add(sl to valTv); r.addView(topR); r.addView(sl); studioCard.addView(r)
+            }
+            addGlassSlider("Inner Blur (Popup / Tab)", AppPrefs.getInnerBlurPct(ctx)) { AppPrefs.setInnerBlurPct(ctx, it) }
+            addGlassSlider("Outer Blur (Surrounding)", AppPrefs.getOuterBlurPct(ctx)) { AppPrefs.setOuterBlurPct(ctx, it) }
+            addGlassSlider("Glass Blend (Clear / Frost)", AppPrefs.getGlassBlendPct(ctx)) { AppPrefs.setGlassBlendPct(ctx, it) }
+            addGlassSlider("Outer Blend (Backdrop Dim)", AppPrefs.getOuterBlendPct(ctx)) { AppPrefs.setOuterBlendPct(ctx, it) }
+            root.addView(studioCard)
+        }
+
         // 2. Default YouTube App Card
         val defCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL

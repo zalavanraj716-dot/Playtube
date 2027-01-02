@@ -215,12 +215,14 @@ object OriginalButtonEngine {
         private var pressed = false
         private var cachedW = -1
         private var cachedH = -1
+        private var cachedBlend = -1
 
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val topSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val bottomBouncePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val outerEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val prismRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val fresnelRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
@@ -238,11 +240,6 @@ object OriginalButtonEngine {
                 return true
             }
             return super.onStateChange(state)
-        }
-
-        private fun capAlpha(c: Int, maxA: Int): Int {
-            val a = Color.alpha(c).coerceAtMost(maxA)
-            return Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
         }
 
         // True 360-degree Fresnel specular rim: bright optical catchlight at top-left (225 deg) & bottom-right (45 deg),
@@ -271,186 +268,117 @@ object OriginalButtonEngine {
         }
 
         private fun rebuildShaders(w: Float, h: Float) {
+            val blend = AppPrefs.glassBlendFactor.coerceIn(0f, 1f)
             val pad = when (kind) {
                 SurfaceKind.GLASS_SHEET, SurfaceKind.INSET -> dpF(0.45f)
                 SurfaceKind.ACCENT_PRIMARY -> dpF(1.1f)
                 else -> dpF(0.65f)
             }
             bodyRect.set(pad, pad, (w - pad).coerceAtLeast(pad + 1f), (h - pad).coerceAtLeast(pad + 1f))
-            val cx = bodyRect.centerX()
-            val cy = bodyRect.centerY()
-            val top = bodyRect.top
-            val bot = bodyRect.bottom
-            val bh = bodyRect.height().coerceAtLeast(1f)
+            val cx = bodyRect.centerX(); val cy = bodyRect.centerY()
+            val top = bodyRect.top; val bot = bodyRect.bottom; val bh = bodyRect.height().coerceAtLeast(1f)
 
-            // Crisp micro-hairline outer edge so light glass stays razor-sharp against bright backgrounds
             outerEdgePaint.strokeWidth = dpF(0.55f)
             outerEdgePaint.color = when (kind) {
                 SurfaceKind.INSET -> Color.TRANSPARENT
-                SurfaceKind.ACCENT_PRIMARY -> withAlpha(accentColor, if (isDark) 82 else 58)
-                SurfaceKind.OVERLAY_CIRCLE -> Color.parseColor("#2E000000")
-                else -> if (isDark) Color.parseColor("#32000000") else Color.parseColor("#18000000")
+                SurfaceKind.ACCENT_PRIMARY -> withAlpha(accentColor, if (isDark) 86 else 62)
+                SurfaceKind.OVERLAY_CIRCLE -> Color.parseColor("#34000000")
+                else -> if (isDark) Color.parseColor("#36000000") else Color.parseColor("#1A0B1426")
             }
 
-            // Seamless optical top specular & bottom caustic bounce (drawn on full bodyRect -> zero inner seams!)
             if (kind != SurfaceKind.INSET) {
-                val topAlpha = when (kind) {
-                    SurfaceKind.ACCENT_PRIMARY -> 0x48
-                    SurfaceKind.OVERLAY_CIRCLE -> 0x30
-                    SurfaceKind.GLASS_SHEET -> if (isDark) 0x22 else 0x58
-                    else -> if (isDark) 0x26 else 0x6A
+                prismRimPaint.strokeWidth = dpF(1.9f)
+                prismRimPaint.shader = makeFresnelSweep(
+                    cx, cy,
+                    hiTopLeft = if (isDark) Color.parseColor("#3084D8FF") else Color.parseColor("#445AC8FA"),
+                    hiBotRight = if (isDark) Color.parseColor("#24FFFFFF") else Color.parseColor("#48FFFFFF"),
+                    midEdge = Color.TRANSPARENT, clearEdge = Color.TRANSPARENT
+                )
+                val topA = when (kind) {
+                    SurfaceKind.ACCENT_PRIMARY -> 0x58
+                    SurfaceKind.OVERLAY_CIRCLE -> 0x3C
+                    SurfaceKind.GLASS_SHEET -> if (isDark) 0x2A else 0x70
+                    else -> if (isDark) 0x32 else 0x82
                 }
-                val botAlpha = when (kind) {
-                    SurfaceKind.ACCENT_PRIMARY -> 0x1E
-                    SurfaceKind.OVERLAY_CIRCLE -> 0x16
-                    SurfaceKind.GLASS_SHEET -> if (isDark) 0x12 else 0x34
-                    else -> if (isDark) 0x14 else 0x3E
+                val botA = when (kind) {
+                    SurfaceKind.ACCENT_PRIMARY -> 0x26
+                    SurfaceKind.OVERLAY_CIRCLE -> 0x1E
+                    SurfaceKind.GLASS_SHEET -> if (isDark) 0x16 else 0x42
+                    else -> if (isDark) 0x1A else 0x4E
                 }
                 topSheenPaint.shader = LinearGradient(
-                    0f, top, 0f, top + bh * 0.56f,
-                    intArrayOf(Color.argb(topAlpha, 255, 255, 255), Color.argb(topAlpha / 3, 255, 255, 255), Color.TRANSPARENT),
-                    floatArrayOf(0f, 0.36f, 1f),
-                    Shader.TileMode.CLAMP
+                    0f, top, w * 0.14f, top + bh * 0.54f,
+                    intArrayOf(Color.argb(topA, 255, 255, 255), Color.argb(topA / 3, 255, 255, 255), Color.TRANSPARENT),
+                    floatArrayOf(0f, 0.34f, 1f), Shader.TileMode.CLAMP
                 )
                 bottomBouncePaint.shader = LinearGradient(
                     0f, bot - bh * 0.34f, 0f, bot,
-                    intArrayOf(Color.TRANSPARENT, Color.argb(botAlpha, 255, 255, 255)),
-                    floatArrayOf(0f, 1f),
-                    Shader.TileMode.CLAMP
+                    intArrayOf(Color.TRANSPARENT, Color.argb(botA, 255, 255, 255)),
+                    floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
                 )
             } else {
-                topSheenPaint.shader = null
-                bottomBouncePaint.shader = null
+                prismRimPaint.shader = null; topSheenPaint.shader = null; bottomBouncePaint.shader = null
             }
 
             when (kind) {
                 SurfaceKind.RAISED -> {
                     if (isDark) {
-                        val g = capAlpha(baseColor, 96)
+                        val aT = (28 + blend * 114f).toInt().coerceIn(22, 165)
+                        val aM = (16 + blend * 92f).toInt().coerceIn(14, 138)
+                        val aB = (22 + blend * 102f).toInt().coerceIn(18, 150)
                         bodyPaint.shader = LinearGradient(
-                            0f, top, w * 0.25f, bot,
-                            intArrayOf(
-                                withAlpha(mix(g, Color.WHITE, 0.16f), Color.alpha(g)),
-                                withAlpha(g, (Color.alpha(g) * 0.78f).toInt()),
-                                withAlpha(mix(g, Color.WHITE, 0.08f), (Color.alpha(g) * 0.88f).toInt())
-                            ),
-                            floatArrayOf(0f, 0.54f, 1f),
-                            Shader.TileMode.CLAMP
+                            0f, top, w * 0.28f, bot,
+                            intArrayOf(withAlpha(mix(baseColor, Color.WHITE, 0.20f), aT), withAlpha(baseColor, aM), withAlpha(mix(baseColor, Color.WHITE, 0.10f), aB)),
+                            floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
                         )
-                        fresnelRimPaint.strokeWidth = dpF(1.15f)
-                        fresnelRimPaint.shader = makeFresnelSweep(
-                            cx, cy,
-                            hiTopLeft = Color.parseColor("#88FFFFFF"),
-                            hiBotRight = Color.parseColor("#54FFFFFF"),
-                            midEdge = Color.parseColor("#24FFFFFF"),
-                            clearEdge = Color.parseColor("#0DFFFFFF")
-                        )
+                        fresnelRimPaint.strokeWidth = dpF(1.25f)
+                        fresnelRimPaint.shader = makeFresnelSweep(cx, cy, Color.parseColor("#B6FFFFFF"), Color.parseColor("#78FFFFFF"), Color.parseColor("#2EFFFFFF"), Color.parseColor("#12FFFFFF"))
                     } else {
+                        val aT = (66 + blend * 144f).toInt().coerceIn(58, 224)
+                        val aM = (34 + blend * 136f).toInt().coerceIn(28, 196)
+                        val aB = (52 + blend * 138f).toInt().coerceIn(44, 210)
                         bodyPaint.shader = LinearGradient(
-                            0f, top, w * 0.25f, bot,
-                            intArrayOf(
-                                Color.parseColor("#9EFFFFFF"),
-                                Color.parseColor("#6EF7FAFF"),
-                                Color.parseColor("#86EEF3FC")
-                            ),
-                            floatArrayOf(0f, 0.52f, 1f),
-                            Shader.TileMode.CLAMP
+                            0f, top, w * 0.28f, bot,
+                            intArrayOf(Color.argb(aT, 255, 255, 255), Color.argb(aM, 245, 249, 255), Color.argb(aB, 236, 244, 255)),
+                            floatArrayOf(0f, 0.50f, 1f), Shader.TileMode.CLAMP
                         )
-                        fresnelRimPaint.strokeWidth = dpF(1.20f)
-                        fresnelRimPaint.shader = makeFresnelSweep(
-                            cx, cy,
-                            hiTopLeft = Color.parseColor("#FAFFFFFF"),
-                            hiBotRight = Color.parseColor("#D4FFFFFF"),
-                            midEdge = Color.parseColor("#6CFFFFFF"),
-                            clearEdge = Color.parseColor("#28FFFFFF")
-                        )
+                        fresnelRimPaint.strokeWidth = dpF(1.30f)
+                        fresnelRimPaint.shader = makeFresnelSweep(cx, cy, Color.parseColor("#FFFFFFFF"), Color.parseColor("#ECFFFFFF"), Color.parseColor("#88FFFFFF"), Color.parseColor("#38FFFFFF"))
                     }
                 }
                 SurfaceKind.GLASS_SHEET -> {
-                    val maxA = if (isDark) 144 else 174
-                    val topC = capAlpha(customTop ?: baseColor, maxA)
-                    val botC = capAlpha(customBot ?: baseColor, (maxA * 0.88f).toInt())
-                    bodyPaint.shader = LinearGradient(0f, top, w * 0.20f, bot, topC, botC, Shader.TileMode.CLAMP)
-                    fresnelRimPaint.strokeWidth = dpF(1.25f)
-                    fresnelRimPaint.shader = if (isDark) {
-                        makeFresnelSweep(
-                            cx, cy,
-                            hiTopLeft = Color.parseColor("#8CFFFFFF"),
-                            hiBotRight = Color.parseColor("#52FFFFFF"),
-                            midEdge = Color.parseColor("#22FFFFFF"),
-                            clearEdge = Color.parseColor("#0EFFFFFF")
-                        )
-                    } else {
-                        makeFresnelSweep(
-                            cx, cy,
-                            hiTopLeft = Color.parseColor("#FCFFFFFF"),
-                            hiBotRight = Color.parseColor("#D8FFFFFF"),
-                            midEdge = Color.parseColor("#70FFFFFF"),
-                            clearEdge = Color.parseColor("#30FFFFFF")
-                        )
-                    }
+                    val maxA = if (isDark) (54 + blend * 150f).toInt().coerceIn(46, 218) else (84 + blend * 142f).toInt().coerceIn(72, 232)
+                    bodyPaint.shader = LinearGradient(0f, top, w * 0.24f, bot, withAlpha(customTop ?: baseColor, maxA), withAlpha(customBot ?: baseColor, (maxA * 0.84f).toInt()), Shader.TileMode.CLAMP)
+                    fresnelRimPaint.strokeWidth = dpF(1.35f)
+                    fresnelRimPaint.shader = if (isDark) makeFresnelSweep(cx, cy, Color.parseColor("#BAFFFFFF"), Color.parseColor("#74FFFFFF"), Color.parseColor("#2EFFFFFF"), Color.parseColor("#14FFFFFF"))
+                        else makeFresnelSweep(cx, cy, Color.parseColor("#FFFFFFFF"), Color.parseColor("#EEFFFFFF"), Color.parseColor("#8AFFFFFF"), Color.parseColor("#3CFFFFFF"))
                 }
                 SurfaceKind.SELECTED -> {
-                    val topC = withAlpha(mix(accentColor, Color.WHITE, if (isDark) 0.20f else 0.28f), if (isDark) 82 else 48)
-                    val botC = withAlpha(accentColor, if (isDark) 48 else 26)
-                    bodyPaint.shader = LinearGradient(0f, top, w, bot, topC, botC, Shader.TileMode.CLAMP)
-                    fresnelRimPaint.strokeWidth = dpF(1.20f)
-                    fresnelRimPaint.shader = makeFresnelSweep(
-                        cx, cy,
-                        hiTopLeft = if (isDark) Color.parseColor("#A6FFFFFF") else Color.parseColor("#FCFFFFFF"),
-                        hiBotRight = withAlpha(accentColor, if (isDark) 175 else 135),
-                        midEdge = withAlpha(accentColor, if (isDark) 95 else 75),
-                        clearEdge = withAlpha(accentColor, if (isDark) 42 else 34)
-                    )
+                    val aT = if (isDark) (56 + blend * 72f).toInt().coerceIn(48, 145) else (34 + blend * 56f).toInt().coerceIn(26, 108)
+                    val aB = if (isDark) (32 + blend * 54f).toInt().coerceIn(26, 104) else (18 + blend * 40f).toInt().coerceIn(14, 72)
+                    bodyPaint.shader = LinearGradient(0f, top, w, bot, withAlpha(mix(accentColor, Color.WHITE, if (isDark) 0.26f else 0.34f), aT), withAlpha(accentColor, aB), Shader.TileMode.CLAMP)
+                    fresnelRimPaint.strokeWidth = dpF(1.30f)
+                    fresnelRimPaint.shader = makeFresnelSweep(cx, cy, if (isDark) Color.parseColor("#CCFFFFFF") else Color.parseColor("#FFFFFFFF"), withAlpha(accentColor, if (isDark) 205 else 165), withAlpha(accentColor, if (isDark) 115 else 92), withAlpha(accentColor, if (isDark) 48 else 42))
                 }
                 SurfaceKind.ACCENT_PRIMARY -> {
-                    val topC = withAlpha(mix(accentColor, Color.WHITE, 0.22f), 218)
-                    val botC = withAlpha(mix(accentColor, Color.BLACK, 0.14f), 212)
-                    bodyPaint.shader = LinearGradient(0f, top, w * 0.4f, bot, topC, botC, Shader.TileMode.CLAMP)
-                    fresnelRimPaint.strokeWidth = dpF(1.20f)
-                    fresnelRimPaint.shader = makeFresnelSweep(
-                        cx, cy,
-                        hiTopLeft = Color.parseColor("#B8FFFFFF"),
-                        hiBotRight = Color.parseColor("#6EFFFFFF"),
-                        midEdge = Color.parseColor("#34FFFFFF"),
-                        clearEdge = Color.parseColor("#18FFFFFF")
-                    )
+                    val aT = (165 + blend * 72f).toInt().coerceIn(155, 240)
+                    val aB = (155 + blend * 78f).toInt().coerceIn(145, 238)
+                    bodyPaint.shader = LinearGradient(0f, top, w * 0.4f, bot, withAlpha(mix(accentColor, Color.WHITE, 0.26f), aT), withAlpha(mix(accentColor, Color.BLACK, 0.14f), aB), Shader.TileMode.CLAMP)
+                    fresnelRimPaint.strokeWidth = dpF(1.30f)
+                    fresnelRimPaint.shader = makeFresnelSweep(cx, cy, Color.parseColor("#D8FFFFFF"), Color.parseColor("#8CFFFFFF"), Color.parseColor("#44FFFFFF"), Color.parseColor("#20FFFFFF"))
                 }
                 SurfaceKind.INSET -> {
-                    val topC = if (isDark) Color.parseColor("#18FFFFFF") else Color.parseColor("#0D000000")
-                    val botC = if (isDark) Color.parseColor("#0EFFFFFF") else Color.parseColor("#06000000")
-                    bodyPaint.shader = LinearGradient(0f, top, 0f, bot, topC, botC, Shader.TileMode.CLAMP)
-                    fresnelRimPaint.strokeWidth = dpF(0.75f)
-                    fresnelRimPaint.shader = LinearGradient(
-                        0f, top, 0f, bot,
-                        if (isDark) Color.parseColor("#1CFFFFFF") else Color.parseColor("#14000000"),
-                        if (isDark) Color.parseColor("#18FFFFFF") else Color.parseColor("#8CFFFFFF"),
-                        Shader.TileMode.CLAMP
-                    )
+                    bodyPaint.shader = LinearGradient(0f, top, 0f, bot, if (isDark) Color.parseColor("#18FFFFFF") else Color.parseColor("#0D000000"), if (isDark) Color.parseColor("#0EFFFFFF") else Color.parseColor("#06000000"), Shader.TileMode.CLAMP)
+                    fresnelRimPaint.strokeWidth = dpF(0.80f)
+                    fresnelRimPaint.shader = LinearGradient(0f, top, 0f, bot, if (isDark) Color.parseColor("#20FFFFFF") else Color.parseColor("#16000000"), if (isDark) Color.parseColor("#1EFFFFFF") else Color.parseColor("#9CFFFFFF"), Shader.TileMode.CLAMP)
                 }
                 SurfaceKind.OVERLAY_CIRCLE -> {
-                    val glass = capAlpha(baseColor, if (isActive) 158 else 92)
-                    val topC = withAlpha(mix(glass, Color.WHITE, if (isActive) 0.18f else 0.14f), Color.alpha(glass))
-                    val botC = withAlpha(mix(glass, Color.BLACK, 0.18f), Color.alpha(glass))
-                    bodyPaint.shader = LinearGradient(0f, top, w * 0.3f, bot, topC, botC, Shader.TileMode.CLAMP)
-                    fresnelRimPaint.strokeWidth = dpF(1.15f)
-                    fresnelRimPaint.shader = if (isActive) {
-                        makeFresnelSweep(
-                            cx, cy,
-                            hiTopLeft = Color.parseColor("#B0FFFFFF"),
-                            hiBotRight = withAlpha(accentColor, 200),
-                            midEdge = withAlpha(accentColor, 110),
-                            clearEdge = Color.parseColor("#2AFFFFFF")
-                        )
-                    } else {
-                        makeFresnelSweep(
-                            cx, cy,
-                            hiTopLeft = Color.parseColor("#9CFFFFFF"),
-                            hiBotRight = Color.parseColor("#5CFFFFFF"),
-                            midEdge = Color.parseColor("#28FFFFFF"),
-                            clearEdge = Color.parseColor("#12FFFFFF")
-                        )
-                    }
+                    val maxO = if (isActive) (132 + blend * 78f).toInt().coerceIn(120, 220) else (62 + blend * 72f).toInt().coerceIn(48, 150)
+                    val glass = withAlpha(baseColor, maxO)
+                    bodyPaint.shader = LinearGradient(0f, top, w * 0.3f, bot, withAlpha(mix(glass, Color.WHITE, if (isActive) 0.24f else 0.18f), Color.alpha(glass)), withAlpha(mix(glass, Color.BLACK, 0.18f), Color.alpha(glass)), Shader.TileMode.CLAMP)
+                    fresnelRimPaint.strokeWidth = dpF(1.25f)
+                    fresnelRimPaint.shader = if (isActive) makeFresnelSweep(cx, cy, Color.parseColor("#D8FFFFFF"), withAlpha(accentColor, 225), withAlpha(accentColor, 130), Color.parseColor("#38FFFFFF"))
+                        else makeFresnelSweep(cx, cy, Color.parseColor("#BAFFFFFF"), Color.parseColor("#76FFFFFF"), Color.parseColor("#32FFFFFF"), Color.parseColor("#16FFFFFF"))
                 }
             }
         }
@@ -484,9 +412,9 @@ object OriginalButtonEngine {
             val h = b.height().toFloat()
             if (w <= 1f || h <= 1f) return
 
-            if (b.width() != cachedW || b.height() != cachedH) {
-                cachedW = b.width()
-                cachedH = b.height()
+            val curBlend = AppPrefs.glassBlendPctLive
+            if (b.width() != cachedW || b.height() != cachedH || curBlend != cachedBlend) {
+                cachedW = b.width(); cachedH = b.height(); cachedBlend = curBlend
                 rebuildShaders(w, h)
             }
 
@@ -510,14 +438,14 @@ object OriginalButtonEngine {
                 drawShape(canvas, bodyRect, radiusPx, bottomBouncePaint)
             }
 
-            // 3. Luminous iOS liquid glass tap highlight
             if (pressed) {
-                pressPaint.color = if (isDark || kind == SurfaceKind.OVERLAY_CIRCLE || kind == SurfaceKind.ACCENT_PRIMARY) {
-                    Color.parseColor("#2EFFFFFF")
-                } else {
-                    Color.parseColor("#24FFFFFF")
-                }
+                pressPaint.color = if (isDark || kind == SurfaceKind.OVERLAY_CIRCLE || kind == SurfaceKind.ACCENT_PRIMARY) Color.parseColor("#3EFFFFFF") else Color.parseColor("#48FFFFFF")
                 drawShape(canvas, bodyRect, radiusPx, pressPaint)
+            }
+            if (prismRimPaint.shader != null) {
+                val pIns = prismRimPaint.strokeWidth * 0.55f + dpF(0.6f)
+                tmpRect.set(bodyRect.left + pIns, bodyRect.top + pIns, bodyRect.right - pIns, bodyRect.bottom - pIns)
+                drawShape(canvas, tmpRect, (radiusPx - pIns).coerceAtLeast(0f), prismRimPaint)
             }
 
             // 4. Razor-thin outer separation edge
@@ -550,6 +478,7 @@ object OriginalButtonEngine {
             topSheenPaint.alpha = alpha
             bottomBouncePaint.alpha = alpha
             fresnelRimPaint.alpha = alpha
+            prismRimPaint.alpha = alpha
             outerEdgePaint.alpha = alpha
             pressPaint.alpha = alpha
             glowPaint.alpha = alpha

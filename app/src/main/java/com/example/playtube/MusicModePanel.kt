@@ -77,14 +77,14 @@ class PremiumThickSlider(
     private fun dpF(v: Float) = v * density
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trackRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.85f * density }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fillGlossPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val centerMarkPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val thumbRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.0f * density
-    }
+    private val thumbGlossPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val thumbRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.35f * density }
     private val bubbleBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bubbleRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -121,118 +121,74 @@ class PremiumThickSlider(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val pad = dpF(13f)
-        val span = (width - pad * 2f).coerceAtLeast(1f)
-        val frac = ((event.x - pad) / span).coerceIn(0f, 1f)
-        val newVal = (frac * maxValue).toInt().coerceIn(0, maxValue)
-        val now = SystemClock.uptimeMillis()
-
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                parent?.requestDisallowInterceptTouchEvent(true)
-                dragging = true
-                lastTouchX = event.x
-                lastTouchMs = now
-                targetTilt = 0f
-                if (newVal != progress) {
-                    progress = newVal
-                    onValueChanged?.invoke(progress, true)
-                }
-                postInvalidateOnAnimation()
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (dragging) {
-                    val dt = (now - lastTouchMs).coerceAtLeast(8L)
-                    val vx = (event.x - lastTouchX) / (dt / 1000f)
-                    targetTilt = (vx * 0.015f).coerceIn(-24f, 24f)
-                    lastTouchX = event.x
-                    lastTouchMs = now
-                    if (newVal != progress) {
-                        progress = newVal
-                        onValueChanged?.invoke(progress, true)
-                    }
-                    postInvalidateOnAnimation()
-                }
-                return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                dragging = false
-                targetTilt = 0f
-                parent?.requestDisallowInterceptTouchEvent(false)
-                postInvalidateOnAnimation()
-                return true
-            }
-        }
-        return super.onTouchEvent(event)
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-
-        // Smooth velocity-tilt & bubble spring physics
-        val tgtScale = if (dragging) 1f else 0f
-        bubbleScale += (tgtScale - bubbleScale) * 0.28f
-        currentTilt += (targetTilt - currentTilt) * 0.24f
-        if (dragging) targetTilt *= 0.82f
-
-        val pad = dpF(13f)
-        val left = pad
-        val right = (w - pad).coerceAtLeast(left + 1f)
-        val cy = h / 2f
-        val trackH = dpF(9.5f)
-        val trackR = trackH / 2f
+        val pad = dpF(16f)
+        val left = pad; val right = (w - pad).coerceAtLeast(left + 1f); val cy = h / 2f
+        val trackH = dpF(8.0f); val trackR = trackH / 2f
         val frac = if (maxValue > 0) (progress.toFloat() / maxValue.toFloat()).coerceIn(0f, 1f) else 0f
         val thumbX = left + (right - left) * frac
 
-        trackPaint.color = if (isDarkTheme) Color.parseColor("#2BFFFFFF") else Color.parseColor("#24192544")
+        trackPaint.color = if (isDarkTheme) Color.parseColor("#24FFFFFF") else Color.parseColor("#1C0B1528")
         rect.set(left, cy - trackR, right, cy + trackR)
         canvas.drawRoundRect(rect, trackR, trackR, trackPaint)
+        trackRimPaint.color = if (isDarkTheme) Color.parseColor("#26FFFFFF") else Color.parseColor("#96FFFFFF")
+        canvas.drawRoundRect(rect, trackR, trackR, trackRimPaint)
 
+        fun drawLiquidFill(fL: Float, fR: Float) {
+            if (fR - fL <= 1.5f) return
+            rect.set(fL, cy - trackR, fR, cy + trackR)
+            canvas.drawRoundRect(rect, trackR, trackR, fillPaint)
+            fillGlossPaint.shader = LinearGradient(fL, cy - trackR, fL, cy + trackR * 0.25f, intArrayOf(Color.parseColor("#78FFFFFF"), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            rect.set(fL + dpF(1f), cy - trackR + dpF(0.6f), fR - dpF(1f), cy)
+            canvas.drawRoundRect(rect, trackR * 0.5f, trackR * 0.5f, fillGlossPaint)
+        }
         if (centerZero) {
             val midX = (left + right) / 2f
-            val fL = minOf(midX, thumbX)
-            val fR = maxOf(midX, thumbX)
-            if (fR - fL > 1.5f) {
-                rect.set(fL, cy - trackR, fR, cy + trackR)
-                canvas.drawRoundRect(rect, trackR, trackR, fillPaint)
-            }
-            centerMarkPaint.color = if (isDarkTheme) Color.parseColor("#88FFFFFF") else Color.parseColor("#661A2238")
-            rect.set(midX - dpF(1.2f), cy - dpF(7f), midX + dpF(1.2f), cy + dpF(7f))
+            drawLiquidFill(minOf(midX, thumbX), maxOf(midX, thumbX))
+            centerMarkPaint.color = if (isDarkTheme) Color.parseColor("#99FFFFFF") else Color.parseColor("#661A2238")
+            rect.set(midX - dpF(1.1f), cy - dpF(6.5f), midX + dpF(1.1f), cy + dpF(6.5f))
             canvas.drawRoundRect(rect, dpF(1f), dpF(1f), centerMarkPaint)
-        } else {
-            if (thumbX > left + 1.5f) {
-                rect.set(left, cy - trackR, thumbX, cy + trackR)
-                canvas.drawRoundRect(rect, trackR, trackR, fillPaint)
-            }
-        }
+        } else drawLiquidFill(left, thumbX)
 
-        val thumbR = if (dragging) dpF(11.5f) else dpF(9.8f)
-        shadowPaint.color = if (isDarkTheme) Color.parseColor("#66000000") else Color.parseColor("#38152040")
-        canvas.drawCircle(thumbX, cy + dpF(1.5f), thumbR + dpF(2.2f), shadowPaint)
+        val halfW = if (dragging) dpF(15.5f) else dpF(13.0f)
+        val halfH = if (dragging) dpF(10.5f) else dpF(9.0f)
+        val tRad = halfH
+        shadowPaint.color = if (isDarkTheme) Color.parseColor("#54000000") else Color.parseColor("#2A0B1528")
+        rect.set(thumbX - halfW, cy - halfH + dpF(1.8f), thumbX + halfW, cy + halfH + dpF(2.2f))
+        canvas.drawRoundRect(rect, tRad, tRad, shadowPaint)
 
-        thumbPaint.color = Color.WHITE
-        canvas.drawCircle(thumbX, cy, thumbR, thumbPaint)
-        thumbRimPaint.color = if (dragging) Color.parseColor("#0A84FF") else Color.parseColor("#0A84FF")
-        canvas.drawCircle(thumbX, cy, thumbR - dpF(0.6f), thumbRimPaint)
+        rect.set(thumbX - halfW, cy - halfH, thumbX + halfW, cy + halfH)
+        thumbPaint.shader = LinearGradient(
+            rect.left, rect.top, rect.right * 0.9f, rect.bottom,
+            if (dragging) {
+                if (isDarkTheme) intArrayOf(Color.parseColor("#6EFFFFFF"), Color.parseColor("#26A8D8FF"), Color.parseColor("#4CFFFFFF"))
+                else intArrayOf(Color.parseColor("#A4FFFFFF"), Color.parseColor("#42DCEBFF"), Color.parseColor("#88FFFFFF"))
+            } else {
+                if (isDarkTheme) intArrayOf(Color.parseColor("#E6FFFFFF"), Color.parseColor("#C2EEF6FF"))
+                else intArrayOf(Color.parseColor("#F6FFFFFF"), Color.parseColor("#DEEFF6FF"))
+            }, null, Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(rect, tRad, tRad, thumbPaint)
+        thumbGlossPaint.shader = LinearGradient(rect.left, rect.top, rect.left, rect.centerY(), intArrayOf(Color.parseColor("#C8FFFFFF"), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(RectF(rect.left + dpF(2.2f), rect.top + dpF(1.0f), rect.right - dpF(2.2f), rect.centerY()), tRad * 0.6f, tRad * 0.6f, thumbGlossPaint)
+        thumbRimPaint.shader = android.graphics.SweepGradient(
+            thumbX, cy,
+            if (dragging) intArrayOf(Color.parseColor("#8864D2FF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#660A84FF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#8864D2FF"))
+            else intArrayOf(Color.parseColor("#48007AFF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#30007AFF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#48007AFF")),
+            floatArrayOf(0f, 0.18f, 0.46f, 0.72f, 1f)
+        )
+        canvas.drawRoundRect(rect, tRad, tRad, thumbRimPaint)
 
-        // Velocity-Tilted Floating Value Bubble above thumb!
         if (bubbleScale > 0.04f) {
             val label = valueFormatter?.invoke(progress) ?: "$progress"
-            val bw = maxOf(dpF(42f), bubbleTextPaint.measureText(label) + dpF(18f))
-            val bh = dpF(26f)
+            val bw = maxOf(dpF(46f), bubbleTextPaint.measureText(label) + dpF(20f)); val bh = dpF(26f)
             canvas.save()
-            canvas.translate(thumbX.coerceIn(bw / 2f, w - bw / 2f), cy - dpF(25f))
-            canvas.rotate(currentTilt)
-            canvas.scale(bubbleScale, bubbleScale)
-
-            bubbleBgPaint.color = if (isDarkTheme) Color.parseColor("#EE1E2640") else Color.parseColor("#EE161F38")
-            bubbleRimPaint.color = Color.parseColor("#55FFFFFF")
+            canvas.translate(thumbX.coerceIn(bw / 2f, w - bw / 2f), cy - dpF(26f))
+            canvas.rotate(currentTilt); canvas.scale(bubbleScale, bubbleScale)
+            bubbleBgPaint.color = if (isDarkTheme) Color.parseColor("#CC141B2D") else Color.parseColor("#E0121C34")
+            bubbleRimPaint.color = Color.parseColor("#88FFFFFF")
             rect.set(-bw / 2f, -bh / 2f, bw / 2f, bh / 2f)
-            canvas.drawRoundRect(rect, dpF(10f), dpF(10f), bubbleBgPaint)
-            canvas.drawRoundRect(rect, dpF(10f), dpF(10f), bubbleRimPaint)
-
+            canvas.drawRoundRect(rect, bh / 2f, bh / 2f, bubbleBgPaint)
+            canvas.drawRoundRect(rect, bh / 2f, bh / 2f, bubbleRimPaint)
             val ty = -(bubbleTextPaint.descent() + bubbleTextPaint.ascent()) / 2f
             canvas.drawText(label, 0f, ty, bubbleTextPaint)
             canvas.restore()
@@ -1181,11 +1137,7 @@ object SoundEffectsEngine {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(9), dp(4), dp(9), dp(4))
             val safeGreen = if (p.isDark) Color.parseColor("#30D158") else Color.parseColor("#15803D")
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(if (p.isDark) Color.parseColor("#2430D158") else Color.parseColor("#1A15803D"))
-                setStroke(dp(1), if (p.isDark) Color.parseColor("#5530D158") else Color.parseColor("#4415803D"))
-            }
+            background = OriginalButtonEngine.raised(dp(99).toFloat(), p.isDark, if (p.isDark) Color.parseColor("#3630D158") else Color.parseColor("#2230D158"))
             addView(ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.CENTER
                 setImageDrawable(UiIcons.shieldCheck(dp(13), safeGreen))
@@ -1216,11 +1168,7 @@ object SoundEffectsEngine {
             presetViews.forEachIndexed { i, tv ->
                 val sel = (i == selIdx)
                 tv.setTextColor(if (sel) p.chipSelText else p.textPrimary)
-                tv.background = if (sel) {
-                    NeumorphStyle.chipSelected(dp(13).toFloat(), p.isDark)
-                } else {
-                    PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(13).toFloat(), dp(1), p.isDark)
-                }
+                tv.background = if (sel) NeumorphStyle.chipSelected(dp(99).toFloat(), p.isDark) else NeumorphStyle.raised(dp(99).toFloat(), p.isDark)
                 PremiumGlass.apply3d(tv, if (sel) 5.5f else 3.5f, p.isDark)
             }
         }
