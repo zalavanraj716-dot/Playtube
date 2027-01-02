@@ -2465,6 +2465,12 @@ class MainActivity : AppCompatActivity() {
                 playerContainer.visibility = View.VISIBLE
                 playerContainer.bringToFront()
             } else {
+                if (::localMusicPanel.isInitialized) {
+                    localMusicPanel.setPlayingSongId(-1L)
+                    localMusicPanel.setPlaybackPlaying(false)
+                }
+                if (::localMiniBar.isInitialized) localMiniBar.visibility = View.GONE
+                if (::localMiniShadow.isInitialized) localMiniShadow.visibility = View.GONE
                 musicModeView.setLocalSongMode(false, null)
             }
             val alreadyShown = wasMusicMode && musicModeView.visibility == View.VISIBLE && musicModeView.alpha >= 0.92f
@@ -2478,8 +2484,8 @@ class MainActivity : AppCompatActivity() {
                 musicModeView.alpha = 1f
                 musicModeView.translationY = 0f
             } else {
-                musicModeView.alpha = 0f
-                musicModeView.translationY = dp(32).toFloat()
+                musicModeView.alpha = if (isPlayingLocalAudio) 0f else 1f
+                musicModeView.translationY = dp(24).toFloat()
                 musicModeView.animate()
                     .alpha(1f)
                     .translationY(0f)
@@ -3779,8 +3785,14 @@ class MainActivity : AppCompatActivity() {
             LocalAudioPlayer.stop()
             isPlayingLocalAudio = false
             isLocalMiniHidden = false
+            PlayBridge.localArtwork = null
+            if (::localMusicPanel.isInitialized) {
+                localMusicPanel.setPlayingSongId(-1L)
+                localMusicPanel.setPlaybackPlaying(false)
+            }
             if (::localMiniBar.isInitialized) localMiniBar.visibility = View.GONE
             if (::localMiniShadow.isInitialized) localMiniShadow.visibility = View.GONE
+            if (::musicModeView.isInitialized) musicModeView.setLocalSongMode(false, null)
         }
         autoResumedVids.clear()
         if (::nativeVideoControls.isInitialized && !isMusicMode) {
