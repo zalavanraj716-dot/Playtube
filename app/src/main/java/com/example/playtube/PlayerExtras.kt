@@ -330,70 +330,37 @@ object PlayTubeSettingsSheet {
         root.addView(themeRow)
 
         run {
-            val gHdr = LinearLayout(ctx).apply {
+            val studioEntry = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(13); bottomMargin = dp(6) }
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = NeumorphStyle.raised(dp(18).toFloat(), p.isDark)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
             }
-            gHdr.addView(TextView(ctx).apply {
-                text = "Liquid Glass & Blur Studio"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(p.textSecondary)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            val sliderRefs = mutableListOf<Pair<PremiumThickSlider, TextView>>()
-            var glassChangedInDialog = false
-            fun invalidateAll(v: View) {
-                v.invalidate()
-                if (v is ViewGroup) {
-                    for (i in 0 until v.childCount) invalidateAll(v.getChildAt(i))
-                }
+            val txtCol = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                addView(TextView(ctx).apply { text = "Liquid Glass & Blur Studio"; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary) })
+                addView(TextView(ctx).apply {
+                    text = "Crystal Glass, Shine, Blur, Blend & Original Auto"
+                    textSize = 11.5f; setTextColor(p.textSecondary)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) }
+                })
             }
-            fun applyGlassLive(reblurPopup: Boolean, redrawGlass: Boolean) {
-                glassChangedInDialog = true
-                if (reblurPopup) NeumorphStyle.refreshActivePopupBlur(ctx, dialog.window)
-                if (redrawGlass) dialog.window?.decorView?.let { invalidateAll(it) }
+            val modeBadge = TextView(ctx).apply {
+                text = if (AppPrefs.isAutoLiquidGlass(ctx)) "Original Auto ›" else "Custom ›"
+                textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark))
+                setPadding(dp(10), dp(5), dp(10), dp(5)); background = NeumorphStyle.chipSelected(dp(99).toFloat(), p.isDark)
             }
-            dialog.setOnDismissListener {
-                if (glassChangedInDialog) onThemeChanged()
+            studioEntry.addView(txtCol); studioEntry.addView(modeBadge)
+            AppTheme.attachBounce(studioEntry, 0.96f)
+            studioEntry.setOnClickListener {
+                LiquidGlassStudioSheet.show(ctx, onGlassChanged = {
+                    modeBadge.text = if (AppPrefs.isAutoLiquidGlass(ctx)) "Original Auto ›" else "Custom ›"
+                    NeumorphStyle.refreshActivePopupBlur(ctx, dialog.window)
+                    root.invalidate(); onThemeChanged()
+                })
             }
-            gHdr.addView(TextView(ctx).apply {
-                text = "Reset"; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark))
-                setPadding(dp(11), dp(4), dp(11), dp(4)); background = NeumorphStyle.raised(dp(99).toFloat(), p.isDark)
-                AppTheme.attachBounce(this)
-                setOnClickListener {
-                    AppPrefs.resetGlassDefaults(ctx)
-                    val defs = listOf(AppPrefs.DEF_INNER_BLUR, AppPrefs.DEF_OUTER_BLUR, AppPrefs.DEF_GLASS_BLEND, AppPrefs.DEF_OUTER_BLEND)
-                    sliderRefs.forEachIndexed { idx, (sl, lbl) -> val v = defs[idx]; sl.progress = v; lbl.text = "$v%" }
-                    applyGlassLive(reblurPopup = true, redrawGlass = true)
-                    onThemeChanged()
-                }
-            })
-            root.addView(gHdr)
-
-            val studioCard = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
-                setPadding(dp(12), dp(8), dp(12), dp(8)); background = NeumorphStyle.raised(dp(20).toFloat(), p.isDark)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            }
-            fun addGlassSlider(label: String, initVal: Int, reblur: Boolean, redrawGlass: Boolean, onChange: (Int) -> Unit) {
-                val r = LinearLayout(ctx).apply {
-                    orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(2) }
-                }
-                val topR = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                val valTv = TextView(ctx).apply { text = "$initVal%"; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark)) }
-                topR.addView(TextView(ctx).apply { text = label; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
-                topR.addView(valTv)
-                val sl = PremiumThickSlider(ctx).apply {
-                    maxValue = 100; progress = initVal; isDarkTheme = p.isDark; valueFormatter = { v -> "$v%" }
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28))
-                    onValueChanged = { v, fromUser -> if (fromUser) { valTv.text = "$v%"; onChange(v); applyGlassLive(reblur, redrawGlass) } }
-                }
-                sliderRefs.add(sl to valTv); r.addView(topR); r.addView(sl); studioCard.addView(r)
-            }
-            addGlassSlider("Inner Blur (Popup / Tab)", AppPrefs.getInnerBlurPct(ctx), reblur = true, redrawGlass = false) { AppPrefs.setInnerBlurPct(ctx, it) }
-            addGlassSlider("Outer Blur (Surrounding)", AppPrefs.getOuterBlurPct(ctx), reblur = true, redrawGlass = false) { AppPrefs.setOuterBlurPct(ctx, it) }
-            addGlassSlider("Glass Blend (Clear / Frost)", AppPrefs.getGlassBlendPct(ctx), reblur = false, redrawGlass = true) { AppPrefs.setGlassBlendPct(ctx, it) }
-            addGlassSlider("Outer Blend (Backdrop Dim)", AppPrefs.getOuterBlendPct(ctx), reblur = true, redrawGlass = false) { AppPrefs.setOuterBlendPct(ctx, it) }
-            root.addView(studioCard)
+            root.addView(studioEntry)
         }
 
         // 2. Default YouTube App Card
@@ -769,6 +736,120 @@ object PlayTubeSettingsSheet {
             UiIcons.applyDialogPosition(ctx, this)
         }
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
+    }
+}
+
+object LiquidGlassStudioSheet {
+    fun show(ctx: Context, onGlassChanged: () -> Unit) {
+        val p = AppTheme.of(ctx)
+        fun dp(v: Int) = AppTheme.dp(ctx, v)
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
+            setPadding(dp(15), dp(10), dp(15), dp(16))
+        }
+        root.addView(NeumorphStyle.makePopupHandle(ctx))
+
+        val hdr = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        hdr.addView(TextView(ctx).apply { text = "Liquid Glass Studio"; textSize = 15.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+        hdr.addView(TextView(ctx).apply {
+            text = "Done"; textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark))
+            setPadding(dp(13), dp(6), dp(13), dp(6)); background = NeumorphStyle.chipSelected(dp(99).toFloat(), p.isDark)
+            AppTheme.attachBounce(this); setOnClickListener { dialog.dismiss() }
+        })
+        root.addView(hdr)
+
+        var anyChanged = false
+        val sliderRefs = mutableListOf<Pair<PremiumThickSlider, TextView>>()
+        lateinit var autoSwitch: SquashToggleSwitch
+        lateinit var autoSubTv: TextView
+
+        fun invalidateAll(v: View) { v.invalidate(); if (v is ViewGroup) for (i in 0 until v.childCount) invalidateAll(v.getChildAt(i)) }
+        fun applyLive(reblur: Boolean, redrawGlass: Boolean) {
+            anyChanged = true
+            if (reblur) NeumorphStyle.refreshActivePopupBlur(ctx, dialog.window)
+            if (redrawGlass) dialog.window?.decorView?.let { invalidateAll(it) }
+        }
+
+        val autoCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13), dp(11), dp(12), dp(11)); background = NeumorphStyle.raised(dp(18).toFloat(), p.isDark)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        val autoTxt = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
+            addView(TextView(ctx).apply { text = "Original Liquid Glass (Default)"; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary) })
+            autoSubTv = TextView(ctx).apply {
+                text = if (AppPrefs.isAutoLiquidGlass(ctx)) "Default ON — Original Crystal Lens, Shine & Optics" else "Custom mode — Turn ON for Default Original Liquid Glass"
+                textSize = 10.5f; setTextColor(p.textSecondary)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) }
+            }
+            addView(autoSubTv)
+        }
+        autoSwitch = SquashToggleSwitch(ctx).apply {
+            setChecked(AppPrefs.isAutoLiquidGlass(ctx), animate = false)
+            onToggled = { on ->
+                AppPrefs.setAutoLiquidGlass(ctx, on)
+                if (on) {
+                    val defs = listOf(AppPrefs.DEF_CRYSTAL_GLASS, AppPrefs.DEF_GLASS_SHINE, AppPrefs.DEF_INNER_BLUR, AppPrefs.DEF_OUTER_BLUR, AppPrefs.DEF_GLASS_BLEND, AppPrefs.DEF_OUTER_BLEND)
+                    sliderRefs.forEachIndexed { idx, (sl, lbl) -> val v = defs[idx]; sl.progress = v; lbl.text = "$v%" }
+                    autoSubTv.text = "Default ON — Original Crystal Lens, Shine & Optics"
+                    applyLive(reblur = true, redrawGlass = true)
+                } else { autoSubTv.text = "Custom mode — Adjust any slider below" }
+            }
+        }
+        autoCard.addView(autoTxt); autoCard.addView(autoSwitch); root.addView(autoCard)
+
+        val slidersCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
+            setPadding(dp(13), dp(10), dp(13), dp(8)); background = NeumorphStyle.raised(dp(20).toFloat(), p.isDark)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        fun addControlSlider(label: String, initVal: Int, reblur: Boolean, redrawGlass: Boolean, onChange: (Int) -> Unit) {
+            val r = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) } }
+            val topR = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val valTv = TextView(ctx).apply { text = "$initVal%"; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark)) }
+            topR.addView(TextView(ctx).apply { text = label; textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+            topR.addView(valTv)
+            val sl = PremiumThickSlider(ctx).apply {
+                maxValue = 100; progress = initVal; isDarkTheme = p.isDark; valueFormatter = { v -> "$v%" }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30))
+                onValueChanged = { v, fromUser ->
+                    if (fromUser) {
+                        valTv.text = "$v%"
+                        if (autoSwitch.checked) { autoSwitch.setChecked(false, animate = true); autoSubTv.text = "Custom mode — Turn ON for Default Original Liquid Glass" }
+                        onChange(v); applyLive(reblur, redrawGlass)
+                    }
+                }
+            }
+            sliderRefs.add(sl to valTv); r.addView(topR); r.addView(sl); slidersCard.addView(r)
+        }
+        addControlSlider("Crystal Liquid Glass (Lens & Edge)", AppPrefs.getCrystalGlassPct(ctx), reblur = true, redrawGlass = true) { AppPrefs.setCrystalGlassPct(ctx, it) }
+        addControlSlider("Glass Shine & Rim (Glow)", AppPrefs.getGlassShinePct(ctx), reblur = false, redrawGlass = true) { AppPrefs.setGlassShinePct(ctx, it) }
+        addControlSlider("Inner Blur (Popup / Tab)", AppPrefs.getInnerBlurPct(ctx), reblur = true, redrawGlass = false) { AppPrefs.setInnerBlurPct(ctx, it) }
+        addControlSlider("Outer Blur (Surrounding)", AppPrefs.getOuterBlurPct(ctx), reblur = true, redrawGlass = false) { AppPrefs.setOuterBlurPct(ctx, it) }
+        addControlSlider("Glass Blend (Clear / Frost)", AppPrefs.getGlassBlendPct(ctx), reblur = false, redrawGlass = true) { AppPrefs.setGlassBlendPct(ctx, it) }
+        addControlSlider("Outer Blend (Backdrop Dim)", AppPrefs.getOuterBlendPct(ctx), reblur = true, redrawGlass = false) { AppPrefs.setOuterBlendPct(ctx, it) }
+        root.addView(slidersCard)
+
+        val maxH = UiIcons.compactDialogMaxHeight(ctx)
+        val scroll = object : ScrollView(ctx) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) { super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)) }
+        }.apply {
+            isVerticalScrollBarEnabled = false
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(26).toFloat(), dp(1), p.isDark)
+            outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(26).toFloat()) } }
+            clipToOutline = true; addView(root)
+        }
+        dialog.setOnDismissListener { if (anyChanged) onGlassChanged() }
+        dialog.setContentView(scroll)
+        UiIcons.applyDialogPosition(ctx, dialog.window)
+        dialog.showSafe()
     }
 }
 

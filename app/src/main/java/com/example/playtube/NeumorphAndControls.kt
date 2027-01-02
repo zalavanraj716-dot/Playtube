@@ -119,18 +119,13 @@ object NeumorphStyle {
         private var innerNode: Any? = null
         private var isCapturing = false
         private var sourceDirty = true
-        private var cachedSrcW = -1
-        private var cachedSrcH = -1
-        private var cachedOuterR = -1f
-        private var cachedInnerR = -1f
-        private var cachedDark = false
+        private var cachedSrcW = -1; private var cachedSrcH = -1
+        private var cachedOuterR = -1f; private var cachedInnerR = -1f; private var cachedCrystal = -1; private var cachedDark = false
 
-        private val holeRect = RectF()
-        private val holePath = Path()
-        private var hasValidHole = false
-        private var holeCornerPx = 0f
-        private val pLoc = IntArray(2)
-        private val oLoc = IntArray(2)
+        private val holeRect = RectF(); private val holePath = Path()
+        private val innerCoreRect = RectF(); private val innerCorePath = Path()
+        private var hasValidHole = false; private var holeCornerPx = 0f
+        private val pLoc = IntArray(2); private val oLoc = IntArray(2)
         private val uiHandler = Handler(Looper.getMainLooper())
         private val liveVideoTick = object : Runnable {
             override fun run() {
@@ -141,19 +136,14 @@ object NeumorphStyle {
             }
         }
 
-        init {
-            isClickable = false; isFocusable = false
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            elevation = 999f
-        }
-
+        init { isClickable = false; isFocusable = false; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; elevation = 999f }
         fun markSourceDirty() { sourceDirty = true }
-        fun markBlurParamsDirty() { cachedOuterR = -1f; cachedInnerR = -1f }
+        fun markBlurParamsDirty() { cachedOuterR = -1f; cachedInnerR = -1f; cachedCrystal = -1 }
         fun startLiveTick() { uiHandler.removeCallbacks(liveVideoTick); uiHandler.postDelayed(liveVideoTick, 360L) }
         fun stopLiveTick() { uiHandler.removeCallbacks(liveVideoTick) }
 
         fun discardNodes() {
-            sourceDirty = true; cachedOuterR = -1f; cachedInnerR = -1f; cachedSrcW = -1; cachedSrcH = -1
+            sourceDirty = true; cachedOuterR = -1f; cachedInnerR = -1f; cachedCrystal = -1; cachedSrcW = -1; cachedSrcH = -1
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try { (sourceNode as? RenderNode)?.discardDisplayList() } catch (_: Throwable) {}
                 try { (outerNode as? RenderNode)?.discardDisplayList() } catch (_: Throwable) {}
@@ -169,8 +159,11 @@ object NeumorphStyle {
                 val cf = top.win.findViewById<ViewGroup>(android.R.id.content)
                 val target = cf?.getChildAt(0) ?: cf
                 if (target != null && target.width > 8 && target.height > 8) {
-                    target.getLocationOnScreen(pLoc); getLocationOnScreen(oLoc)
-                    val l = (pLoc[0] - oLoc[0]).toFloat(); val t = (pLoc[1] - oLoc[1]).toFloat()
+                    val decor = top.win.decorView
+                    decor.getLocationOnScreen(pLoc); getLocationOnScreen(oLoc)
+                    var relX = 0f; var relY = 0f; var cur: View? = target
+                    while (cur != null && cur !== decor) { relX += cur.left.toFloat(); relY += cur.top.toFloat(); cur = cur.parent as? View }
+                    val l = (pLoc[0] - oLoc[0]).toFloat() + relX; val t = (pLoc[1] - oLoc[1]).toFloat() + relY
                     val r = l + target.width.toFloat(); val b = t + target.height.toFloat()
                     val changed = !hasValidHole || abs(holeRect.left - l) > 1.5f || abs(holeRect.top - t) > 1.5f || abs(holeRect.right - r) > 1.5f || abs(holeRect.bottom - b) > 1.5f
                     holeRect.set(l, t, r, b)
@@ -181,6 +174,14 @@ object NeumorphStyle {
             } catch (_: Throwable) { false }
         }
 
+        private fun buildCrystalEffect(blurPx: Float, crystal: Float): RenderEffect {
+            val cm = android.graphics.ColorMatrix().apply { setSaturation(1.0f + crystal * 0.56f) }
+            val lift = crystal * 9.0f
+            cm.array[4] += lift; cm.array[9] += lift; cm.array[14] += lift
+            val cfEff = RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(cm))
+            return if (blurPx > 0.4f) RenderEffect.createChainEffect(RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP), cfEff) else cfEff
+        }
+
         override fun onDraw(canvas: Canvas) {
             if (isCapturing) return
             val parentVg = parent as? ViewGroup ?: return
@@ -188,20 +189,22 @@ object NeumorphStyle {
             if (w <= 2 || h <= 2) return
             if (slots.isNotEmpty()) syncTopBounds()
             val isDark = AppTheme.of(context).isDark
-            val innerPct = AppPrefs.getInnerBlurPct(context)
-            val outerPct = AppPrefs.getOuterBlurPct(context)
+            val crystalPct = AppPrefs.getCrystalGlassPct(context); val crystal = crystalPct / 100f
+            val innerPct = AppPrefs.getInnerBlurPct(context); val outerPct = AppPrefs.getOuterBlurPct(context)
             val outerBlend = AppPrefs.getOuterBlendPct(context) / 100f
-            val innerR = if (innerPct <= 0) 0f else AppTheme.dp(context, ((innerPct * 30) / 100).coerceAtLeast(2)).toFloat().coerceIn(3f, 76f)
-            val outerR = if (outerPct <= 0) 0f else AppTheme.dp(context, ((outerPct * 24) / 100).coerceAtLeast(2)).toFloat().coerceIn(3f, 62f)
-            val dimAlpha = ((if (isDark) (outerBlend * 0.56f) else (outerBlend * 0.28f)) * 255f).toInt().coerceIn(0, 160)
-            if (innerR <= 0.5f && outerR <= 0.5f && dimAlpha <= 0) return
+
+            val innerR = if (innerPct <= 0) 0f else AppTheme.dp(context, ((innerPct * 28) / 100).coerceAtLeast(1)).toFloat().coerceIn(1.5f, 70f)
+            val outerR = if (outerPct <= 0) 0f else AppTheme.dp(context, ((outerPct * 24) / 100).coerceAtLeast(2)).toFloat().coerceIn(2.5f, 62f)
+            val dimAlpha = ((if (isDark) (outerBlend * 0.56f) else (outerBlend * 0.26f)) * 255f).toInt().coerceIn(0, 160)
+            val needInner = hasValidHole && (innerR > 0.4f || crystal > 0.04f)
+            if (!needInner && outerR <= 0.5f && dimAlpha <= 0) return
 
             if (hasValidHole) {
                 val cr = holeCornerPx.coerceAtMost(minOf(holeRect.width(), holeRect.height()) * 0.5f)
                 holePath.reset(); holePath.addRoundRect(holeRect, cr, cr, Path.Direction.CW)
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated && (innerR > 0.5f || outerR > 0.5f)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated && (needInner || outerR > 0.5f)) {
                 isCapturing = true; GlassBlurLinearLayout.suspendNestedCapture = true
                 try {
                     val scale = 0.25f
@@ -221,7 +224,7 @@ object NeumorphStyle {
                             }
                         } finally { src.endRecording() }
                         sourceDirty = false; cachedSrcW = sw; cachedSrcH = sh; cachedDark = isDark
-                        cachedOuterR = -1f; cachedInnerR = -1f
+                        cachedOuterR = -1f; cachedInnerR = -1f; cachedCrystal = -1
                     }
                     if (!src.hasDisplayList()) return
                     val invScaleX = w.toFloat() / sw.toFloat(); val invScaleY = h.toFloat() / sh.toFloat()
@@ -245,23 +248,40 @@ object NeumorphStyle {
                         canvas.restoreToCount(sOut)
                     }
 
-                    if (hasValidHole && innerR > 0.5f) {
-                        val sIn = canvas.save()
-                        canvas.clipPath(holePath)
-                        val effR = (innerR * scale).coerceAtLeast(1.0f)
+                    if (needInner) {
+                        val effR = if (innerR <= 0.4f) 0f else (innerR * scale).coerceAtLeast(0.6f)
                         val inN = (innerNode as? RenderNode) ?: RenderNode("PTDualInner").also { innerNode = it }
-                        if (abs(cachedInnerR - effR) > 0.15f || !inN.hasDisplayList()) {
+                        if (abs(cachedInnerR - effR) > 0.12f || cachedCrystal != crystalPct || !inN.hasDisplayList()) {
                             inN.setPosition(0, 0, sw, sh)
-                            inN.setRenderEffect(RenderEffect.createBlurEffect(effR, effR, Shader.TileMode.CLAMP))
+                            inN.setRenderEffect(buildCrystalEffect(effR, crystal))
                             val iRec = inN.beginRecording(sw, sh)
                             try { iRec.drawRenderNode(src) } finally { inN.endRecording() }
-                            cachedInnerR = effR
+                            cachedInnerR = effR; cachedCrystal = crystalPct
                         }
+                        val coreZoom = 1.0f + crystal * 0.088f
+                        val sIn = canvas.save()
+                        canvas.clipPath(holePath)
                         canvas.save()
-                        canvas.scale(1.045f, 1.045f, holeRect.centerX(), holeRect.centerY())
+                        canvas.scale(coreZoom, coreZoom, holeRect.centerX(), holeRect.centerY())
                         canvas.scale(invScaleX, invScaleY)
                         canvas.drawRenderNode(inN)
                         canvas.restore()
+                        if (crystal > 0.12f) {
+                            val bevelPx = AppTheme.dp(context, (5 + (crystal * 4f).toInt())).toFloat()
+                            if (holeRect.width() > bevelPx * 4f && holeRect.height() > bevelPx * 4f) {
+                                val edgeZoom = 1.0f + crystal * 0.21f
+                                val cr = holeCornerPx.coerceAtMost(minOf(holeRect.width(), holeRect.height()) * 0.5f)
+                                innerCoreRect.set(holeRect.left + bevelPx, holeRect.top + bevelPx, holeRect.right - bevelPx, holeRect.bottom - bevelPx)
+                                innerCorePath.reset()
+                                innerCorePath.addRoundRect(innerCoreRect, (cr - bevelPx * 0.7f).coerceAtLeast(0f), (cr - bevelPx * 0.7f).coerceAtLeast(0f), Path.Direction.CW)
+                                val sEdge = canvas.save()
+                                canvas.clipOutPath(innerCorePath)
+                                canvas.scale(edgeZoom, edgeZoom, holeRect.centerX(), holeRect.centerY())
+                                canvas.scale(invScaleX, invScaleY)
+                                canvas.drawRenderNode(inN)
+                                canvas.restoreToCount(sEdge)
+                            }
+                        }
                         canvas.restoreToCount(sIn)
                     }
                 } catch (_: Throwable) {
@@ -277,9 +297,7 @@ object NeumorphStyle {
 
     private val popupOverlays = WeakHashMap<Activity, DualZonePopupBlurOverlay>()
     private const val TAG_POPUP_BLUR_HOOKED = 0x5074B101
-    private const val TAG_POPUP_IS_SHEET = 0x5074B102
     private val IOS_SHEET_INTERP = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
-    private val IOS_POP_INTERP = OvershootInterpolator(0.55f)
 
     internal fun unwrapActivity(ctx: Context): Activity? {
         var c: Context? = ctx
@@ -304,8 +322,9 @@ object NeumorphStyle {
         if (isShareOverlay || act == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             val isDark = AppTheme.of(ctx).isDark
             val outerBlend = AppPrefs.getOuterBlendPct(ctx) / 100f
-            val dimAmt = (if (isDark) (0.04f + outerBlend * 0.50f) else (0.02f + outerBlend * 0.28f)).coerceIn(0f, 0.65f)
+            val dimAmt = (if (isDark) (0.04f + outerBlend * 0.50f) else (0.02f + outerBlend * 0.26f)).coerceIn(0f, 0.65f)
             try {
+                win.setWindowAnimations(0)
                 win.setBackgroundDrawableResource(android.R.color.transparent)
                 if (dimAmt > 0.01f) win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) else win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 win.attributes = win.attributes.apply { dimAmount = dimAmt }
@@ -314,6 +333,7 @@ object NeumorphStyle {
             return
         }
         try {
+            win.setWindowAnimations(0)
             win.setBackgroundDrawableResource(android.R.color.transparent)
             win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) win.setBackgroundBlurRadius(0)
@@ -322,11 +342,10 @@ object NeumorphStyle {
         popupOverlays[act]?.let { if (it.visibility == View.VISIBLE) { it.markBlurParamsDirty(); it.invalidate() } }
     }
 
-    fun applyPopupBlur(ctx: Context, win: Window?, bottomSheet: Boolean = false) {
+    fun applyPopupBlur(ctx: Context, win: Window?, @Suppress("UNUSED_PARAMETER") bottomSheet: Boolean = false) {
         if (win == null) return
         refreshActivePopupBlur(ctx, win)
         val decor = try { win.decorView } catch (_: Throwable) { null } ?: return
-        if (bottomSheet) decor.setTag(TAG_POPUP_IS_SHEET, true)
         if (decor.getTag(TAG_POPUP_BLUR_HOOKED) == true) return
         decor.setTag(TAG_POPUP_BLUR_HOOKED, true)
         val act = unwrapActivity(ctx)
@@ -334,14 +353,14 @@ object NeumorphStyle {
 
         fun playIosEntrance() {
             val target = win.findViewById<View>(android.R.id.content) ?: decor
-            val isSheet = (decor.getTag(TAG_POPUP_IS_SHEET) == true) || bottomSheet || (((win.attributes?.gravity ?: 0) and Gravity.BOTTOM) == Gravity.BOTTOM)
-            target.animate().cancel(); target.alpha = 0f
-            if (isSheet) {
-                target.translationY = AppTheme.dp(ctx, 20).toFloat(); target.scaleX = 0.97f; target.scaleY = 0.97f
-                target.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(200L).setInterpolator(IOS_SHEET_INTERP).withLayer().start()
+            val isTrueBottom = (((win.attributes?.gravity ?: 0) and Gravity.BOTTOM) == Gravity.BOTTOM)
+            target.animate().cancel(); target.alpha = 0f; target.translationX = 0f
+            if (isTrueBottom) {
+                target.translationY = AppTheme.dp(ctx, 16).toFloat(); target.scaleX = 0.98f; target.scaleY = 0.98f
+                target.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(180L).setInterpolator(IOS_SHEET_INTERP).withLayer().start()
             } else {
-                target.scaleX = 0.93f; target.scaleY = 0.93f
-                target.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(185L).setInterpolator(IOS_POP_INTERP).withLayer().start()
+                target.translationY = 0f; target.scaleX = 0.95f; target.scaleY = 0.95f
+                target.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(165L).setInterpolator(IOS_SHEET_INTERP).withLayer().start()
             }
         }
 
@@ -356,7 +375,7 @@ object NeumorphStyle {
             slot.layoutListener = layL; contentView.addOnLayoutChangeListener(layL)
             activeSlot = slot; ov.slots.add(slot); ov.markSourceDirty(); ov.animate().cancel()
             ov.visibility = View.VISIBLE; ov.bringToFront(); ov.syncTopBounds()
-            if (wasEmpty) { ov.alpha = 0f; ov.invalidate(); ov.animate().alpha(1f).setDuration(175L).setInterpolator(IOS_SHEET_INTERP).withLayer().start() }
+            if (wasEmpty) { ov.alpha = 0.32f; ov.invalidate(); ov.animate().alpha(1f).setDuration(120L).setInterpolator(IOS_SHEET_INTERP).withLayer().start() }
             else { ov.alpha = 1f; ov.invalidate() }
             ov.startLiveTick()
         }
@@ -367,7 +386,7 @@ object NeumorphStyle {
             ov.slots.remove(slot)
             if (ov.slots.isEmpty()) {
                 ov.stopLiveTick(); ov.animate().cancel()
-                ov.animate().alpha(0f).setDuration(145L).setInterpolator(DecelerateInterpolator()).withLayer().withEndAction {
+                ov.animate().alpha(0f).setDuration(135L).setInterpolator(DecelerateInterpolator()).withLayer().withEndAction {
                     if (ov.slots.isEmpty()) { ov.visibility = View.GONE; ov.alpha = 1f; ov.discardNodes() }
                 }.start()
             } else { ov.syncTopBounds(); ov.invalidate() }
@@ -394,6 +413,7 @@ fun Dialog.showSafe() {
     try {
         val act = NeumorphStyle.unwrapActivity(context)
         if (act != null && (act.isFinishing || act.isDestroyed)) return
+        window?.setWindowAnimations(0)
         show()
     } catch (_: Throwable) {}
 }

@@ -320,26 +320,17 @@ object UiIcons {
 
     fun applyDialogPosition(ctx: Context, window: Window?) {
         window ?: return
+        window.setWindowAnimations(0)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        NeumorphStyle.applyPopupBlur(ctx, window)
-        window.setLayout(compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
-        val maxH = compactDialogMaxHeight(ctx)
-        window.decorView.post {
-            try {
-                val cf = window.findViewById<ViewGroup>(android.R.id.content)
-                if (cf != null && cf.height > maxH) {
-                    window.setLayout(compactDialogWidth(ctx), maxH)
-                }
-            } catch (_: Throwable) {}
-        }
         if (isLandscape(ctx)) {
             window.setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
-            window.attributes = window.attributes.apply {
-                x = AppTheme.dp(ctx, 14)
-            }
+            window.attributes = window.attributes.apply { x = AppTheme.dp(ctx, 14); y = 0 }
         } else {
             window.setGravity(Gravity.CENTER)
+            window.attributes = window.attributes.apply { x = 0; y = 0 }
         }
+        window.setLayout(compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
+        NeumorphStyle.applyPopupBlur(ctx, window)
     }
 
     private fun vector(sizePx: Int, drawBlock: (Canvas, Float, Float, Float) -> Unit): Drawable =
@@ -1545,7 +1536,13 @@ object SoundEffectsEngine {
         root.addView(bottomCtrlRow)
         root.addView(inlineSpeakersBox)
 
-        val scroll = ScrollView(ctx).apply {
+        val maxEqH = UiIcons.compactDialogMaxHeight(ctx)
+        val scroll = object : ScrollView(ctx) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxEqH, MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = false
             clipChildren = false; clipToPadding = false
             addView(root)
         }

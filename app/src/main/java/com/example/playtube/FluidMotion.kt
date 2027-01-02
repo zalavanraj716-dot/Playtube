@@ -190,10 +190,26 @@ object FluidTransitions {
     }
 
     fun collapseToBottom(v: View, onFinished: () -> Unit = {}) {
-        if (v.visibility != View.VISIBLE) {
-            onFinished()
-            return
-        }
+        if (v.visibility != View.VISIBLE) { onFinished(); return }
+        val token = nextToken(v)
+        v.animate().cancel()
+        v.elevation = 0f
+        v.setLayerType(View.LAYER_TYPE_NONE, null)
+        v.animate()
+            .alpha(0f)
+            .setDuration(145L)
+            .setInterpolator(DecelerateInterpolator(1.4f))
+            .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (animTokens[v] == token) {
+                        v.visibility = View.GONE
+                        v.translationY = 0f; v.scaleX = 1f; v.scaleY = 1f; v.alpha = 1f
+                        onFinished()
+                    }
+                }
+            })
+            .start()
+    }
         val token = nextToken(v)
         v.animate().cancel()
         v.animate()

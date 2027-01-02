@@ -81,59 +81,98 @@ object AppPrefs {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(KEY_TOUCH_SOUND, enabled).apply()
     }
 
-    private const val KEY_INNER_BLUR = "lg_inner_blur_pct_v1"
-    private const val KEY_OUTER_BLUR = "lg_outer_blur_pct_v1"
-    private const val KEY_GLASS_BLEND = "lg_glass_blend_pct_v2"
-    private const val KEY_OUTER_BLEND = "lg_outer_blend_pct_v1"
+    private const val KEY_INNER_BLUR = "lg_inner_blur_pct_v3"
+    private const val KEY_OUTER_BLUR = "lg_outer_blur_pct_v3"
+    private const val KEY_GLASS_BLEND = "lg_glass_blend_pct_v3"
+    private const val KEY_OUTER_BLEND = "lg_outer_blend_pct_v3"
+    private const val KEY_CRYSTAL_GLASS = "lg_crystal_glass_pct_v3"
+    private const val KEY_GLASS_SHINE = "lg_glass_shine_pct_v3"
+    private const val KEY_AUTO_LIQUID = "lg_auto_liquid_v3"
 
-    const val DEF_INNER_BLUR = 68
-    const val DEF_OUTER_BLUR = 20
-    const val DEF_GLASS_BLEND = 18
-    const val DEF_OUTER_BLEND = 16
+    const val DEF_CRYSTAL_GLASS = 88
+    const val DEF_GLASS_SHINE = 86
+    const val DEF_INNER_BLUR = 22
+    const val DEF_OUTER_BLUR = 18
+    const val DEF_GLASS_BLEND = 9
+    const val DEF_OUTER_BLEND = 14
 
     @Volatile var glassSynced: Boolean = false
+    @Volatile var autoLiquidGlassLive: Boolean = true
+    @Volatile var crystalGlassPctLive: Int = DEF_CRYSTAL_GLASS
+    @Volatile var glassShinePctLive: Int = DEF_GLASS_SHINE
     @Volatile var innerBlurPctLive: Int = DEF_INNER_BLUR
     @Volatile var outerBlurPctLive: Int = DEF_OUTER_BLUR
     @Volatile var glassBlendPctLive: Int = DEF_GLASS_BLEND
     @Volatile var outerBlendPctLive: Int = DEF_OUTER_BLEND
 
+    val crystalGlassFactor: Float get() = (crystalGlassPctLive.coerceIn(0, 100)) / 100f
+    val glassShineFactor: Float get() = (glassShinePctLive.coerceIn(0, 100)) / 100f
     val glassBlendFactor: Float get() = (glassBlendPctLive.coerceIn(0, 100)) / 100f
     val outerBlendFactor: Float get() = (outerBlendPctLive.coerceIn(0, 100)) / 100f
 
     fun syncGlassCache(ctx: Context) {
         val sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-        innerBlurPctLive = sp.getInt(KEY_INNER_BLUR, DEF_INNER_BLUR).coerceIn(0, 100)
-        outerBlurPctLive = sp.getInt(KEY_OUTER_BLUR, DEF_OUTER_BLUR).coerceIn(0, 100)
-        glassBlendPctLive = sp.getInt(KEY_GLASS_BLEND, DEF_GLASS_BLEND).coerceIn(0, 100)
-        outerBlendPctLive = sp.getInt(KEY_OUTER_BLEND, DEF_OUTER_BLEND).coerceIn(0, 100)
+        val auto = sp.getBoolean(KEY_AUTO_LIQUID, true)
+        autoLiquidGlassLive = auto
+        if (auto) {
+            crystalGlassPctLive = DEF_CRYSTAL_GLASS; glassShinePctLive = DEF_GLASS_SHINE
+            innerBlurPctLive = DEF_INNER_BLUR; outerBlurPctLive = DEF_OUTER_BLUR
+            glassBlendPctLive = DEF_GLASS_BLEND; outerBlendPctLive = DEF_OUTER_BLEND
+        } else {
+            crystalGlassPctLive = sp.getInt(KEY_CRYSTAL_GLASS, DEF_CRYSTAL_GLASS).coerceIn(0, 100)
+            glassShinePctLive = sp.getInt(KEY_GLASS_SHINE, DEF_GLASS_SHINE).coerceIn(0, 100)
+            innerBlurPctLive = sp.getInt(KEY_INNER_BLUR, DEF_INNER_BLUR).coerceIn(0, 100)
+            outerBlurPctLive = sp.getInt(KEY_OUTER_BLUR, DEF_OUTER_BLUR).coerceIn(0, 100)
+            glassBlendPctLive = sp.getInt(KEY_GLASS_BLEND, DEF_GLASS_BLEND).coerceIn(0, 100)
+            outerBlendPctLive = sp.getInt(KEY_OUTER_BLEND, DEF_OUTER_BLEND).coerceIn(0, 100)
+        }
         glassSynced = true
     }
 
+    fun isAutoLiquidGlass(ctx: Context): Boolean { if (!glassSynced) syncGlassCache(ctx); return autoLiquidGlassLive }
+    fun setAutoLiquidGlass(ctx: Context, enabled: Boolean) {
+        autoLiquidGlassLive = enabled; glassSynced = true
+        if (enabled) resetGlassDefaults(ctx)
+        else ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_LIQUID, false).apply()
+    }
+    fun getCrystalGlassPct(ctx: Context): Int { if (!glassSynced) syncGlassCache(ctx); return crystalGlassPctLive }
+    fun setCrystalGlassPct(ctx: Context, pct: Int) {
+        val v = pct.coerceIn(0, 100); crystalGlassPctLive = v; autoLiquidGlassLive = false; glassSynced = true
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KEY_CRYSTAL_GLASS, v).putBoolean(KEY_AUTO_LIQUID, false).apply()
+    }
+    fun getGlassShinePct(ctx: Context): Int { if (!glassSynced) syncGlassCache(ctx); return glassShinePctLive }
+    fun setGlassShinePct(ctx: Context, pct: Int) {
+        val v = pct.coerceIn(0, 100); glassShinePctLive = v; autoLiquidGlassLive = false; glassSynced = true
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KEY_GLASS_SHINE, v).putBoolean(KEY_AUTO_LIQUID, false).apply()
+    }
     fun getInnerBlurPct(ctx: Context): Int { if (!glassSynced) syncGlassCache(ctx); return innerBlurPctLive }
     fun setInnerBlurPct(ctx: Context, pct: Int) {
-        val v = pct.coerceIn(0, 100); innerBlurPctLive = v; glassSynced = true
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KEY_INNER_BLUR, v).apply()
+        val v = pct.coerceIn(0, 100); innerBlurPctLive = v; autoLiquidGlassLive = false; glassSynced = true
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KEY_INNER_BLUR, v).putBoolean(KEY_AUTO_LIQUID, false).apply()
     }
     fun getOuterBlurPct(ctx: Context): Int { if (!glassSynced) syncGlassCache(ctx); return outerBlurPctLive }
     fun setOuterBlurPct(ctx: Context, pct: Int) {
-        val v = pct.coerceIn(0, 100); outerBlurPctLive = v; glassSynced = true
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KEY_OUTER_BLUR, v).apply()
+        val v = pct.coerceIn(0, 100); outerBlurPctLive = v; autoLiquidGlassLive = false; glassSynced = true
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KEY_OUTER_BLUR, v).putBoolean(KEY_AUTO_LIQUID, false).apply()
     }
     fun getGlassBlendPct(ctx: Context): Int { if (!glassSynced) syncGlassCache(ctx); return glassBlendPctLive }
     fun setGlassBlendPct(ctx: Context, pct: Int) {
-        val v = pct.coerceIn(0, 100); glassBlendPctLive = v; glassSynced = true
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KEY_GLASS_BLEND, v).apply()
+        val v = pct.coerceIn(0, 100); glassBlendPctLive = v; autoLiquidGlassLive = false; glassSynced = true
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KEY_GLASS_BLEND, v).putBoolean(KEY_AUTO_LIQUID, false).apply()
     }
     fun getOuterBlendPct(ctx: Context): Int { if (!glassSynced) syncGlassCache(ctx); return outerBlendPctLive }
     fun setOuterBlendPct(ctx: Context, pct: Int) {
-        val v = pct.coerceIn(0, 100); outerBlendPctLive = v; glassSynced = true
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KEY_OUTER_BLEND, v).apply()
+        val v = pct.coerceIn(0, 100); outerBlendPctLive = v; autoLiquidGlassLive = false; glassSynced = true
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt(KEY_OUTER_BLEND, v).putBoolean(KEY_AUTO_LIQUID, false).apply()
     }
     fun resetGlassDefaults(ctx: Context) {
+        autoLiquidGlassLive = true; crystalGlassPctLive = DEF_CRYSTAL_GLASS; glassShinePctLive = DEF_GLASS_SHINE
         innerBlurPctLive = DEF_INNER_BLUR; outerBlurPctLive = DEF_OUTER_BLUR
         glassBlendPctLive = DEF_GLASS_BLEND; outerBlendPctLive = DEF_OUTER_BLEND; glassSynced = true
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
-            .putInt(KEY_INNER_BLUR, DEF_INNER_BLUR).putInt(KEY_OUTER_BLUR, DEF_OUTER_BLUR)
-            .putInt(KEY_GLASS_BLEND, DEF_GLASS_BLEND).putInt(KEY_OUTER_BLEND, DEF_OUTER_BLEND).apply()
+            .putBoolean(KEY_AUTO_LIQUID, true).putInt(KEY_CRYSTAL_GLASS, DEF_CRYSTAL_GLASS)
+            .putInt(KEY_GLASS_SHINE, DEF_GLASS_SHINE).putInt(KEY_INNER_BLUR, DEF_INNER_BLUR)
+            .putInt(KEY_OUTER_BLUR, DEF_OUTER_BLUR).putInt(KEY_GLASS_BLEND, DEF_GLASS_BLEND)
+            .putInt(KEY_OUTER_BLEND, DEF_OUTER_BLEND).apply()
     }
 }

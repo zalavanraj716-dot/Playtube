@@ -2546,6 +2546,9 @@ class MainActivity : AppCompatActivity() {
         if (enable && isNativeFullscreen) toggleNativeFullscreen(false, fromAutoRotate = false)
         val wasMusicMode = isMusicMode
         isMusicMode = enable
+        playerContainer.elevation = 0f
+        musicModeView.elevation = 0f
+        musicModeView.setLayerType(View.LAYER_TYPE_NONE, null)
         if (enable) {
             if (isPlayingLocalAudio) {
                 localMiniShadow.visibility = View.GONE; localMiniBar.visibility = View.GONE
@@ -2573,23 +2576,17 @@ class MainActivity : AppCompatActivity() {
             val alreadyShown = wasMusicMode && musicModeView.visibility == View.VISIBLE && musicModeView.alpha >= 0.92f
             musicModeView.animate().cancel()
             musicModeView.visibility = View.VISIBLE
-            musicModeView.scaleX = 1f
-            musicModeView.scaleY = 1f
+            musicModeView.translationY = 0f; musicModeView.scaleX = 1f; musicModeView.scaleY = 1f
             musicModeView.bringToFront()
             waterRippleOverlay.bringToFront()
             if (alreadyShown) {
                 musicModeView.alpha = 1f
-                musicModeView.translationY = 0f
             } else {
                 musicModeView.alpha = 0f
-                musicModeView.translationY = 0f
-                musicModeView.scaleX = 1f
-                musicModeView.scaleY = 1f
                 musicModeView.animate()
                     .alpha(1f)
-                    .setDuration(185L)
+                    .setDuration(165L)
                     .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
-                    .withLayer()
                     .start()
             }
             updateWatchPanelLayout(hidePanel = true)
@@ -2606,21 +2603,16 @@ class MainActivity : AppCompatActivity() {
                     bottomPill.bringToFront()
                     playerContainer.bringToFront()
                 }
-                musicModeView.translationY = 0f
-                musicModeView.scaleX = 1f
-                musicModeView.scaleY = 1f
+                musicModeView.translationY = 0f; musicModeView.scaleX = 1f; musicModeView.scaleY = 1f
                 musicModeView.animate()
                     .alpha(0f)
-                    .setDuration(165L)
-                    .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
-                    .withLayer()
+                    .setDuration(140L)
+                    .setInterpolator(DecelerateInterpolator(1.4f))
                     .withEndAction {
                         if (!isMusicMode) {
                             musicModeView.visibility = View.GONE
-                            musicModeView.alpha = 1f
-                            musicModeView.translationY = 0f
-                            musicModeView.scaleX = 1f
-                            musicModeView.scaleY = 1f
+                            musicModeView.alpha = 1f; musicModeView.translationY = 0f
+                            musicModeView.scaleX = 1f; musicModeView.scaleY = 1f
                             applyFullscreenCutout(inAnyFullscreen())
                             if (isPlayingLocalAudio) {
                                 playerContainer.visibility = View.GONE
@@ -2629,11 +2621,10 @@ class MainActivity : AppCompatActivity() {
                     }.start()
             } else {
                 musicModeView.visibility = View.GONE
-                musicModeView.alpha = 1f
-                musicModeView.translationY = 0f
-                musicModeView.scaleX = 1f
-                musicModeView.scaleY = 1f
+                musicModeView.alpha = 1f; musicModeView.translationY = 0f
+                musicModeView.scaleX = 1f; musicModeView.scaleY = 1f
                 applyFullscreenCutout(inAnyFullscreen())
+                if (isPlayingLocalAudio) playerContainer.visibility = View.GONE
             }
             if (!isPlayingLocalAudio && !isPopupMode && !isCurrentlyInPip()) {
                 updateWatchPanelLayout(hidePanel = isNativeFullscreen)
@@ -2851,7 +2842,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildPlayerUi() {
         playerContainer = PlayerHostLayout(this).apply {
             visibility = View.GONE; isClickable = true; isFocusable = true
-            setBackgroundColor(Color.BLACK); elevation = dp(24).toFloat()
+            setBackgroundColor(Color.BLACK); elevation = 0f
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
                     val r = if (isPopupMode && !isCurrentlyInPip()) dp(18).toFloat() else 0f
@@ -3548,7 +3539,7 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(16).toFloat()
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        musicModeView.elevation = dp(26).toFloat()
+        musicModeView.elevation = 0f
         playerContainer.addView(musicModeView)
         musicModeView.onMusicOverlayVisibilityChanged = { visible ->
             applyFullscreenCutout(inAnyFullscreen() && !visible)
@@ -4107,7 +4098,7 @@ class MainActivity : AppCompatActivity() {
 
         if (!isMusicMode) showPulseLoader(inShorts)
         playerContainer.visibility = View.VISIBLE
-        playerContainer.elevation = dp(24).toFloat()
+        playerContainer.elevation = 0f
         playerContainer.bringToFront()
         if (isMusicMode) musicModeView.bringToFront()
         waterRippleOverlay.bringToFront()
@@ -4155,6 +4146,8 @@ class MainActivity : AppCompatActivity() {
 
         val wasPlaying = PlayBridge.isPlaying
         isPopupMode = true
+        playerContainer.elevation = dp(18).toFloat()
+        playerContainer.elevation = dp(18).toFloat()
         playerContainer.clipToOutline = true
         isPopupDocked = false
         popupDockTab.visibility = View.GONE
@@ -4185,6 +4178,7 @@ class MainActivity : AppCompatActivity() {
     private fun expandFromPopup() {
         val fromY = if (isPopupDocked) popupDockTab.y else playerContainer.y
         isPopupMode = false
+        playerContainer.elevation = 0f
         playerContainer.clipToOutline = false
         isPopupDocked = false
         popupDockTab.visibility = View.GONE
