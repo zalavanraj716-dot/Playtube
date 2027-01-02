@@ -294,11 +294,9 @@ object WatchLaterSheet {
             )
         }
         root.addView(scroll)
-        root.translationY = dp(32).toFloat(); root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(2.0f)).start()
     }
 }
 
@@ -435,11 +433,9 @@ object MusicSpeedSheet {
             root.addView(row)
         }
 
-        root.translationY = dp(32).toFloat(); root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(2.0f)).start()
     }
 }
 
@@ -526,9 +522,7 @@ object BatchDownloadSheet {
             setTextColor(if (primary) Color.WHITE else accent)
             setPadding(dp(8), dp(10), dp(8), dp(10))
             background = if (primary) {
-                GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#0A84FF"), Color.parseColor("#5E5CE6"))).apply {
-                    cornerRadius = dp(14).toFloat()
-                }
+                OriginalButtonEngine.accentButton(dp(18).toFloat(), NeumorphStyle.accentColor(p.isDark), p.isDark)
             } else {
                 NeumorphStyle.raised(dp(14).toFloat(), p.isDark)
             }
@@ -544,10 +538,8 @@ object BatchDownloadSheet {
         btnRow.addView(bVid); btnRow.addView(bM4a); btnRow.addView(bMp3)
         root.addView(btnRow)
 
-        root.translationY = dp(32).toFloat(); root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(2.0f)).start()
     }
 }

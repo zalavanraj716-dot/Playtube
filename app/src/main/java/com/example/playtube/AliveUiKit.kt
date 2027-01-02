@@ -11,7 +11,11 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
 import android.graphics.Shader
+import android.os.Build
+import android.view.ViewTreeObserver
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.Gravity
@@ -384,8 +388,106 @@ class LiquidHeartView(ctx: Context) : View(ctx) {
     }
 }
 
+// 4A. Localized GPU Frosted-Glass Blur Container (blurs ONLY the exact tab/bar area behind itself!)
+open class GlassBlurLinearLayout(ctx: Context) : LinearLayout(ctx) {
+    private val blurDensity = ctx.resources.displayMetrics.density
+    private fun bdp(v: Float) = v * blurDensity
+
+    var blurRadiusDp: Float = 18f
+    var blurCornerDp: Float = 26f
+    var blurSourcesProvider: (() -> List<View>)? = null
+
+    private var blurNode: Any? = null
+    private var isCapturingBlur = false
+    private val blurClipPath = Path()
+    private val blurClipRect = RectF()
+    private val myLoc = IntArray(2)
+    private val srcLoc = IntArray(2)
+
+    private val scrollSyncListener = ViewTreeObserver.OnScrollChangedListener {
+        if (visibility == VISIBLE && isAttachedToWindow && width > 0 && height > 0) {
+            invalidate()
+        }
+    }
+
+    init {
+        setWillNotDraw(false)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        try { viewTreeObserver.addOnScrollChangedListener(scrollSyncListener) } catch (_: Throwable) {}
+    }
+
+    override fun onDetachedFromWindow() {
+        try { viewTreeObserver.removeOnScrollChangedListener(scrollSyncListener) } catch (_: Throwable) {}
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try { (blurNode as? RenderNode)?.discardDisplayList() } catch (_: Throwable) {}
+        }
+        super.onDetachedFromWindow()
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            canvas.isHardwareAccelerated &&
+            !isCapturingBlur &&
+            width > 2 && height > 2 &&
+            blurRadiusDp > 0.5f
+        ) {
+            val sources = blurSourcesProvider?.invoke()
+            if (!sources.isNullOrEmpty()) {
+                isCapturingBlur = true
+                try {
+                    val node = (blurNode as? RenderNode) ?: RenderNode("PTGlassTabBlur").also { blurNode = it }
+                    val w = width
+                    val h = height
+                    val rPx = bdp(blurRadiusDp).coerceIn(10f, 52f)
+                    node.setPosition(0, 0, w, h)
+                    node.setRenderEffect(RenderEffect.createBlurEffect(rPx, rPx, Shader.TileMode.CLAMP))
+
+                    getLocationInWindow(myLoc)
+                    var drewAny = false
+                    val rec = node.beginRecording(w, h)
+                    try {
+                        val dark = AppTheme.of(context).isDark
+                        rec.drawColor(if (dark) Color.parseColor("#0B1020") else Color.parseColor("#EDF1F9"))
+                        for (src in sources) {
+                            if (src === this || src.visibility != VISIBLE || src.width <= 0 || src.height <= 0) continue
+                            src.getLocationInWindow(srcLoc)
+                            val dx = (srcLoc[0] - myLoc[0]).toFloat()
+                            val dy = (srcLoc[1] - myLoc[1]).toFloat()
+                            if (dx >= w || dy >= h || dx + src.width <= 0f || dy + src.height <= 0f) continue
+                            val sc = rec.save()
+                            rec.translate(dx, dy)
+                            src.draw(rec)
+                            rec.restoreToCount(sc)
+                            drewAny = true
+                        }
+                    } finally {
+                        node.endRecording()
+                    }
+                    if (drewAny) {
+                        val cr = bdp(blurCornerDp).coerceAtMost(minOf(w, h) * 0.5f)
+                        blurClipRect.set(0f, 0f, w.toFloat(), h.toFloat())
+                        blurClipPath.reset()
+                        blurClipPath.addRoundRect(blurClipRect, cr, cr, Path.Direction.CW)
+                        val save = canvas.save()
+                        canvas.clipPath(blurClipPath)
+                        canvas.drawRenderNode(node)
+                        canvas.restoreToCount(save)
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    isCapturingBlur = false
+                }
+            }
+        }
+        super.draw(canvas)
+    }
+}
+
 // 4. Elastic Liquid-Glass Bottom Navigation Container (Leading edge stretches ahead, trailing edge catches up!)
-class ElasticLiquidNavContainer(ctx: Context) : LinearLayout(ctx) {
+class ElasticLiquidNavContainer(ctx: Context) : GlassBlurLinearLayout(ctx) {
     private val density = ctx.resources.displayMetrics.density
     private fun dpF(v: Float) = v * density
 
@@ -476,16 +578,16 @@ class ElasticLiquidNavContainer(ctx: Context) : LinearLayout(ctx) {
 
             // Clean single-rim matte capsule (no double halo artifact)
 
-            // Matte Neumorphic extruded active capsule
+            // True Translucent iOS Liquid Glass Active Capsule Lens
             lensPaint.shader = LinearGradient(
                 pillRect.left, pillRect.top, pillRect.right, pillRect.bottom,
-                if (isDarkTheme) intArrayOf(Color.parseColor("#2A3140"), Color.parseColor("#1C212C"))
-                else intArrayOf(Color.parseColor("#F7F9FD"), Color.parseColor("#E6ECFA")),
+                if (isDarkTheme) intArrayOf(Color.parseColor("#420A84FF"), Color.parseColor("#22FFFFFF"))
+                else intArrayOf(Color.parseColor("#C8FFFFFF"), Color.parseColor("#66DCEBFF")),
                 null,
                 Shader.TileMode.CLAMP
             )
             canvas.drawRoundRect(pillRect, rad, rad, lensPaint)
-            rimPaint.color = if (isDarkTheme) Color.parseColor("#448B92FF") else Color.parseColor("#555B63F6")
+            rimPaint.color = if (isDarkTheme) Color.parseColor("#6E64A8FF") else Color.parseColor("#88007AFF")
             canvas.drawRoundRect(pillRect, rad, rad, rimPaint)
         }
         super.dispatchDraw(canvas)
@@ -499,6 +601,8 @@ class SkeletonFeedView(ctx: Context) : View(ctx) {
 
     private var shimmerPhase = 0f
     private var shimmerShader: LinearGradient? = null
+    private var shimmerDarkCached: Boolean? = null
+    private var shimmerWidthCached: Float = -1f
     private val shimmerMatrix = Matrix()
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shimmerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -555,7 +659,9 @@ class SkeletonFeedView(ctx: Context) : View(ctx) {
         basePaint.color = if (p.isDark) Color.parseColor("#1D2234") else Color.parseColor("#E3E8F2")
         val hiCol = if (p.isDark) Color.parseColor("#35FFFFFF") else Color.parseColor("#B0FFFFFF")
 
-        if (shimmerShader == null) {
+        if (shimmerShader == null || shimmerDarkCached != p.isDark || shimmerWidthCached != w) {
+            shimmerDarkCached = p.isDark
+            shimmerWidthCached = w
             shimmerShader = LinearGradient(
                 0f, 0f, w * 0.55f, dpF(40f),
                 intArrayOf(Color.TRANSPARENT, hiCol, Color.TRANSPARENT),

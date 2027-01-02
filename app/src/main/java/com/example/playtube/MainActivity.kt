@@ -107,7 +107,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootContainer: FrameLayout
     private lateinit var nativeShell: FrameLayout
     private lateinit var browseHeaderBox: LinearLayout
-    private lateinit var topBar: LinearLayout
+    private lateinit var topBar: GlassBlurLinearLayout
     private lateinit var topTitle: TextView
     private lateinit var btnNowPlayingBg: ImageView
     private lateinit var btnExitSearch: ImageView
@@ -137,7 +137,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var skeletonFeedView: SkeletonFeedView
     private val watchDlProgressListener: () -> Unit = { updateWatchDownloadRing() }
     private lateinit var localMusicPanel: LocalMusicPanelView
-    private lateinit var localMiniBar: LinearLayout
+    private lateinit var localMiniBar: GlassBlurLinearLayout
     private lateinit var localMiniArt: ImageView
     private lateinit var localMiniTitle: TextView
     private lateinit var localMiniArtist: TextView
@@ -954,7 +954,7 @@ class MainActivity : AppCompatActivity() {
 
         swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            setColorSchemeColors(Color.parseColor("#0A84FF"), Color.parseColor("#FF375F"), Color.parseColor("#34C759"))
+            setColorSchemeColors(Color.parseColor("#0A84FF"), Color.parseColor("#5AC8FA"), Color.parseColor("#34C759"))
             setSlingshotDistance(dp(84))
             setDistanceToTriggerSync(dp(64))
         }
@@ -1052,7 +1052,10 @@ class MainActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
         }
 
-        topBar = LinearLayout(this).apply {
+        topBar = GlassBlurLinearLayout(this).apply {
+            blurCornerDp = 26f
+            blurRadiusDp = 18f
+            blurSourcesProvider = { listOf(swipeRefresh) }
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             elevation = dp(8).toFloat()
@@ -1234,7 +1237,10 @@ class MainActivity : AppCompatActivity() {
 
         // Elevated Shadowed Mini-Player Card with Live Progress Strip
 
-        localMiniBar = LinearLayout(this).apply {
+        localMiniBar = GlassBlurLinearLayout(this).apply {
+            blurCornerDp = 26f
+            blurRadiusDp = 18f
+            blurSourcesProvider = { listOf(swipeRefresh, localMusicPanel, downloadHubPanel) }
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
             elevation = dp(18).toFloat()
@@ -1331,6 +1337,9 @@ class MainActivity : AppCompatActivity() {
         nativeShell.addView(localMiniBar)
 
         bottomPill = ElasticLiquidNavContainer(this).apply {
+            blurCornerDp = 28f
+            blurRadiusDp = 18f
+            blurSourcesProvider = { listOf(swipeRefresh, localMusicPanel, downloadHubPanel) }
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             elevation = dp(16).toFloat()
@@ -1432,7 +1441,7 @@ class MainActivity : AppCompatActivity() {
         browseHeaderBox.setBackgroundColor(headerBg)
         topBar.background = PremiumGlass.rect(p.barTop, p.barBot, p.barStroke, dp(26).toFloat(), dp(1), p.isDark)
         topTitle.setTextColor(p.textPrimary)
-        btnNowPlayingBg.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#CCFF375F"), Color.parseColor("#CC5E5CE6"))).apply { shape = GradientDrawable.OVAL; setStroke(dp(1), Color.parseColor("#66FFFFFF")) }
+        btnNowPlayingBg.background = OriginalButtonEngine.accentOval(NeumorphStyle.accentColor(p.isDark), p.isDark)
         btnNowPlayingBg.setImageDrawable(UiIcons.musicNote(dp(18), Color.WHITE))
         btnExitSearch.background = NeumorphStyle.oval(p.isDark)
         PremiumGlass.apply3d(btnExitSearch, 3f, p.isDark)
@@ -1484,7 +1493,7 @@ class MainActivity : AppCompatActivity() {
         watchChannelView.setTextColor(p.textSecondary)
         watchDescView.setTextColor(p.textSecondary)
         watchUpNextLabel.setTextColor(p.textSecondary)
-        btnWatchQueue?.let { q -> q.setTextColor(p.textPrimary); q.background = PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(14).toFloat(), dp(1), p.isDark) }
+        btnWatchQueue?.let { q -> q.setTextColor(p.textPrimary); q.background = NeumorphStyle.raised(dp(20).toFloat(), p.isDark) }
         btnWatchSettings.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
         btnWatchSettings.setImageDrawable(AppIcons.settings(dp(17), p.textPrimary))
         btnWatchMinimize.background = PremiumGlass.oval(p.iconTop, p.iconBot, p.iconStroke, dp(1), p.isDark)
@@ -1877,7 +1886,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-private fun openSearchOverlay() {
+    private fun openSearchOverlay() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ::nativeShell.isInitialized) {
+            try {
+                val r = dp(7).toFloat().coerceIn(8f, 18f)
+                nativeShell.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP))
+            } catch (_: Throwable) {}
+        }
         searchOverlay.animate().cancel()
         searchOverlay.alpha = 0f; searchOverlay.translationY = dp(42).toFloat(); searchOverlay.scaleX = 0.94f; searchOverlay.scaleY = 0.94f
         searchOverlay.visibility = View.VISIBLE; searchOverlay.bringToFront()
@@ -1893,6 +1908,9 @@ private fun openSearchOverlay() {
     }
 
     private fun closeSearchOverlay() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ::nativeShell.isInitialized) {
+            try { nativeShell.setRenderEffect(null) } catch (_: Throwable) {}
+        }
         if (searchOverlay.visibility != View.VISIBLE) return
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(searchInput.windowToken, 0)
         searchOverlay.animate().cancel()
@@ -3776,7 +3794,6 @@ private fun openSearchOverlay() {
             nativeVideoControls.bringToFront()
             nativeVideoControls.showTemporarily()
         }
-        if (isPlayingLocalAudio) stopLocalAudioOnly()
         val inPipNow = isCurrentlyInPip()
         if (!inPipNow) closeSearchOverlay()
 
@@ -4174,10 +4191,6 @@ private fun openSearchOverlay() {
                 btnPopupPlayPause.setImageDrawable(AppIcons.play(dp(18)))
                 if (::nativeVideoControls.isInitialized) nativeVideoControls.updatePlayback(false, PlayBridge.positionMs, PlayBridge.durationMs)
                 playerWebView.evaluateJavascript("(function(){window.__ptExplicitPause=true;window.__ptShouldKeepPlaying=false;window.__ptTransitionLockUntil=0;var p=document.querySelector('#movie_player,.html5-video-player');if(p&&typeof p.pauseVideo==='function'){try{p.pauseVideo();}catch(e){}}var v=document.querySelector('video');if(v&&!v.paused)v.pause();})();", null)
-                if (isMusicMode) refreshMusicAndActionUi()
-            
-                if (isPlayingLocalAudio) { LocalAudioPlayer.pause(); if (::localMusicPanel.isInitialized) localMusicPanel.setPlaybackPlaying(false) }
-                if (::nativeVideoControls.isInitialized) nativeVideoControls.updatePlayback(false, PlayBridge.positionMs, PlayBridge.durationMs)
                 refreshMusicAndActionUi()
             }
             "NEXT" -> playNextSmart()
@@ -4737,8 +4750,6 @@ private fun openSearchOverlay() {
         isPlayingLocalAudio = false
         isLocalMiniHidden = false
         nativeSleepRunnable?.let { mainHandler.removeCallbacks(it) }
-        BlockedContentStore.onChanged = null
-        DownloadProgressBus.removeListener(watchDlProgressListener)
         LocalAudioPlayer.stop()
         PlayBridge.localArtwork = null
         localMusicPanel.setPlayingSongId(-1L)
@@ -4906,6 +4917,9 @@ private fun openSearchOverlay() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        BlockedContentStore.onChanged = null
+        DownloadProgressBus.removeListener(watchDlProgressListener)
         try { unregisterReceiver(pipActionReceiver) } catch (_: Throwable) {}
         try { unregisterReceiver(noisyAudioReceiver) } catch (_: Exception) {}
         orientationListener?.disable()

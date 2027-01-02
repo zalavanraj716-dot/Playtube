@@ -576,7 +576,6 @@ object InstagramShareSheet {
         }
         dialog.setOnDismissListener { onDismiss() }
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        root.animate().translationY(0f).alpha(1f).setDuration(210L).setInterpolator(DecelerateInterpolator(1.9f)).start()
     }
 }
 
@@ -688,13 +687,11 @@ object SmartVideoOptionsSheet {
             }
         }
 
-        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
         dialog.setOnDismissListener { onDismiss() }
         dialog.showSafe()
-        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
 
@@ -821,11 +818,9 @@ object PremiumQueueSheet {
         }
         root.addView(scroll)
 
-        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }

@@ -547,13 +547,11 @@ object MusicFoldersSheet {
         }
         root.addView(applyBtn)
 
-        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
         dialog.setOnDismissListener { onDismiss() }
         dialog.showSafe()
-        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
 
@@ -628,12 +626,10 @@ object LocalQueueSheet {
             )
         }
         root.addView(scroll)
-        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
         dialog.showSafe()
-        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
 
@@ -1729,12 +1725,10 @@ class LocalMusicPanelView(
             text = "Delete Song"; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#EF4444"))
         })
         root.addView(delRow)
-        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(context, dialog.window)
         NeumorphStyle.applyPopupBlur(context, dialog.window, bottomSheet = true)
         dialog.showSafe()
-        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 
     private fun queueSongNextInOrder(song: LocalSong) {
@@ -1874,12 +1868,12 @@ class LocalMusicPanelView(
         btnSpeedPill.text = MusicSpeedSheet.formatTag(MusicStatsStore.getSavedSpeed(context))
         btnSpeedPill.setTextColor(NeumorphStyle.accentColor(p.isDark))
         btnSpeedPill.background = NeumorphStyle.raised(dp(11).toFloat(), p.isDark)
-        btnFolders.background = FluidTransitions.borderlessBg(context)
-        btnFolders.elevation = 0f
-        btnFolders.setImageDrawable(UiIcons.folder(dp(20), p.textPrimary))
-        btnRefresh.background = FluidTransitions.borderlessBg(context)
-        btnRefresh.elevation = 0f
-        btnRefresh.setImageDrawable(ExtraIcons.refresh(dp(20), p.textPrimary))
+        btnFolders.background = NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnFolders, 3f, p.isDark)
+        btnFolders.setImageDrawable(UiIcons.folder(dp(18), p.textPrimary))
+        btnRefresh.background = NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnRefresh, 3f, p.isDark)
+        btnRefresh.setImageDrawable(ExtraIcons.refresh(dp(18), p.textPrimary))
 
         btnPlayAllPill.update(
             AppIcons.play(dp(14), Color.WHITE),
@@ -1900,10 +1894,10 @@ class LocalMusicPanelView(
         refreshChipStyles()
         emptyMsgTv.setTextColor(p.textSecondary)
         btnGrantPerm.update(
-            UiIcons.musicNote(dp(15), p.chipSelText),
+            UiIcons.musicNote(dp(15), Color.WHITE),
             "Allow Music Access",
-            p.chipSelText,
-            GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(p.chipSelBg) }
+            Color.WHITE,
+            OriginalButtonEngine.accentButton(dp(20).toFloat(), NeumorphStyle.accentColor(p.isDark), p.isDark)
         )
         adapter.setDark(p.isDark)
     }

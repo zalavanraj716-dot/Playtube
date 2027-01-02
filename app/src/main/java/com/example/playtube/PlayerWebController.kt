@@ -1204,9 +1204,9 @@ object VideoSettingsSheet {
         }
 
         fun chipBg(selected: Boolean): Drawable = if (selected) {
-            GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(p.chipSelBg) }
+            NeumorphStyle.chipSelected(dp(16).toFloat(), p.isDark)
         } else {
-            PremiumGlass.rect(p.chipTop, p.chipBot, p.chipStroke, dp(12).toFloat(), dp(1), p.isDark)
+            NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
         }
 
         fun makeTextChip(label: String, selected: Boolean, onClick: () -> Unit) = TextView(ctx).apply {
@@ -1310,13 +1310,11 @@ object VideoSettingsSheet {
 
         val scroll = ScrollView(ctx).apply {
             addView(root)
-            scaleX = 0.92f; scaleY = 0.92f; alpha = 0f
         }
         dialog.setContentView(scroll)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(185L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
 
@@ -1590,9 +1588,9 @@ object AudioOutputSheet {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(12), dp(10), dp(12), dp(10))
                     background = if (active) {
-                        GradientDrawable().apply { cornerRadius = dp(15).toFloat(); setColor(p.chipSelBg) }
+                        NeumorphStyle.chipSelected(dp(16).toFloat(), p.isDark)
                     } else {
-                        PremiumGlass.squircle(p.chipTop, p.chipBot, p.chipStroke, dp(15).toFloat(), dp(1), p.isDark)
+                        NeumorphStyle.raised(dp(16).toFloat(), p.isDark)
                     }
                     PremiumGlass.apply3d(this, if (active) 7f else 4f, p.isDark)
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
@@ -1664,12 +1662,10 @@ object AudioOutputSheet {
         val scroll = ScrollView(ctx).apply {
             clipChildren = false; clipToPadding = false
             addView(root)
-            scaleX = 0.92f; scaleY = 0.92f; alpha = 0f
         }
         dialog.setContentView(scroll)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }

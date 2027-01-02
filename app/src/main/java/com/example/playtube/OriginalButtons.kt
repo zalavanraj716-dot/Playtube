@@ -455,11 +455,25 @@ object OriginalButtonEngine {
             }
         }
 
+        private fun resolvedRadius(rect: RectF, requestedR: Float): Float {
+            val w = rect.width()
+            val h = rect.height()
+            val maxR = min(w, h) * 0.5f
+            if (isOval || maxR <= 0f) return maxR.coerceAtLeast(0f)
+            if (kind != SurfaceKind.INSET && kind != SurfaceKind.GLASS_SHEET && h <= dpF(56f) && w > h * 1.12f) {
+                return maxR
+            }
+            val floorR = if (kind == SurfaceKind.GLASS_SHEET && requestedR >= dpF(12f)) {
+                requestedR.coerceAtLeast(dpF(20f))
+            } else requestedR
+            return min(floorR, maxR).coerceAtLeast(0f)
+        }
+
         private fun drawShape(canvas: Canvas, rect: RectF, r: Float, paint: Paint) {
             if (isOval) {
                 canvas.drawOval(rect, paint)
             } else {
-                val safeR = min(r, min(rect.width(), rect.height()) * 0.5f).coerceAtLeast(0f)
+                val safeR = resolvedRadius(rect, r)
                 canvas.drawRoundRect(rect, safeR, safeR, paint)
             }
         }

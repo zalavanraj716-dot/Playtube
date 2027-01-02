@@ -114,7 +114,7 @@ class CircularDownloadButton(ctx: Context) : FrameLayout(ctx) {
             if (w > 0 && h > 0) {
                 sweep = SweepGradient(
                     w / 2f, h / 2f,
-                    intArrayOf(Color.parseColor("#FF4D6D"), Color.parseColor("#8B5CF6"), Color.parseColor("#38BDF8"), Color.parseColor("#FF4D6D")),
+                    intArrayOf(Color.parseColor("#5AC8FA"), Color.parseColor("#0A84FF"), Color.parseColor("#007AFF"), Color.parseColor("#5AC8FA")),
                     null
                 )
                 arcPaint.shader = sweep
@@ -127,7 +127,7 @@ class CircularDownloadButton(ctx: Context) : FrameLayout(ctx) {
             if (sweep == null) {
                 sweep = SweepGradient(
                     w / 2f, h / 2f,
-                    intArrayOf(Color.parseColor("#FF4D6D"), Color.parseColor("#8B5CF6"), Color.parseColor("#38BDF8"), Color.parseColor("#FF4D6D")),
+                    intArrayOf(Color.parseColor("#5AC8FA"), Color.parseColor("#0A84FF"), Color.parseColor("#007AFF"), Color.parseColor("#5AC8FA")),
                     null
                 )
                 arcPaint.shader = sweep
@@ -715,12 +715,10 @@ class DownloadHubPanelView(
         }
         row.addView(bCancel); row.addView(bDel)
         root.addView(row)
-        root.translationY = dp(32).toFloat(); root.alpha = 0f
         dlg.setContentView(root)
         UiIcons.applyDialogPosition(context, dlg.window)
         NeumorphStyle.applyPopupBlur(context, dlg.window, bottomSheet = true)
         dlg.showSafe()
-        root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(2.0f)).start()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
@@ -1171,7 +1169,9 @@ class DownloadHubPanelView(
         folderHeaderTv.setTextColor(p.textSecondary)
         btnFolderSort.setTextColor(NeumorphStyle.accentColor(p.isDark))
         btnFolderSort.background = NeumorphStyle.raised(dp(11).toFloat(), p.isDark)
-        btnRescan.setImageDrawable(ExtraIcons.refresh(dp(18), p.textPrimary))
+        btnRescan.background = NeumorphStyle.oval(p.isDark)
+        PremiumGlass.apply3d(btnRescan, 3f, p.isDark)
+        btnRescan.setImageDrawable(ExtraIcons.refresh(dp(17), p.textPrimary))
         urlInput.setTextColor(p.textPrimary)
         urlInput.setHintTextColor(p.textMuted)
         urlInput.background = NeumorphStyle.inset(dp(15).toFloat(), p.isDark)
@@ -1191,10 +1191,7 @@ class DownloadHubPanelView(
             UiIcons.download(dp(14), Color.WHITE),
             "Get Qualities",
             Color.WHITE,
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#0A84FF"), Color.parseColor("#5E5CE6"))
-            ).apply { cornerRadius = dp(14).toFloat() }
+            OriginalButtonEngine.accentButton(dp(18).toFloat(), NeumorphStyle.accentColor(p.isDark), p.isDark)
         )
         refreshDownloads()
         renderSavedFolderSection()

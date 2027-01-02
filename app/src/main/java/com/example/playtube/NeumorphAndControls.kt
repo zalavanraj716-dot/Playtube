@@ -105,6 +105,7 @@ object NeumorphStyle {
 
     private val popupBlurRefs = WeakHashMap<Activity, Int>()
     private const val TAG_POPUP_BLUR_HOOKED = 0x5074B101
+    private const val TAG_POPUP_IS_SHEET = 0x5074B102
 
     internal fun unwrapActivity(ctx: Context): Activity? {
         var c: Context? = ctx
@@ -115,57 +116,71 @@ object NeumorphStyle {
         return null
     }
 
+    // Dual-Zone iOS Liquid Glass Blur:
+    // - Zone 1 (Directly behind the popup/sheet): Strong hardware frosted blur clipped to rounded popup shape
+    // - Zone 2 (Surrounding background): Lighter, softer ambient blur
     fun applyPopupBlur(ctx: Context, win: Window?, bottomSheet: Boolean = false) {
         if (win == null) return
         val isDark = AppTheme.of(ctx).isDark
-        val winBlurPx = AppTheme.dp(ctx, 20).coerceIn(18, 34)
+        val innerBlurPx = AppTheme.dp(ctx, 26).coerceIn(38, 72)
+        val outerBlurPx = AppTheme.dp(ctx, 7).coerceIn(8, 18)
         try {
-            win.setBackgroundDrawableResource(android.R.color.transparent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                win.setBackgroundDrawable(GradientDrawable().apply {
+                    cornerRadius = AppTheme.dp(ctx, 26).toFloat()
+                    setColor(Color.parseColor("#01000000"))
+                })
+                win.setBackgroundBlurRadius(innerBlurPx)
+            } else {
+                win.setBackgroundDrawableResource(android.R.color.transparent)
+            }
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             val lp = win.attributes
-            lp.dimAmount = if (isDark) 0.20f else 0.08f
+            lp.dimAmount = if (isDark) 0.14f else 0.05f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                lp.blurBehindRadius = winBlurPx
+                lp.blurBehindRadius = outerBlurPx
             }
             win.attributes = lp
         } catch (_: Throwable) {}
 
         val decor = try { win.decorView } catch (_: Throwable) { null } ?: return
+        if (bottomSheet) decor.setTag(TAG_POPUP_IS_SHEET, true)
         if (decor.getTag(TAG_POPUP_BLUR_HOOKED) == true) return
         decor.setTag(TAG_POPUP_BLUR_HOOKED, true)
 
         fun playIosEntrance() {
             val target = win.findViewById<View>(android.R.id.content) ?: decor
-            val isSheet = bottomSheet || (((win.attributes?.gravity ?: 0) and Gravity.BOTTOM) == Gravity.BOTTOM)
+            val isSheet = (decor.getTag(TAG_POPUP_IS_SHEET) == true) ||
+                bottomSheet ||
+                (((win.attributes?.gravity ?: 0) and Gravity.BOTTOM) == Gravity.BOTTOM)
             target.animate().cancel()
             target.alpha = 0f
             if (isSheet) {
-                target.translationY = AppTheme.dp(ctx, 32).toFloat()
-                target.scaleX = 0.98f
-                target.scaleY = 0.98f
+                target.translationY = AppTheme.dp(ctx, 28).toFloat()
+                target.scaleX = 0.975f
+                target.scaleY = 0.975f
                 target.animate()
                     .alpha(1f)
                     .translationY(0f)
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(250L)
+                    .setDuration(240L)
                     .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
                     .start()
             } else {
-                target.scaleX = 0.91f
-                target.scaleY = 0.91f
+                target.scaleX = 0.92f
+                target.scaleY = 0.92f
                 target.animate()
                     .alpha(1f)
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(220L)
-                    .setInterpolator(OvershootInterpolator(0.75f))
+                    .setDuration(210L)
+                    .setInterpolator(OvershootInterpolator(0.70f))
                     .start()
             }
         }
 
-        // Smooth 60fps iOS frosted GPU RenderEffect blur on underlying Activity screen (Android 12+)
         val act = unwrapActivity(ctx)
         val isShareOverlay = act != null && act.javaClass.simpleName == "ShareDownloadActivity"
         val content = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && act != null && !isShareOverlay) {
@@ -179,7 +194,7 @@ object NeumorphStyle {
             val cnt = (popupBlurRefs[act] ?: 0) + 1
             popupBlurRefs[act] = cnt
             if (cnt == 1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val r = AppTheme.dp(ctx, 13).toFloat().coerceIn(14f, 26f)
+                val r = AppTheme.dp(ctx, 5).toFloat().coerceIn(6f, 12f)
                 try {
                     content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
                 } catch (_: Throwable) {}
@@ -586,15 +601,10 @@ class NativeVideoControlsOverlay(
             gravity = Gravity.CENTER
             layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         }
-        fun makeCircleBg(alphaHex: String = "#8A141924", strokeHex: String = "#28FFFFFF") = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.parseColor(alphaHex))
-            setStroke(dp(1), Color.parseColor(strokeHex))
-        }
         btnPrev = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(UiIcons.skipPrev(dp(22), Color.WHITE))
-            background = makeCircleBg()
+            background = OriginalButtonEngine.overlayCircle(false)
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(28) }
             AppTheme.attachBounce(this)
             setOnClickListener {
@@ -606,7 +616,7 @@ class NativeVideoControlsOverlay(
         btnPlayPause = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(AppIcons.pause(dp(28)))
-            background = makeCircleBg("#C8181E2C", "#42FFFFFF")
+            background = OriginalButtonEngine.overlayCircle(true, NeumorphStyle.accentColor(true))
             layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
             AppTheme.attachBounce(this)
             setOnClickListener {
@@ -621,7 +631,7 @@ class NativeVideoControlsOverlay(
         btnNext = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(UiIcons.skipNext(dp(22), Color.WHITE))
-            background = makeCircleBg()
+            background = OriginalButtonEngine.overlayCircle(false)
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(28) }
             AppTheme.attachBounce(this)
             setOnClickListener {
@@ -659,11 +669,7 @@ class NativeVideoControlsOverlay(
         btnFull = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(UiIcons.fullscreen(dp(17), Color.WHITE))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#44141924"))
-                setStroke(dp(1), Color.parseColor("#24FFFFFF"))
-            }
+            background = OriginalButtonEngine.overlayCircle(false)
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             AppTheme.attachBounce(this)
             setOnClickListener {

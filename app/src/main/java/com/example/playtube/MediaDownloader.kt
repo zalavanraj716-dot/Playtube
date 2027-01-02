@@ -1972,14 +1972,12 @@ object DownloadSheet {
             renderTabOptions()
         }
 
-        root.translationY = dp(42).toFloat(); root.alpha = 0f
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         NeumorphStyle.applyPopupBlur(ctx, dialog.window, bottomSheet = true)
         dialog.setOnDismissListener { onDismiss() }
         dialog.showSafe()
         root.requestFocus()
-        root.animate().translationY(0f).alpha(1f).setDuration(235L).setInterpolator(DecelerateInterpolator(2.0f)).start()
         return dialog
     }
 }

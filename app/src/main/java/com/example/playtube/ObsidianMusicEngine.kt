@@ -929,7 +929,7 @@ class ObsidianLyricsView(
         val res = currentResult ?: return
         val activeBg = GradientDrawable().apply {
             cornerRadius = dp(14).toFloat()
-            setColor(if (p.isDark) Color.parseColor("#24FFFFFF") else Color.parseColor("#186366F1"))
+            setColor(if (p.isDark) Color.parseColor("#26FFFFFF") else NeumorphStyle.accentTintBg(false))
         }
         lineViews.forEachIndexed { idx, tv ->
             val isAct = res.synced && idx == activeIndex

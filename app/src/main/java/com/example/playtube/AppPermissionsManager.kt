@@ -265,21 +265,16 @@ object AppPermissionsManager {
             text = actionLabel; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
             gravity = Gravity.CENTER; minimumHeight = dp(44)
             setPadding(dp(14), dp(11), dp(14), dp(11))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#0A84FF"), Color.parseColor("#5E5CE6"))
-            ).apply { cornerRadius = dp(16).toFloat() }
+            background = OriginalButtonEngine.accentButton(dp(20).toFloat(), NeumorphStyle.accentColor(p.isDark), p.isDark)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f)
             AppTheme.attachBounce(this)
             setOnClickListener { dlg.dismiss(); onAllow() }
         }
         row.addView(btnLater); row.addView(btnAllow)
         root.addView(row)
-        root.translationY = dp(32).toFloat(); root.alpha = 0f
         dlg.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dlg.window)
         dlg.setOnDismissListener { onDismiss() }
         dlg.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(2.0f)).start()
     }
 }

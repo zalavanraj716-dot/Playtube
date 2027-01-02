@@ -1490,13 +1490,11 @@ object SoundEffectsEngine {
         val scroll = ScrollView(ctx).apply {
             clipChildren = false; clipToPadding = false
             addView(root)
-            scaleX = 0.92f; scaleY = 0.92f; alpha = 0f
         }
         dialog.setContentView(scroll)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
 
@@ -1640,13 +1638,11 @@ object FavoritesSheet {
             )
         }
         root.addView(listScroll)
-        root.scaleX = 0.92f; root.scaleY = 0.92f; root.alpha = 0f
 
         dialog.setContentView(root)
         UiIcons.applyDialogPosition(ctx, dialog.window)
         dialog.setOnDismissListener { onDismiss() }
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        root.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190L).setInterpolator(DecelerateInterpolator(1.7f)).start()
     }
 }
 
@@ -1674,9 +1670,9 @@ class SpectrumVisualizerView(ctx: Context) : View(ctx) {
     private val speeds = FloatArray(barCount) { i -> 2.4f + (i % 5) * 0.55f }
 
     private val currentColors = intArrayOf(
-        Color.parseColor("#FF5C8A"),
-        Color.parseColor("#8B5CF6"),
-        Color.parseColor("#38BDF8")
+        Color.parseColor("#5AC8FA"),
+        Color.parseColor("#0A84FF"),
+        Color.parseColor("#007AFF")
     )
     private val targetColors = currentColors.copyOf()
     private var shader: LinearGradient? = null
@@ -2319,11 +2315,7 @@ class MusicModeView(
         modeToastPill = TextView(ctx).apply {
             textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
             setPadding(dp(16), dp(7), dp(16), dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.parseColor("#CC141826"))
-                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
-            }
+            background = OriginalButtonEngine.overlayPill(NeumorphStyle.accentColor(true), highlighted = false)
             visibility = View.GONE
             alpha = 0f
             elevation = dp(14).toFloat()

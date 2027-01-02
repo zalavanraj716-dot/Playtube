@@ -762,10 +762,7 @@ object QueueSheet {
             setPadding(dp(16), dp(14), dp(16), dp(22))
             background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(28).toFloat(), dp(1), p.isDark)
         }
-        root.addView(View(ctx).apply {
-            background = GradientDrawable().apply { cornerRadius = dp(4).toFloat(); setColor(p.textMuted) }
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12) }
-        })
+        root.addView(NeumorphStyle.makePopupHandle(ctx))
 
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -781,7 +778,7 @@ object QueueSheet {
                 text = "Clear"; textSize = 13f; setTypeface(null, Typeface.BOLD)
                 setTextColor(if (p.isDark) Color.parseColor("#FF7A7A") else Color.parseColor("#CC1F2F"))
                 setPadding(dp(14), dp(7), dp(14), dp(7))
-                background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(if (p.isDark) Color.parseColor("#2E1A20") else Color.parseColor("#1CE62235")) }
+                background = GradientDrawable().apply { cornerRadius = dp(99).toFloat(); setColor(if (p.isDark) Color.parseColor("#2E1A20") else Color.parseColor("#1CE62235")) }
                 AppTheme.attachBounce(this)
                 setOnClickListener { onClearAll(); dialog.dismiss() }
             })
@@ -934,13 +931,11 @@ object QueueSheet {
             root.addView(recycler)
         }
 
-        root.translationY = dp(40).toFloat(); root.alpha = 0f
         dialog.setContentView(root)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             UiIcons.applyDialogPosition(ctx, this)
         }
         dialog.also { NeumorphStyle.applyPopupBlur(it.context, it.window, bottomSheet = true) }.showSafe()
-        root.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.6f)).withLayer().start()
     }
 }
