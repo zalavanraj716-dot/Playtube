@@ -122,6 +122,62 @@ class PremiumThickSlider(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val pad = dpF(16f)
+        val span = (width - pad * 2f).coerceAtLeast(1f)
+        val frac = ((event.x - pad) / span).coerceIn(0f, 1f)
+        val newVal = (frac * maxValue).toInt().coerceIn(0, maxValue)
+        val now = SystemClock.uptimeMillis()
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                dragging = true
+                lastTouchX = event.x
+                lastTouchMs = now
+                targetTilt = 0f
+                if (newVal != progress) {
+                    progress = newVal
+                    onValueChanged?.invoke(progress, true)
+                }
+                postInvalidateOnAnimation()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (dragging) {
+                    val dt = (now - lastTouchMs).coerceAtLeast(8L)
+                    val vx = (event.x - lastTouchX) / (dt / 1000f)
+                    targetTilt = (vx * 0.015f).coerceIn(-24f, 24f)
+                    lastTouchX = event.x
+                    lastTouchMs = now
+                    if (newVal != progress) {
+                        progress = newVal
+                        onValueChanged?.invoke(progress, true)
+                    }
+                    postInvalidateOnAnimation()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                targetTilt = 0f
+                parent?.requestDisallowInterceptTouchEvent(false)
+                postInvalidateOnAnimation()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        // Smooth velocity-tilt & bubble spring physics
+        val tgtScale = if (dragging) 1f else 0f
+        bubbleScale += (tgtScale - bubbleScale) * 0.28f
+        currentTilt += (targetTilt - currentTilt) * 0.24f
+        if (dragging) targetTilt *= 0.82f
+
+        val pad = dpF(16f)
         val left = pad; val right = (w - pad).coerceAtLeast(left + 1f); val cy = h / 2f
         val trackH = dpF(8.0f); val trackR = trackH / 2f
         val frac = if (maxValue > 0) (progress.toFloat() / maxValue.toFloat()).coerceIn(0f, 1f) else 0f
