@@ -1860,7 +1860,7 @@ class LocalMusicPanelView(
     fun applyTheme() {
         refreshSubTabUi()
         val p = AppTheme.of(context)
-        setBackgroundColor(p.bg)
+        background = AppTheme.backdrop(p.isDark)
         heroCard.background = NeumorphStyle.raised(dp(22).toFloat(), p.isDark)
         titleTv.setTextColor(p.textPrimary)
         countTv.setTextColor(p.textSecondary)

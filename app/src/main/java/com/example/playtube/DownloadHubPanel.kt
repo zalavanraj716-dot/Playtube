@@ -1156,7 +1156,7 @@ class DownloadHubPanelView(
 
     fun applyTheme() {
         val p = AppTheme.of(context)
-        setBackgroundColor(p.bg)
+        background = AppTheme.backdrop(p.isDark)
         heroCard.background = NeumorphStyle.raised(dp(22).toFloat(), p.isDark)
         PremiumGlass.apply3d(heroCard, 5f, p.isDark)
         titleTv.setTextColor(p.textPrimary)

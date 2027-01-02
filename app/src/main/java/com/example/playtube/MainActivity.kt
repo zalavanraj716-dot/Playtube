@@ -212,6 +212,8 @@ class MainActivity : AppCompatActivity() {
     private var fsEnteredByManual = false
     private var sawPhysicalLandInManualFs = false
     private var browseBarsVisible = true
+    private var sysTopInset = 0
+    private var sysBotInset = 0
 
     private var isMusicMode = false
     private var returnToMusicOnExpand = false
@@ -373,6 +375,22 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppPrefs.syncGlassCache(this)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+        }
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
         isAutoPlayEnabled = MusicPrefs.isAutoPlayEnabled(this)
         SoundEffectsEngine.init(this)
@@ -418,6 +436,15 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
         setupOrientationSensor()
         setContentView(rootContainer)
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, insets ->
+            val sb = insets.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout())
+            val nb = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            if (sb.top > 0) sysTopInset = sb.top
+            if (nb.bottom >= 0 && !inAnyFullscreen() && !isCurrentlyInPip()) sysBotInset = nb.bottom
+            applySystemBarInsets()
+            insets
+        }
+        ViewCompat.requestApplyInsets(rootContainer)
 
         rootContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             if (!isCurrentlyInPip() && isPlayerVisible) {
@@ -1424,12 +1451,12 @@ class MainActivity : AppCompatActivity() {
     private fun applyTheme() {
         val p = AppTheme.of(this)
         if (!inAnyFullscreen() && !isCurrentlyInPip()) {
-            val musicEdge = isMusicMode && !isHiddenBgAudio && !isPopupMode &&
-                ::musicModeView.isInitialized && musicModeView.visibility == View.VISIBLE
-            window.statusBarColor = if (musicEdge) Color.TRANSPARENT else p.bg
-            window.navigationBarColor = if (musicEdge) Color.TRANSPARENT else p.bg
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+            val inPortWatch = isPlayerVisible && !isPopupMode && !isMusicMode && !isHiddenBgAudio && !isLandscapeNow() &&
+                ::playerWebView.isInitialized && !playerWebView.url.orEmpty().contains("/shorts/")
             WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightStatusBars = !p.isDark
+                isAppearanceLightStatusBars = if (inPortWatch) false else !p.isDark
                 isAppearanceLightNavigationBars = !p.isDark
             }
         }
@@ -2322,11 +2349,12 @@ class MainActivity : AppCompatActivity() {
             targetW = ViewGroup.LayoutParams.MATCH_PARENT
             targetH = portraitVideoHeight()
         }
-        if (lp.width != targetW || lp.height != targetH || lp.leftMargin != 0 || lp.topMargin != 0) {
+        val topM = watchTopInset()
+        if (lp.width != targetW || lp.height != targetH || lp.leftMargin != 0 || lp.topMargin != topM) {
             lp.width = targetW
             lp.height = targetH
             lp.leftMargin = 0
-            lp.topMargin = 0
+            lp.topMargin = topM
             lp.gravity = Gravity.TOP or Gravity.START
             nativeVideoControls.layoutParams = lp
         }
@@ -2354,7 +2382,7 @@ class MainActivity : AppCompatActivity() {
                 watchDetailsPanel.layoutParams = lp
             }
         } else {
-            val topM = portraitVideoHeight()
+            val topM = watchTopInset() + portraitVideoHeight()
             if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT || lp.height != ViewGroup.LayoutParams.MATCH_PARENT || lp.leftMargin != 0 || lp.topMargin != topM) {
                 lp.width = ViewGroup.LayoutParams.MATCH_PARENT
                 lp.height = ViewGroup.LayoutParams.MATCH_PARENT
@@ -2364,6 +2392,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         watchDetailsPanel.visibility = View.VISIBLE
+        syncPlayerWebTopInset()
         syncNativeVideoControlsLayout()
     }
 
@@ -2730,8 +2759,10 @@ class MainActivity : AppCompatActivity() {
             else -> {
                 lp.width = ViewGroup.LayoutParams.MATCH_PARENT
                 lp.height = portraitVideoHeight()
+                lp.topMargin = watchTopInset()
             }
         }
+        if (isCurrentlyInPip() || isNativeFullscreen || inShorts || isLandscapeNow()) lp.topMargin = 0
         playerPulseLoader.layoutParams = lp
         playerPulseLoader.animate().cancel()
         playerPulseLoader.alpha = 1f
@@ -3907,7 +3938,7 @@ class MainActivity : AppCompatActivity() {
         playerWebView.visibility = View.VISIBLE
         playerWebView.pivotX = 0f; playerWebView.pivotY = 0f
         playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
-        playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { topMargin = watchTopInset() }
         playerContainer.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         playerContainer.invalidateOutline()
         updateWatchPanelLayout(hidePanel = inShorts || isMusicMode)
@@ -4004,7 +4035,7 @@ class MainActivity : AppCompatActivity() {
         playerWebView.visibility = View.VISIBLE
         playerWebView.pivotX = 0f; playerWebView.pivotY = 0f
         playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
-        playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        playerWebView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { topMargin = if (returnToMusicOnExpand || inShorts) 0 else watchTopInset() }
 
         playerContainer.animate().cancel()
         playerContainer.visibility = View.VISIBLE
@@ -4420,32 +4451,89 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
+    private fun watchTopInset(): Int {
+        val inShorts = ::playerWebView.isInitialized && playerWebView.url.orEmpty().contains("/shorts/")
+        return if (isPlayerVisible && !isPopupMode && !isMusicMode && !inAnyFullscreen() && !isCurrentlyInPip() && !isLandscapeNow() && !inShorts) sysTopInset else 0
+    }
+
+    private fun syncPlayerWebTopInset() {
+        if (!::playerWebView.isInitialized || isPopupMode) return
+        val wantTop = watchTopInset()
+        val lp = (playerWebView.layoutParams as? FrameLayout.LayoutParams)
+            ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        if (lp.topMargin != wantTop) {
+            lp.topMargin = wantTop
+            playerWebView.layoutParams = lp
+        }
+    }
+
+    private fun applySystemBarInsets() {
+        if (::browseHeaderBox.isInitialized && browseHeaderBox.paddingTop != sysTopInset) {
+            browseHeaderBox.setPadding(0, sysTopInset, 0, 0)
+            if (!isLandscapeNow()) {
+                browseHeaderBox.post {
+                    val h = if (browseHeaderBox.height > 0) browseHeaderBox.height else (dp(120) + sysTopInset)
+                    feedRecycler.setPadding(0, h, 0, dp(74) + sysBotInset)
+                    feedShimmer.setPadding(0, h, 0, 0)
+                    swipeRefresh.setProgressViewOffset(true, h + dp(4), h + dp(66))
+                }
+            }
+        }
+        if (::localMusicPanel.isInitialized && localMusicPanel.paddingTop != sysTopInset) {
+            localMusicPanel.setPadding(0, sysTopInset, 0, 0)
+        }
+        if (::downloadHubPanel.isInitialized && downloadHubPanel.paddingTop != sysTopInset) {
+            downloadHubPanel.setPadding(0, sysTopInset, 0, 0)
+        }
+        if (::searchOverlay.isInitialized && (searchOverlay.paddingTop != sysTopInset || searchOverlay.paddingBottom != sysBotInset)) {
+            searchOverlay.setPadding(0, sysTopInset, 0, sysBotInset)
+        }
+        if (::bottomPill.isInitialized) {
+            (bottomPill.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                val wantB = dp(8) + sysBotInset
+                if (lp.bottomMargin != wantB) { lp.bottomMargin = wantB; bottomPill.layoutParams = lp }
+            }
+        }
+        if (::localMiniBar.isInitialized) {
+            (localMiniBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                val wantB = dp(64) + sysBotInset
+                if (lp.bottomMargin != wantB) { lp.bottomMargin = wantB; localMiniBar.layoutParams = lp }
+            }
+        }
+        if (::localMiniShadow.isInitialized) {
+            (localMiniShadow.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                val wantH = dp(138) + sysBotInset
+                if (lp.height != wantH) { lp.height = wantH; localMiniShadow.layoutParams = lp }
+            }
+        }
+        if (::watchDetailsPanel.isInitialized && isPlayerVisible && !isPopupMode && !isMusicMode && !inAnyFullscreen()) {
+            updateWatchPanelLayout(hidePanel = playerWebView.url.orEmpty().contains("/shorts/"))
+        } else {
+            syncPlayerWebTopInset()
+        }
+    }
+
+    // Permanent Edge-to-Edge across ALL modes -> zero camera-cutout white strip & zero window-resize shrink on Music Mode Back!
     private fun applyFullscreenCutout(enable: Boolean) {
-        val musicEdgeToEdge = !enable && isMusicMode && !isHiddenBgAudio && !isPopupMode &&
-            !isCurrentlyInPip() && ::musicModeView.isInitialized && musicModeView.visibility == View.VISIBLE
-        val edgeToEdge = enable || musicEdgeToEdge
-        WindowCompat.setDecorFitsSystemWindows(window, !edgeToEdge)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = if (edgeToEdge) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                } else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
             }
+        }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
         }
         val isDark = AppPrefs.isDarkMode(this)
-        if (musicEdgeToEdge) {
-            window.statusBarColor = Color.TRANSPARENT
-            window.navigationBarColor = Color.TRANSPARENT
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                window.isStatusBarContrastEnforced = false
-                window.isNavigationBarContrastEnforced = false
-            }
-        } else if (!enable) {
-            val p = AppTheme.of(this)
-            window.statusBarColor = p.bg
-            window.navigationBarColor = p.bg
-        }
+        val inPortWatch = !enable && isPlayerVisible && !isPopupMode && !isMusicMode && !isHiddenBgAudio && !isLandscapeNow() &&
+            ::playerWebView.isInitialized && !playerWebView.url.orEmpty().contains("/shorts/")
         WindowCompat.getInsetsController(window, window.decorView).apply {
             if (enable) {
                 isAppearanceLightStatusBars = false
@@ -4453,12 +4541,13 @@ class MainActivity : AppCompatActivity() {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 hide(WindowInsetsCompat.Type.systemBars())
             } else {
-                isAppearanceLightStatusBars = !isDark
+                isAppearanceLightStatusBars = if (inPortWatch) false else !isDark
                 isAppearanceLightNavigationBars = !isDark
                 show(WindowInsetsCompat.Type.systemBars())
             }
         }
-        if (musicEdgeToEdge && ::musicModeView.isInitialized) {
+        syncPlayerWebTopInset()
+        if (isMusicMode && ::musicModeView.isInitialized) {
             ViewCompat.requestApplyInsets(musicModeView)
         }
     }

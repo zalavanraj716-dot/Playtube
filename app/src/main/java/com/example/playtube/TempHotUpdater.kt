@@ -591,10 +591,18 @@ object TempHotUpdater {
                 val m = res.manifest
                 when {
                     m == null -> {
-                        uiState = UiState.ERROR
-                        hdrSub.text = "Connection issue"
-                        statusTitle.text = "Could not check update"
-                        statusDesc.text = res.error ?: "Please check your internet and tap Retry."
+                        val offlineApk = DeltaApkUpdater.getAnyReadyApkOffline(ctx)
+                        if (offlineApk != null) {
+                            uiState = UiState.READY
+                            hdrSub.text = "Saved offline on device"
+                            statusTitle.text = "Downloaded & Ready ✓"
+                            statusDesc.text = "Offline mode: Tap 'Install Now' — no internet or re-download needed!"
+                        } else {
+                            uiState = UiState.ERROR
+                            hdrSub.text = "Connection issue"
+                            statusTitle.text = "Could not check update"
+                            statusDesc.text = res.error ?: "Please check your internet and tap Retry."
+                        }
                     }
                     !res.hasUpdate -> {
                         uiState = UiState.UP_TO_DATE
@@ -607,6 +615,15 @@ object TempHotUpdater {
                         hdrSub.text = "Build #${m.buildNumber} • Saved on device"
                         statusTitle.text = "Downloaded & Ready ✓"
                         statusDesc.text = "Already downloaded. Tap 'Install Now' — no re-download needed."
+                    }
+                    res.partial != null -> {
+                        val pt = res.partial
+                        forceFullApk = !pt.useDelta
+                        uiState = UiState.PAUSED
+                        progBar.progress = pt.percent
+                        hdrSub.text = "Build #${m.buildNumber} • Saved ${DeltaApkUpdater.formatSize(pt.downloadedBytes)}"
+                        statusTitle.text = "Resume Saved Download (${pt.percent}%)"
+                        statusDesc.text = "${DeltaApkUpdater.formatSize(pt.downloadedBytes)} / ${DeltaApkUpdater.formatSize(pt.totalBytes)} saved — Tap Resume to continue without restarting."
                     }
                     else -> {
                         uiState = UiState.AVAILABLE
@@ -662,8 +679,8 @@ object TempHotUpdater {
                         statusTitle.text = "Update Available (Build #${m.buildNumber})"
                         statusDesc.text = "Download cancelled. Tap Update Now to start again."
                         renderButtons()
-                    } else if (useDelta && !forceFullApk) {
-                        // Seamless automatic fallback to Full APK if delta couldn't stitch
+                    } else if (useDelta && !forceFullApk && err != null && (err.contains("Local library", true) || err.contains("delta", true) || err.contains("SHA-256", true))) {
+                        // Fallback to Full APK ONLY if delta couldn't patch, never on network disconnect!
                         forceFullApk = true
                         startOrResumeDownload()
                     } else {
@@ -680,8 +697,12 @@ object TempHotUpdater {
             when (uiState) {
                 UiState.READY -> {
                     val m = latestCheck?.manifest
+                    val offlineApk = DeltaApkUpdater.getAnyReadyApkOffline(ctx)
                     if (m != null && DeltaApkUpdater.installReadyApk(ctx, m)) {
                         statusDesc.text = "Opening Android installer... (already downloaded)"
+                    } else if (offlineApk != null) {
+                        DeltaApkUpdater.installApkFile(ctx, offlineApk)
+                        statusDesc.text = "Opening Android installer (saved offline)..."
                     } else {
                         startOrResumeDownload()
                     }

@@ -48,6 +48,13 @@ data class DeltaReleaseManifest(
     val libRefs: List<DeltaLibRef>
 )
 
+data class PartialOtaState(
+    val downloadedBytes: Long,
+    val totalBytes: Long,
+    val percent: Int,
+    val useDelta: Boolean
+)
+
 data class DeltaCheckResult(
     val manifest: DeltaReleaseManifest?,
     val hasUpdate: Boolean,
@@ -55,7 +62,8 @@ data class DeltaCheckResult(
     val installedSha256: String,
     val error: String? = null,
     val mismatchReason: String? = null,
-    val isDownloadedReady: Boolean = false
+    val isDownloadedReady: Boolean = false,
+    val partial: PartialOtaState? = null
 )
 
 // True Byte-Exact Delta APK Updater with Real Pause / Resume (HTTP Range) & Cancel
@@ -87,6 +95,36 @@ object DeltaApkUpdater {
         disconnectActiveAsync()
     }
 
+    private fun persistentOtaDir(appCtx: Context): File = File(appCtx.filesDir, "ota").apply { mkdirs() }
+
+    fun getAnyReadyApkOffline(ctx: Context): File? {
+        return try {
+            val otaDir = persistentOtaDir(ctx.applicationContext)
+            val apk = File(otaDir, "PlayTube_Update.apk")
+            val readyFile = File(otaDir, "ota_ready_sha.txt")
+            if (apk.exists() && apk.length() > 4096L && readyFile.exists()) apk else null
+        } catch (_: Throwable) { null }
+    }
+
+    fun getPartialProgress(ctx: Context, manifest: DeltaReleaseManifest): PartialOtaState? {
+        return try {
+            val otaDir = persistentOtaDir(ctx.applicationContext)
+            val stateFile = File(otaDir, "ota_state.txt")
+            if (!stateFile.exists()) return null
+            val raw = stateFile.readText().trim()
+            val parts = raw.split("|")
+            if (parts.size < 2 || !parts[0].equals(manifest.targetSha256, ignoreCase = true)) return null
+            val wasDelta = parts[1].equals("true", ignoreCase = true)
+            val f = File(otaDir, if (wasDelta) "delta.ptd.gz" else "PlayTube_Update.apk")
+            if (!f.exists() || f.length() <= 0L) return null
+            val dl = f.length()
+            val tot = if (wasDelta) manifest.deltaSize else manifest.fullApkSize
+            val maxP = if (wasDelta) 74 else 96
+            val pct = if (tot > 0L) ((dl * maxP.toLong()) / tot).toInt().coerceIn(2, maxP) else 10
+            PartialOtaState(dl, tot, pct, wasDelta)
+        } catch (_: Throwable) { null }
+    }
+
     fun cancelDownload(ctx: Context) {
         cancelRequested = true
         pauseRequested = false
@@ -94,13 +132,7 @@ object DeltaApkUpdater {
         disconnectActiveAsync()
         val appCtx = ctx.applicationContext
         exec.execute {
-            try {
-                val otaDir = File(appCtx.cacheDir, "ota")
-                File(otaDir, "PlayTube_Update.apk").delete()
-                File(otaDir, "delta.ptd.gz").delete()
-                File(otaDir, "ota_state.txt").delete()
-                File(otaDir, "ota_ready_sha.txt").delete()
-            } catch (_: Throwable) {}
+            clearOtaCache(appCtx)
         }
     }
 
@@ -164,7 +196,7 @@ object DeltaApkUpdater {
 
     fun getReadyApk(ctx: Context, manifest: DeltaReleaseManifest): File? {
         return try {
-            val otaDir = File(ctx.applicationContext.cacheDir, "ota")
+            val otaDir = persistentOtaDir(ctx.applicationContext)
             val apk = File(otaDir, "PlayTube_Update.apk")
             val readyFile = File(otaDir, "ota_ready_sha.txt")
             if (!apk.exists() || apk.length() <= 4096L || !readyFile.exists()) return null
@@ -185,11 +217,12 @@ object DeltaApkUpdater {
 
     private fun clearOtaCache(appCtx: Context) {
         try {
-            val otaDir = File(appCtx.cacheDir, "ota")
-            File(otaDir, "PlayTube_Update.apk").delete()
-            File(otaDir, "delta.ptd.gz").delete()
-            File(otaDir, "ota_state.txt").delete()
-            File(otaDir, "ota_ready_sha.txt").delete()
+            listOf(File(appCtx.filesDir, "ota"), File(appCtx.cacheDir, "ota")).forEach { dir ->
+                File(dir, "PlayTube_Update.apk").delete()
+                File(dir, "delta.ptd.gz").delete()
+                File(dir, "ota_state.txt").delete()
+                File(dir, "ota_ready_sha.txt").delete()
+            }
         } catch (_: Throwable) {}
     }
 
@@ -359,7 +392,8 @@ object DeltaApkUpdater {
                     mismatchReason == null
                 } else false
 
-                mainHandler.post { onResult(DeltaCheckResult(manifest, hasUpdate, canDelta, installedSha, null, mismatchReason, isReady)) }
+                val partial = if (hasUpdate && !isReady) getPartialProgress(appCtx, manifest) else null
+                mainHandler.post { onResult(DeltaCheckResult(manifest, hasUpdate, canDelta, installedSha, null, mismatchReason, isReady, partial)) }
             } catch (t: Throwable) {
                 mainHandler.post {
                     onResult(DeltaCheckResult(null, false, false, "", t.javaClass.simpleName))
@@ -399,7 +433,7 @@ object DeltaApkUpdater {
                 return@execute
             }
 
-            val otaDir = File(appCtx.cacheDir, "ota").apply { mkdirs() }
+            val otaDir = persistentOtaDir(appCtx)
             val outApk = File(otaDir, "PlayTube_Update.apk")
             val tmpDelta = File(otaDir, "delta.ptd.gz")
             val stateFile = File(otaDir, "ota_state.txt")
@@ -610,18 +644,24 @@ object DeltaApkUpdater {
                     onDone(true, null)
                 }
             } catch (t: Throwable) {
-                if (pauseRequested && !cancelRequested && myGen == sessionGen.get()) {
-                    val savedLen = try { if (targetFile.exists()) targetFile.length() else dl } catch (_: Throwable) { dl }
-                    val p = if (tot > 0L) ((savedLen * maxDlPct.toLong()) / tot).toInt().coerceIn(2, maxDlPct) else 25
-                    mainHandler.post {
-                        if (onPaused != null) onPaused(p, savedLen, tot) else onDone(false, "Paused")
-                    }
-                } else if (cancelRequested || myGen != sessionGen.get()) {
-                    try { outApk.delete(); tmpDelta.delete(); stateFile.delete(); readyFile.delete() } catch (_: Throwable) {}
-                    if (cancelRequested) mainHandler.post { onDone(false, "Cancelled") }
+                if (cancelRequested) {
+                    clearOtaCache(appCtx)
+                    mainHandler.post { onDone(false, "Cancelled") }
+                } else if (myGen != sessionGen.get()) {
+                    // Superseded by a newer download session; keep partial bytes untouched
                 } else {
-                    try { outApk.delete(); tmpDelta.delete(); stateFile.delete(); readyFile.delete() } catch (_: Throwable) {}
-                    mainHandler.post { onDone(false, t.message ?: t.javaClass.simpleName) }
+                    // NEVER wipe partial download on pause, network drop, or app switch! Preserve bytes for instant HTTP Range resume!
+                    val savedLen = try { if (targetFile.exists()) targetFile.length() else dl } catch (_: Throwable) { dl }
+                    val isHardPatchErr = t is IllegalStateException && (t.message?.contains("Local library", true) == true || t.message?.contains("delta", true) == true)
+                    if (!isHardPatchErr && (pauseRequested || savedLen > 0L)) {
+                        val p = if (tot > 0L) ((savedLen * maxDlPct.toLong()) / tot).toInt().coerceIn(2, maxDlPct) else 25
+                        mainHandler.post {
+                            if (onPaused != null) onPaused(p, savedLen, tot) else onDone(false, "Paused")
+                        }
+                    } else {
+                        if (isHardPatchErr) clearOtaCache(appCtx)
+                        mainHandler.post { onDone(false, t.message ?: t.javaClass.simpleName) }
+                    }
                 }
             } finally {
                 activeConn = null

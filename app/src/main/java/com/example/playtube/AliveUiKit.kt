@@ -45,7 +45,7 @@ class SquashToggleSwitch(ctx: Context) : View(ctx) {
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val trackStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.2f * density
+        strokeWidth = 0.65f * density
     }
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -169,7 +169,7 @@ class HoldToConfirmButton(
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.2f * density
+        strokeWidth = 0.68f * density
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -508,7 +508,7 @@ class ElasticLiquidNavContainer(ctx: Context) : GlassBlurLinearLayout(ctx) {
     private val lensPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.25f * density
+        strokeWidth = 0.72f * density
     }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pillRect = RectF()
@@ -599,7 +599,7 @@ class ElasticLiquidNavContainer(ctx: Context) : GlassBlurLinearLayout(ctx) {
                 null, Shader.TileMode.CLAMP
             )
             canvas.drawRoundRect(pillRect, rad, rad, glowPaint)
-            rimPaint.strokeWidth = dpF(1.35f)
+            rimPaint.strokeWidth = dpF(0.72f)
             rimPaint.shader = android.graphics.SweepGradient(
                 pillRect.centerX(), pillRect.centerY(),
                 if (isDarkTheme) intArrayOf(Color.parseColor("#44FFFFFF"), Color.parseColor("#B0FFFFFF"), Color.parseColor("#28FFFFFF"), Color.parseColor("#E6FFFFFF"), Color.parseColor("#44FFFFFF"))

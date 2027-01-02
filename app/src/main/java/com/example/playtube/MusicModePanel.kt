@@ -77,18 +77,18 @@ class PremiumThickSlider(
     private fun dpF(v: Float) = v * density
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val trackRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.85f * density }
+    private val trackRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.45f * density }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fillGlossPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val centerMarkPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbGlossPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val thumbRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.35f * density }
+    private val thumbRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.68f * density }
     private val bubbleBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bubbleRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.2f * density
+        strokeWidth = 0.65f * density
     }
     private val bubbleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
