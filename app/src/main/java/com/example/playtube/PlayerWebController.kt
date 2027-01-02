@@ -985,6 +985,7 @@ object PlayerJsBuilder {
                         window.__ptLastTimeVal = v.currentTime || 0;
                         window.__ptLastTimeAdvAt = Date.now();
                         if (v.readyState >= 3) document.documentElement.classList.add('pt-actually-playing');
+                        emitState(false);
                     }
                 });
                 v.addEventListener('pause', function() {

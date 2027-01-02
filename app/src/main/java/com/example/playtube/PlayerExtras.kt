@@ -760,10 +760,7 @@ object QueueSheet {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(22))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(p.barTop, p.sheetBg)).apply {
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), p.barStroke)
-            }
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(28).toFloat(), dp(1), p.isDark)
         }
         root.addView(View(ctx).apply {
             background = GradientDrawable().apply { cornerRadius = dp(4).toFloat(); setColor(p.textMuted) }
