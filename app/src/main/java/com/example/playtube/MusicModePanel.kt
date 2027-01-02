@@ -262,14 +262,14 @@ object UiIcons {
 
     fun compactDialogWidth(ctx: Context): Int {
         val dm = ctx.resources.displayMetrics
-        val dpW = AppTheme.dp(ctx, if (isLandscape(ctx)) 346 else 332)
-        val frac = if (isLandscape(ctx)) 0.50f else 0.88f
+        val dpW = AppTheme.dp(ctx, if (isLandscape(ctx)) 336 else 314)
+        val frac = if (isLandscape(ctx)) 0.48f else 0.84f
         return (dm.widthPixels * frac).toInt().coerceAtMost(dpW)
     }
 
     fun compactDialogMaxHeight(ctx: Context): Int {
         val dm = ctx.resources.displayMetrics
-        val frac = if (isLandscape(ctx)) 0.80f else 0.72f
+        val frac = if (isLandscape(ctx)) 0.76f else 0.66f
         return (dm.heightPixels * frac).toInt()
     }
 
@@ -278,6 +278,15 @@ object UiIcons {
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         NeumorphStyle.applyPopupBlur(ctx, window)
         window.setLayout(compactDialogWidth(ctx), ViewGroup.LayoutParams.WRAP_CONTENT)
+        val maxH = compactDialogMaxHeight(ctx)
+        window.decorView.post {
+            try {
+                val cf = window.findViewById<ViewGroup>(android.R.id.content)
+                if (cf != null && cf.height > maxH) {
+                    window.setLayout(compactDialogWidth(ctx), maxH)
+                }
+            } catch (_: Throwable) {}
+        }
         if (isLandscape(ctx)) {
             window.setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
             window.attributes = window.attributes.apply {

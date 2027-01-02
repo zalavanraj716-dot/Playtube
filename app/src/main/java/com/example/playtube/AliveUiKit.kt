@@ -390,6 +390,9 @@ class LiquidHeartView(ctx: Context) : View(ctx) {
 
 // 4A. Localized GPU Frosted-Glass Blur Container (blurs ONLY the exact tab/bar area behind itself!)
 open class GlassBlurLinearLayout(ctx: Context) : LinearLayout(ctx) {
+    companion object {
+        @Volatile var suspendNestedCapture: Boolean = false
+    }
     private val blurDensity = ctx.resources.displayMetrics.density
     private fun bdp(v: Float) = v * blurDensity
 
@@ -433,6 +436,7 @@ open class GlassBlurLinearLayout(ctx: Context) : LinearLayout(ctx) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             canvas.isHardwareAccelerated &&
             !isCapturingBlur &&
+            !suspendNestedCapture &&
             width > 2 && height > 2 &&
             liveRadiusDp > 0.5f
         ) {

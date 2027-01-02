@@ -2452,6 +2452,10 @@ class MainActivity : AppCompatActivity() {
         if (enable) {
             if (isPlayingLocalAudio) {
                 localMiniShadow.visibility = View.GONE; localMiniBar.visibility = View.GONE
+                playerContainer.setBackgroundColor(Color.TRANSPARENT)
+                playerWebView.visibility = View.GONE
+                watchDetailsPanel.visibility = View.GONE
+                if (::nativeVideoControls.isInitialized) nativeVideoControls.visibility = View.GONE
                 playerContainer.x = 0f; playerContainer.y = 0f
                 playerContainer.translationX = 0f; playerContainer.translationY = 0f
                 playerContainer.alpha = 1f
@@ -3913,6 +3917,7 @@ class MainActivity : AppCompatActivity() {
         playerContainer.translationX = 0f; playerContainer.translationY = 0f
         playerContainer.x = 0f; playerContainer.y = 0f
         playerContainer.scaleX = 1f; playerContainer.scaleY = 1f
+        playerContainer.setBackgroundColor(Color.BLACK)
         playerWebView.visibility = View.VISIBLE
         playerWebView.pivotX = 0f; playerWebView.pivotY = 0f
         playerWebView.scaleX = 1f; playerWebView.scaleY = 1f
@@ -4773,7 +4778,10 @@ class MainActivity : AppCompatActivity() {
         btnNowPlayingBg.visibility = View.GONE
         if (isMusicMode) {
             isMusicMode = false
-            FluidTransitions.collapseToBottom(musicModeView)
+            playerContainer.setBackgroundColor(Color.TRANSPARENT)
+            FluidTransitions.collapseToBottom(musicModeView) {
+                if (!isPlayerVisible && !isPlayingLocalAudio) playerContainer.visibility = View.GONE
+            }
         }
         musicModeView.setLocalSongMode(false, null)
     }

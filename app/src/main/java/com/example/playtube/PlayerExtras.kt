@@ -272,8 +272,7 @@ object PlayTubeSettingsSheet {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(20))
-            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(28).toFloat(), dp(1), p.isDark)
+            setPadding(dp(14), dp(10), dp(14), dp(14))
         }
         root.addView(NeumorphStyle.makePopupHandle(ctx))
 
@@ -340,7 +339,17 @@ object PlayTubeSettingsSheet {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             val sliderRefs = mutableListOf<Pair<PremiumThickSlider, TextView>>()
-            fun applyGlassLive() { NeumorphStyle.refreshActivePopupBlur(ctx, dialog.window); root.invalidate(); onThemeChanged() }
+            fun invalidateAll(v: View) {
+                v.invalidate()
+                if (v is ViewGroup) {
+                    for (i in 0 until v.childCount) invalidateAll(v.getChildAt(i))
+                }
+            }
+            fun applyGlassLive() {
+                NeumorphStyle.refreshActivePopupBlur(ctx, dialog.window)
+                dialog.window?.decorView?.let { invalidateAll(it) }
+                onThemeChanged()
+            }
             gHdr.addView(TextView(ctx).apply {
                 text = "Reset"; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark))
                 setPadding(dp(11), dp(4), dp(11), dp(4)); background = NeumorphStyle.raised(dp(99).toFloat(), p.isDark)
@@ -362,15 +371,15 @@ object PlayTubeSettingsSheet {
             fun addGlassSlider(label: String, initVal: Int, onChange: (Int) -> Unit) {
                 val r = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(2) }
                 }
                 val topR = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                val valTv = TextView(ctx).apply { text = "$initVal%"; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark)) }
-                topR.addView(TextView(ctx).apply { text = label; textSize = 11.5f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+                val valTv = TextView(ctx).apply { text = "$initVal%"; textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(NeumorphStyle.accentColor(p.isDark)) }
+                topR.addView(TextView(ctx).apply { text = label; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(p.textPrimary); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
                 topR.addView(valTv)
                 val sl = PremiumThickSlider(ctx).apply {
                     maxValue = 100; progress = initVal; isDarkTheme = p.isDark; valueFormatter = { v -> "$v%" }
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28))
                     onValueChanged = { v, fromUser -> if (fromUser) { valTv.text = "$v%"; onChange(v); applyGlassLive() } }
                 }
                 sliderRefs.add(sl to valTv); r.addView(topR); r.addView(sl); studioCard.addView(r)
@@ -735,7 +744,18 @@ object PlayTubeSettingsSheet {
             root.addView(bgRow)
         }
 
-        val scroll = ScrollView(ctx).apply {
+        val maxSheetH = UiIcons.compactDialogMaxHeight(ctx)
+        val scroll = object : ScrollView(ctx) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxSheetH, MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = false
+            background = PremiumGlass.rect(p.barTop, p.sheetBg, p.barStroke, dp(26).toFloat(), dp(1), p.isDark)
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(26).toFloat()) }
+            }
+            clipToOutline = true
             addView(root)
         }
         dialog.setContentView(scroll)

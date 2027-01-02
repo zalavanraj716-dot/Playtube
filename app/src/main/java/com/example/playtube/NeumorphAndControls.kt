@@ -1,7 +1,10 @@
 package com.example.playtube
 import android.content.ContextWrapper
+import android.graphics.Path
 import android.graphics.RenderEffect
+import android.graphics.RenderNode
 import android.graphics.Shader
+import android.view.ViewTreeObserver
 import java.util.WeakHashMap
 import android.app.Activity
 import android.media.AudioManager
@@ -103,7 +106,197 @@ object NeumorphStyle {
         }
     }
 
-    private val popupBlurRefs = WeakHashMap<Activity, Int>()
+    private data class PopupBlurSlot(
+        val win: Window,
+        val cornerDp: Float,
+        var preDraw: ViewTreeObserver.OnPreDrawListener? = null
+    )
+
+    // True 100% Independent Dual-Zone GPU Blur Compositor:
+    // - Zone 1 (Strictly INSIDE popup bounds): Inner Blur ONLY
+    // - Zone 2 (Strictly OUTSIDE popup bounds): Outer Blur + Outer Blend Dim ONLY
+    // - Zero WindowManager FLAG_BLUR_BEHIND / setBackgroundBlurRadius -> zero black popup flash!
+    private class DualZonePopupBlurOverlay(ctx: Context) : View(ctx) {
+        val slots = mutableListOf<PopupBlurSlot>()
+        private var sourceNode: Any? = null
+        private var outerNode: Any? = null
+        private var innerNode: Any? = null
+        private var isCapturing = false
+
+        private val holeRect = RectF()
+        private val holePath = Path()
+        private var hasValidHole = false
+        private var holeCornerPx = 0f
+        private var holeAlpha = 1f
+        private val pLoc = IntArray(2)
+        private val oLoc = IntArray(2)
+        private val uiHandler = Handler(Looper.getMainLooper())
+        private val liveVideoTick = object : Runnable {
+            override fun run() {
+                if (visibility == VISIBLE && isAttachedToWindow && slots.isNotEmpty()) {
+                    if (PlayBridge.isPlaying) {
+                        syncTopBounds()
+                        invalidate()
+                        uiHandler.postDelayed(this, 66L)
+                    } else {
+                        uiHandler.postDelayed(this, 240L)
+                    }
+                }
+            }
+        }
+
+        init {
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            elevation = 999f
+        }
+
+        fun startLiveTick() {
+            uiHandler.removeCallbacks(liveVideoTick)
+            uiHandler.postDelayed(liveVideoTick, 66L)
+        }
+
+        fun stopLiveTick() {
+            uiHandler.removeCallbacks(liveVideoTick)
+        }
+
+        fun discardNodes() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try { (sourceNode as? RenderNode)?.discardDisplayList() } catch (_: Throwable) {}
+                try { (outerNode as? RenderNode)?.discardDisplayList() } catch (_: Throwable) {}
+                try { (innerNode as? RenderNode)?.discardDisplayList() } catch (_: Throwable) {}
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            stopLiveTick()
+            discardNodes()
+            super.onDetachedFromWindow()
+        }
+
+        fun syncTopBounds() {
+            val top = slots.lastOrNull()
+            if (top == null) {
+                hasValidHole = false
+                return
+            }
+            try {
+                val cf = top.win.findViewById<ViewGroup>(android.R.id.content)
+                val target = cf?.getChildAt(0) ?: cf
+                if (target != null && target.width > 8 && target.height > 8) {
+                    target.getLocationOnScreen(pLoc)
+                    getLocationOnScreen(oLoc)
+                    val sx = (cf?.scaleX ?: 1f) * target.scaleX
+                    val sy = (cf?.scaleY ?: 1f) * target.scaleY
+                    val l = (pLoc[0] - oLoc[0]).toFloat()
+                    val t = (pLoc[1] - oLoc[1]).toFloat()
+                    val r = l + target.width * sx
+                    val b = t + target.height * sy
+                    holeRect.set(l, t, r, b)
+                    holeCornerPx = AppTheme.dp(context, top.cornerDp.toInt()).toFloat()
+                    holeAlpha = (cf?.alpha ?: 1f).coerceIn(0f, 1f)
+                    hasValidHole = (r - l > 12f && b - t > 12f)
+                } else {
+                    hasValidHole = false
+                }
+            } catch (_: Throwable) {
+                hasValidHole = false
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (slots.isEmpty() || isCapturing) return
+            val parentVg = parent as? ViewGroup ?: return
+            val w = width; val h = height
+            if (w <= 2 || h <= 2) return
+
+            syncTopBounds()
+            val isDark = AppTheme.of(context).isDark
+            val innerPct = AppPrefs.getInnerBlurPct(context)
+            val outerPct = AppPrefs.getOuterBlurPct(context)
+            val outerBlend = AppPrefs.getOuterBlendPct(context) / 100f
+
+            val innerR = if (innerPct <= 0) 0f else AppTheme.dp(context, ((innerPct * 34) / 100).coerceAtLeast(2)).toFloat().coerceIn(3f, 88f)
+            val outerR = if (outerPct <= 0) 0f else AppTheme.dp(context, ((outerPct * 26) / 100).coerceAtLeast(2)).toFloat().coerceIn(3f, 68f)
+            val dimAlpha = ((if (isDark) (outerBlend * 0.60f) else (outerBlend * 0.34f)) * 255f * holeAlpha).toInt().coerceIn(0, 170)
+
+            if (innerR <= 0.5f && outerR <= 0.5f && dimAlpha <= 0) return
+
+            if (hasValidHole) {
+                val cr = holeCornerPx.coerceAtMost(minOf(holeRect.width(), holeRect.height()) * 0.5f)
+                holePath.reset()
+                holePath.addRoundRect(holeRect, cr, cr, Path.Direction.CW)
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated && (innerR > 0.5f || outerR > 0.5f)) {
+                isCapturing = true
+                GlassBlurLinearLayout.suspendNestedCapture = true
+                try {
+                    val src = (sourceNode as? RenderNode) ?: RenderNode("PTDualSrc").also { sourceNode = it }
+                    src.setPosition(0, 0, w, h)
+                    val rec = src.beginRecording(w, h)
+                    try {
+                        rec.drawColor(if (isDark) Color.parseColor("#0A0C12") else Color.parseColor("#EDF1F9"))
+                        for (i in 0 until parentVg.childCount) {
+                            val ch = parentVg.getChildAt(i)
+                            if (ch === this || ch.visibility != VISIBLE) continue
+                            val sc = rec.save()
+                            rec.translate(ch.x, ch.y)
+                            ch.draw(rec)
+                            rec.restoreToCount(sc)
+                        }
+                    } finally {
+                        src.endRecording()
+                    }
+
+                    // ZONE 1: SURROUNDING AREA ONLY (strictly OUTSIDE popup!)
+                    if (outerR > 0.5f || dimAlpha > 0) {
+                        val sOut = canvas.save()
+                        if (hasValidHole) canvas.clipOutPath(holePath)
+                        if (outerR > 0.5f) {
+                            val effR = (outerR * holeAlpha.coerceAtLeast(0.18f)).coerceAtLeast(1.5f)
+                            val outN = (outerNode as? RenderNode) ?: RenderNode("PTDualOuter").also { outerNode = it }
+                            outN.setPosition(0, 0, w, h)
+                            outN.setRenderEffect(RenderEffect.createBlurEffect(effR, effR, Shader.TileMode.CLAMP))
+                            val oRec = outN.beginRecording(w, h)
+                            try { oRec.drawRenderNode(src) } finally { outN.endRecording() }
+                            canvas.drawRenderNode(outN)
+                        }
+                        if (dimAlpha > 0) {
+                            canvas.drawColor(if (isDark) Color.argb(dimAlpha, 0, 0, 0) else Color.argb(dimAlpha, 14, 20, 36))
+                        }
+                        canvas.restoreToCount(sOut)
+                    }
+
+                    // ZONE 2: POPUP FOOTPRINT ONLY (strictly INSIDE popup!)
+                    if (hasValidHole && innerR > 0.5f) {
+                        val sIn = canvas.save()
+                        canvas.clipPath(holePath)
+                        val effR = (innerR * holeAlpha.coerceAtLeast(0.18f)).coerceAtLeast(1.5f)
+                        val inN = (innerNode as? RenderNode) ?: RenderNode("PTDualInner").also { innerNode = it }
+                        inN.setPosition(0, 0, w, h)
+                        inN.setRenderEffect(RenderEffect.createBlurEffect(effR, effR, Shader.TileMode.CLAMP))
+                        val iRec = inN.beginRecording(w, h)
+                        try { iRec.drawRenderNode(src) } finally { inN.endRecording() }
+                        canvas.drawRenderNode(inN)
+                        canvas.restoreToCount(sIn)
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    GlassBlurLinearLayout.suspendNestedCapture = false
+                    isCapturing = false
+                }
+            } else if (dimAlpha > 0) {
+                val s = canvas.save()
+                if (hasValidHole && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) canvas.clipOutPath(holePath)
+                canvas.drawColor(if (isDark) Color.argb(dimAlpha, 0, 0, 0) else Color.argb(dimAlpha, 14, 20, 36))
+                canvas.restoreToCount(s)
+            }
+        }
+    }
+
+    private val popupOverlays = WeakHashMap<Activity, DualZonePopupBlurOverlay>()
     private const val TAG_POPUP_BLUR_HOOKED = 0x5074B101
     private const val TAG_POPUP_IS_SHEET = 0x5074B102
 
@@ -116,43 +309,58 @@ object NeumorphStyle {
         return null
     }
 
-    // Dual-Zone iOS Liquid Glass Blur:
-    // - Zone 1 (Directly behind the popup/sheet): Strong hardware frosted blur clipped to rounded popup shape
-    // - Zone 2 (Surrounding background): Lighter, softer ambient blur
+    private fun getOrCreateOverlay(act: Activity): DualZonePopupBlurOverlay? {
+        popupOverlays[act]?.let { existing ->
+            if (existing.parent != null) return existing
+        }
+        val content = act.findViewById<ViewGroup>(android.R.id.content) ?: return null
+        val ov = DualZonePopupBlurOverlay(act).apply {
+            visibility = View.GONE
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        content.addView(ov)
+        popupOverlays[act] = ov
+        return ov
+    }
+
     fun refreshActivePopupBlur(ctx: Context, win: Window?) {
         if (win == null) return
-        val isDark = AppTheme.of(ctx).isDark
-        val innerPct = AppPrefs.getInnerBlurPct(ctx)
-        val outerPct = AppPrefs.getOuterBlurPct(ctx)
-        val outerBlend = AppPrefs.getOuterBlendPct(ctx) / 100f
-        val innerBlurPx = if (innerPct <= 0) 0 else AppTheme.dp(ctx, ((innerPct * 38) / 100).coerceAtLeast(4)).coerceIn(8, 110)
-        val outerBlurPx = if (outerPct <= 0) 0 else AppTheme.dp(ctx, ((outerPct * 24) / 100).coerceAtLeast(2)).coerceIn(4, 68)
-        val dimAmt = (if (isDark) (0.02f + outerBlend * 0.56f) else (0.01f + outerBlend * 0.36f)).coerceIn(0f, 0.70f)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                win.setBackgroundDrawable(GradientDrawable().apply { cornerRadius = AppTheme.dp(ctx, 26).toFloat(); setColor(Color.parseColor("#01000000")) })
-                win.setBackgroundBlurRadius(innerBlurPx)
-            } else win.setBackgroundDrawableResource(android.R.color.transparent)
-            if (dimAmt > 0.005f) win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) else win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            val lp = win.attributes
-            lp.dimAmount = dimAmt
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (outerBlurPx > 0) win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND) else win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                lp.blurBehindRadius = outerBlurPx
-            }
-            win.attributes = lp
-        } catch (_: Throwable) {}
         val act = unwrapActivity(ctx)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && act != null && act.javaClass.simpleName != "ShareDownloadActivity") {
-            val content = act.findViewById<View>(android.R.id.content)
-            if (content != null && (popupBlurRefs[act] ?: 0) > 0) {
-                try {
-                    if (outerPct <= 0) content.setRenderEffect(null)
-                    else {
-                        val r = AppTheme.dp(ctx, ((outerPct * 20) / 100).coerceAtLeast(1)).toFloat().coerceIn(2f, 44f)
-                        content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-                    }
-                } catch (_: Throwable) {}
+        val isShareOverlay = act != null && act.javaClass.simpleName == "ShareDownloadActivity"
+        if (isShareOverlay || act == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            val isDark = AppTheme.of(ctx).isDark
+            val outerBlend = AppPrefs.getOuterBlendPct(ctx) / 100f
+            val dimAmt = (if (isDark) (0.04f + outerBlend * 0.50f) else (0.02f + outerBlend * 0.30f)).coerceIn(0f, 0.65f)
+            try {
+                win.setBackgroundDrawableResource(android.R.color.transparent)
+                if (dimAmt > 0.01f) win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                else win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                win.attributes = win.attributes.apply { dimAmount = dimAmt }
+            } catch (_: Throwable) {}
+            popupOverlays[act]?.let { ov ->
+                if (ov.visibility == View.VISIBLE) {
+                    ov.syncTopBounds()
+                    ov.invalidate()
+                }
+            }
+            return
+        }
+        try {
+            win.setBackgroundDrawableResource(android.R.color.transparent)
+            win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                win.setBackgroundBlurRadius(0)
+            }
+            win.attributes = win.attributes.apply {
+                dimAmount = 0f
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) blurBehindRadius = 0
+            }
+        } catch (_: Throwable) {}
+        popupOverlays[act]?.let { ov ->
+            if (ov.visibility == View.VISIBLE) {
+                ov.syncTopBounds()
+                ov.invalidate()
             }
         }
     }
@@ -166,6 +374,9 @@ object NeumorphStyle {
         if (decor.getTag(TAG_POPUP_BLUR_HOOKED) == true) return
         decor.setTag(TAG_POPUP_BLUR_HOOKED, true)
 
+        val act = unwrapActivity(ctx)
+        val isShareOverlay = act != null && act.javaClass.simpleName == "ShareDownloadActivity"
+
         fun playIosEntrance() {
             val target = win.findViewById<View>(android.R.id.content) ?: decor
             val isSheet = (decor.getTag(TAG_POPUP_IS_SHEET) == true) ||
@@ -174,7 +385,7 @@ object NeumorphStyle {
             target.animate().cancel()
             target.alpha = 0f
             if (isSheet) {
-                target.translationY = AppTheme.dp(ctx, 28).toFloat()
+                target.translationY = AppTheme.dp(ctx, 26).toFloat()
                 target.scaleX = 0.975f
                 target.scaleY = 0.975f
                 target.animate()
@@ -182,8 +393,9 @@ object NeumorphStyle {
                     .translationY(0f)
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(240L)
+                    .setDuration(235L)
                     .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                    .setUpdateListener { popupOverlays[act]?.let { ov -> ov.syncTopBounds(); ov.invalidate() } }
                     .start()
             } else {
                 target.scaleX = 0.92f
@@ -192,60 +404,64 @@ object NeumorphStyle {
                     .alpha(1f)
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(210L)
-                    .setInterpolator(OvershootInterpolator(0.70f))
+                    .setDuration(205L)
+                    .setInterpolator(OvershootInterpolator(0.65f))
+                    .setUpdateListener { popupOverlays[act]?.let { ov -> ov.syncTopBounds(); ov.invalidate() } }
                     .start()
             }
         }
 
-        val act = unwrapActivity(ctx)
-        val isShareOverlay = act != null && act.javaClass.simpleName == "ShareDownloadActivity"
-        val content = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && act != null && !isShareOverlay) {
-            act.findViewById<View>(android.R.id.content)
-        } else null
-
-        var applied = false
-        fun addBlur() {
-            if (applied || content == null || act == null) return
-            applied = true
-            val cnt = (popupBlurRefs[act] ?: 0) + 1
-            popupBlurRefs[act] = cnt
-            if (cnt == 1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val outerPct = AppPrefs.getOuterBlurPct(ctx)
-                try {
-                    if (outerPct <= 0) content.setRenderEffect(null)
-                    else {
-                        val r = AppTheme.dp(ctx, ((outerPct * 20) / 100).coerceAtLeast(1)).toFloat().coerceIn(2f, 44f)
-                        content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-                    }
-                } catch (_: Throwable) {}
-            }
-        }
-        fun removeBlur() {
-            if (!applied || content == null || act == null) return
-            applied = false
-            val cnt = ((popupBlurRefs[act] ?: 1) - 1).coerceAtLeast(0)
-            if (cnt == 0) {
-                popupBlurRefs.remove(act)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    try { content.setRenderEffect(null) } catch (_: Throwable) {}
+        var activeSlot: PopupBlurSlot? = null
+        fun attachOverlay() {
+            if (activeSlot != null || act == null || isShareOverlay) return
+            val ov = getOrCreateOverlay(act) ?: return
+            val slot = PopupBlurSlot(win, cornerDp = 26f)
+            val pre = ViewTreeObserver.OnPreDrawListener {
+                if (ov.visibility == View.VISIBLE) {
+                    ov.syncTopBounds()
+                    ov.invalidate()
                 }
+                true
+            }
+            slot.preDraw = pre
+            try { decor.viewTreeObserver.addOnPreDrawListener(pre) } catch (_: Throwable) {}
+            activeSlot = slot
+            ov.slots.add(slot)
+            ov.visibility = View.VISIBLE
+            ov.bringToFront()
+            ov.syncTopBounds()
+            ov.invalidate()
+            ov.startLiveTick()
+        }
+        fun detachOverlay() {
+            val slot = activeSlot ?: return
+            activeSlot = null
+            slot.preDraw?.let { pre ->
+                try { decor.viewTreeObserver.removeOnPreDrawListener(pre) } catch (_: Throwable) {}
+            }
+            val ov = act?.let { popupOverlays[it] } ?: return
+            ov.slots.remove(slot)
+            if (ov.slots.isEmpty()) {
+                ov.stopLiveTick()
+                ov.visibility = View.GONE
+                ov.discardNodes()
             } else {
-                popupBlurRefs[act] = cnt
+                ov.syncTopBounds()
+                ov.invalidate()
             }
         }
 
         decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
-                addBlur()
+                attachOverlay()
                 playIosEntrance()
             }
             override fun onViewDetachedFromWindow(v: View) {
-                removeBlur()
+                detachOverlay()
             }
         })
         if (decor.isAttachedToWindow) {
-            addBlur()
+            attachOverlay()
             playIosEntrance()
         }
     }
