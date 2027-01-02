@@ -2580,9 +2580,9 @@ class MusicModeView(
     private fun blurRevealArt() {
         if (visibility != View.VISIBLE) return
         (artImg.tag as? android.animation.ValueAnimator)?.cancel()
-        val maxB = dp(14).toFloat().coerceIn(12f, 28f)
+        val maxB = dp(9).toFloat().coerceIn(7f, 18f)
         val anim = android.animation.ValueAnimator.ofFloat(1f, 0f).apply {
-            duration = 340L; interpolator = DecelerateInterpolator(1.8f)
+            duration = 380L; interpolator = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
             addUpdateListener { a -> setViewBlur(artImg, maxB * (a.animatedValue as Float)) }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: android.animation.Animator) { setViewBlur(artImg, 0f) }

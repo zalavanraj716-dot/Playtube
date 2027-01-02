@@ -1160,10 +1160,7 @@ object MediaDownloadManager {
             var finalTotalMb = initTotalMb
 
             try {
-                if (!YtDlpEngine.ensureInitialized(appCtx)) {
-                    errMsg = "Engine init failed"
-                    throw IllegalStateException(errMsg)
-                }
+                // Lazy yt-dlp init: NEVER block Native IDM / Instagram / YouTube Turbo downloads waiting for Python!
 
                 fun formatSpeedBps(bps: Long): String {
                     if (bps <= 0L) return ""
@@ -1196,23 +1193,16 @@ object MediaDownloadManager {
                 }
 
                 fun runYtDlpDownload(useFastMobileClient: Boolean = true): File? {
-                    // Keep .part files inside jobDir for byte-accurate resume!
+                    if (!YtDlpEngine.ensureInitialized(appCtx)) { errMsg = "Engine init failed"; return null }
                     val req = YoutubeDLRequest(resolvedUrl).apply {
-                        addOption("--no-playlist")
-                        addOption("--no-mtime")
-                        addOption("--continue")
-                        addOption("--no-warnings")
-                        addOption("--geo-bypass")
-                        addOption("--no-check-certificates")
-                        addOption("--add-metadata")
-                        addOption("--concurrent-fragments", "12")
-                        addOption("--http-chunk-size", "10485760")
-                        addOption("--retries", "10")
-                        addOption("--fragment-retries", "10")
-                        addOption("--retry-sleep", "3")
-                        addOption("--socket-timeout", "12")
+                        addOption("--no-playlist"); addOption("--no-mtime"); addOption("--continue")
+                        addOption("--no-warnings"); addOption("--geo-bypass"); addOption("--no-check-certificates")
+                        addOption("--force-ipv4"); addOption("--add-metadata")
+                        addOption("--concurrent-fragments", "8"); addOption("--buffer-size", "64K")
+                        addOption("--retries", "3"); addOption("--fragment-retries", "3")
+                        addOption("--retry-sleep", "1"); addOption("--socket-timeout", "8")
                         if (useFastMobileClient && YoutubeStreamExtractor.isYouTubeUrl(resolvedUrl)) {
-                            addOption("--extractor-args", "youtube:player_client=android_vr,ios,tv_embedded,web_embedded")
+                            addOption("--extractor-args", "youtube:player_client=android_vr,ios")
                         }
                         addOption("-f", if (UniversalMediaResolver.isDirectOption(opt.formatSelector)) (if (opt.isAudio) "bestaudio/best" else "best[ext=mp4]/best") else opt.formatSelector)
                         if (opt.isAudio) {

@@ -388,99 +388,53 @@ class LiquidHeartView(ctx: Context) : View(ctx) {
     }
 }
 
-// 4A. Ultra-Fast 0.25x Downscaled GPU Frosted-Glass Blur Container (blurs ONLY behind itself, ~0.3ms!)
+// 4A. Ultra-Fast 0.25x Downscaled Liquid-Glass Refraction Container (1.035x convex lens zoom!)
 open class GlassBlurLinearLayout(ctx: Context) : LinearLayout(ctx) {
-    companion object {
-        @Volatile var suspendNestedCapture: Boolean = false
-    }
+    companion object { @Volatile var suspendNestedCapture: Boolean = false }
     private val blurDensity = ctx.resources.displayMetrics.density
     private fun bdp(v: Float) = v * blurDensity
-
     var blurRadiusDp: Float = 18f
     var blurCornerDp: Float = 26f
     var blurSourcesProvider: (() -> List<View>)? = null
-
     private var blurNode: Any? = null
     private var isCapturingBlur = false
     private var blurDirty = true
     private var lastScrollInvalidateMs = 0L
-    private var cachedW = -1
-    private var cachedH = -1
-    private var cachedBlurPx = -1f
-    private var cachedDark = false
-    private val blurClipPath = Path()
-    private val blurClipRect = RectF()
-    private val myLoc = IntArray(2)
-    private val srcLoc = IntArray(2)
-
+    private var cachedW = -1; private var cachedH = -1; private var cachedBlurPx = -1f; private var cachedDark = false
+    private val blurClipPath = Path(); private val blurClipRect = RectF()
+    private val myLoc = IntArray(2); private val srcLoc = IntArray(2)
     private val scrollSyncListener = ViewTreeObserver.OnScrollChangedListener {
         if (visibility == VISIBLE && isAttachedToWindow && width > 0 && height > 0) {
             val now = SystemClock.uptimeMillis()
-            if (now - lastScrollInvalidateMs >= 28L) {
-                lastScrollInvalidateMs = now
-                blurDirty = true
-                invalidate()
-            }
+            if (now - lastScrollInvalidateMs >= 28L) { lastScrollInvalidateMs = now; blurDirty = true; invalidate() }
         }
     }
-
-    init {
-        setWillNotDraw(false)
-    }
-
-    fun invalidateBlurBackdrop() {
-        blurDirty = true
-        invalidate()
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        blurDirty = true
-        try { viewTreeObserver.addOnScrollChangedListener(scrollSyncListener) } catch (_: Throwable) {}
-    }
-
+    init { setWillNotDraw(false) }
+    fun invalidateBlurBackdrop() { blurDirty = true; invalidate() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); blurDirty = true; try { viewTreeObserver.addOnScrollChangedListener(scrollSyncListener) } catch (_: Throwable) {} }
     override fun onDetachedFromWindow() {
         try { viewTreeObserver.removeOnScrollChangedListener(scrollSyncListener) } catch (_: Throwable) {}
-        blurDirty = true
-        cachedW = -1; cachedH = -1
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try { (blurNode as? RenderNode)?.discardDisplayList() } catch (_: Throwable) {}
-        }
+        blurDirty = true; cachedW = -1; cachedH = -1
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { try { (blurNode as? RenderNode)?.discardDisplayList() } catch (_: Throwable) {} }
         super.onDetachedFromWindow()
     }
-
     override fun draw(canvas: Canvas) {
         val livePct = AppPrefs.getInnerBlurPct(context)
-        val liveRadiusDp = if (livePct <= 0) 0f else (blurRadiusDp * (livePct / 65f)).coerceIn(2f, 34f)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            canvas.isHardwareAccelerated &&
-            !isCapturingBlur &&
-            !suspendNestedCapture &&
-            width > 2 && height > 2 &&
-            liveRadiusDp > 0.5f
-        ) {
+        val liveRadiusDp = if (livePct <= 0) 0f else (blurRadiusDp * (livePct / 65f)).coerceIn(2f, 32f)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated && !isCapturingBlur && !suspendNestedCapture && width > 2 && height > 2 && liveRadiusDp > 0.5f) {
             val sources = blurSourcesProvider?.invoke()
             if (!sources.isNullOrEmpty()) {
                 isCapturingBlur = true
                 try {
                     val node = (blurNode as? RenderNode) ?: RenderNode("PTGlassTabBlur").also { blurNode = it }
-                    val w = width
-                    val h = height
-                    val scale = 0.25f
-                    val sw = (w * scale).toInt().coerceAtLeast(16)
-                    val sh = (h * scale).toInt().coerceAtLeast(16)
-                    val rPx = (bdp(liveRadiusDp) * scale).coerceIn(1.2f, 18f)
+                    val w = width; val h = height; val scale = 0.25f
+                    val sw = (w * scale).toInt().coerceAtLeast(16); val sh = (h * scale).toInt().coerceAtLeast(16)
+                    val rPx = (bdp(liveRadiusDp) * scale).coerceIn(1.2f, 16f)
                     val dark = AppTheme.of(context).isDark
                     val needRecord = blurDirty || cachedW != w || cachedH != h || cachedDark != dark || !node.hasDisplayList()
-
-                    if (abs(cachedBlurPx - rPx) > 0.15f) {
-                        node.setRenderEffect(RenderEffect.createBlurEffect(rPx, rPx, Shader.TileMode.CLAMP))
-                        cachedBlurPx = rPx
-                    }
-
+                    if (abs(cachedBlurPx - rPx) > 0.15f) { node.setRenderEffect(RenderEffect.createBlurEffect(rPx, rPx, Shader.TileMode.CLAMP)); cachedBlurPx = rPx }
                     if (needRecord) {
-                        node.setPosition(0, 0, sw, sh)
-                        getLocationInWindow(myLoc)
+                        node.setPosition(0, 0, sw, sh); getLocationInWindow(myLoc)
                         val rec = node.beginRecording(sw, sh)
                         try {
                             rec.scale(scale, scale)
@@ -488,177 +442,97 @@ open class GlassBlurLinearLayout(ctx: Context) : LinearLayout(ctx) {
                             for (src in sources) {
                                 if (src === this || src.visibility != VISIBLE || src.width <= 0 || src.height <= 0) continue
                                 src.getLocationInWindow(srcLoc)
-                                val dx = (srcLoc[0] - myLoc[0]).toFloat()
-                                val dy = (srcLoc[1] - myLoc[1]).toFloat()
+                                val dx = (srcLoc[0] - myLoc[0]).toFloat(); val dy = (srcLoc[1] - myLoc[1]).toFloat()
                                 if (dx >= w || dy >= h || dx + src.width <= 0f || dy + src.height <= 0f) continue
-                                val sc = rec.save()
-                                rec.translate(dx, dy)
-                                src.draw(rec)
-                                rec.restoreToCount(sc)
+                                val sc = rec.save(); rec.translate(dx, dy); src.draw(rec); rec.restoreToCount(sc)
                             }
-                        } finally {
-                            node.endRecording()
-                        }
+                        } finally { node.endRecording() }
                         val cr = bdp(blurCornerDp).coerceAtMost(minOf(w, h) * 0.5f)
-                        blurClipRect.set(0f, 0f, w.toFloat(), h.toFloat())
-                        blurClipPath.reset()
-                        blurClipPath.addRoundRect(blurClipRect, cr, cr, Path.Direction.CW)
-                        blurDirty = false
-                        cachedW = w
-                        cachedH = h
-                        cachedDark = dark
+                        blurClipRect.set(0f, 0f, w.toFloat(), h.toFloat()); blurClipPath.reset(); blurClipPath.addRoundRect(blurClipRect, cr, cr, Path.Direction.CW)
+                        blurDirty = false; cachedW = w; cachedH = h; cachedDark = dark
                     }
-
                     if (node.hasDisplayList()) {
-                        val save = canvas.save()
-                        canvas.clipPath(blurClipPath)
+                        val save = canvas.save(); canvas.clipPath(blurClipPath)
+                        canvas.scale(1.035f, 1.035f, w * 0.5f, h * 0.5f)
                         canvas.scale(w.toFloat() / sw.toFloat(), h.toFloat() / sh.toFloat())
-                        canvas.drawRenderNode(node)
-                        canvas.restoreToCount(save)
+                        canvas.drawRenderNode(node); canvas.restoreToCount(save)
                     }
-                } catch (_: Throwable) {
-                } finally {
-                    isCapturingBlur = false
-                }
+                } catch (_: Throwable) {} finally { isCapturingBlur = false }
             }
         }
         super.draw(canvas)
     }
 }
 
-// 4. Zero-Allocation Frame-Rate-Independent Elastic Liquid-Glass Bottom Navigation Container
+// 4. Crystal-Clear Water-Droplet Elastic Liquid-Glass Bottom Navigation Container
 class ElasticLiquidNavContainer(ctx: Context) : GlassBlurLinearLayout(ctx) {
     private val density = ctx.resources.displayMetrics.density
     private fun dpF(v: Float) = v * density
-
-    private var activeIndex = 0
-    private var curLeft = 0f
-    private var curRight = 0f
-    private var tgtLeft = 0f
-    private var tgtRight = 0f
-    private var initialized = false
-    private var gliding = false
-    private var lastFrameMs = 0L
-
+    private var activeIndex = 0; private var curLeft = 0f; private var curRight = 0f; private var tgtLeft = 0f; private var tgtRight = 0f
+    private var initialized = false; private var gliding = false; private var lastFrameMs = 0L
     private val lensPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 0.72f * density
-    }
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.80f * density }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pillRect = RectF()
-    private val rimMatrix = Matrix()
-    private var isDarkTheme = true
-    private var cachedLensH = -1
-    private var cachedLensBlend = -1
-    private var cachedLensDark = true
+    private val pillRect = RectF(); private val rimMatrix = Matrix()
+    private var isDarkTheme = true; private var cachedLensH = -1; private var cachedLensBlend = -1; private var cachedLensDark = true
     private var rimSweep: android.graphics.SweepGradient? = null
-
-    init {
-        setWillNotDraw(false)
-    }
-
-    fun applyTheme() {
-        isDarkTheme = AppTheme.of(context).isDark
-        cachedLensH = -1
-        invalidateBlurBackdrop()
-    }
-
+    init { setWillNotDraw(false) }
+    fun applyTheme() { isDarkTheme = AppTheme.of(context).isDark; cachedLensH = -1; invalidateBlurBackdrop() }
     fun glideToIndex(index: Int, animate: Boolean = true) {
-        val clamped = index.coerceIn(0, (childCount - 1).coerceAtLeast(0))
-        activeIndex = clamped
+        val clamped = index.coerceIn(0, (childCount - 1).coerceAtLeast(0)); activeIndex = clamped
         val child = getChildAt(clamped) ?: return
-        if (child.width <= 0) {
-            post { glideToIndex(clamped, animate) }
-            return
-        }
-        tgtLeft = child.left.toFloat() + dpF(2f)
-        tgtRight = child.right.toFloat() - dpF(2f)
-        if (!initialized || !animate) {
-            curLeft = tgtLeft
-            curRight = tgtRight
-            initialized = true
-            gliding = false
-            invalidate()
-        } else {
-            lastFrameMs = SystemClock.uptimeMillis()
-            gliding = true
-            postInvalidateOnAnimation()
-        }
+        if (child.width <= 0) { post { glideToIndex(clamped, animate) }; return }
+        tgtLeft = child.left.toFloat() + dpF(2f); tgtRight = child.right.toFloat() - dpF(2f)
+        if (!initialized || !animate) { curLeft = tgtLeft; curRight = tgtRight; initialized = true; gliding = false; invalidate() }
+        else { lastFrameMs = SystemClock.uptimeMillis(); gliding = true; postInvalidateOnAnimation() }
     }
-
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
         val child = getChildAt(activeIndex) ?: return
         if (child.width > 0) {
-            tgtLeft = child.left.toFloat() + dpF(2f)
-            tgtRight = child.right.toFloat() - dpF(2f)
-            if (!initialized) {
-                curLeft = tgtLeft
-                curRight = tgtRight
-                initialized = true
-            }
+            tgtLeft = child.left.toFloat() + dpF(2f); tgtRight = child.right.toFloat() - dpF(2f)
+            if (!initialized) { curLeft = tgtLeft; curRight = tgtRight; initialized = true }
         }
     }
-
     private fun ensureLensShaders(top: Float, bot: Float) {
-        val blendPct = AppPrefs.glassBlendPctLive
-        val h = (bot - top).toInt()
+        val blendPct = AppPrefs.glassBlendPctLive; val h = (bot - top).toInt()
         if (cachedLensH == h && cachedLensBlend == blendPct && cachedLensDark == isDarkTheme && rimSweep != null) return
-        cachedLensH = h
-        cachedLensBlend = blendPct
-        cachedLensDark = isDarkTheme
+        cachedLensH = h; cachedLensBlend = blendPct; cachedLensDark = isDarkTheme
         val b = blendPct.coerceIn(0, 100) / 100f
         lensPaint.shader = LinearGradient(
             0f, top, 0f, bot,
-            if (isDarkTheme) intArrayOf(Color.argb((46 + b * 42f).toInt(), 255, 255, 255), Color.argb((18 + b * 24f).toInt(), 100, 180, 255), Color.argb((34 + b * 36f).toInt(), 255, 255, 255))
-            else intArrayOf(Color.argb((95 + b * 85f).toInt(), 255, 255, 255), Color.argb((24 + b * 45f).toInt(), 220, 238, 255), Color.argb((74 + b * 75f).toInt(), 255, 255, 255)),
-            floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
+            if (isDarkTheme) intArrayOf(Color.argb((38 + b * 36f).toInt(), 255, 255, 255), Color.argb((10 + b * 18f).toInt(), 110, 195, 255), Color.argb((28 + b * 32f).toInt(), 255, 255, 255))
+            else intArrayOf(Color.argb((74 + b * 72f).toInt(), 255, 255, 255), Color.argb((12 + b * 32f).toInt(), 205, 232, 255), Color.argb((58 + b * 64f).toInt(), 255, 255, 255)),
+            floatArrayOf(0f, 0.50f, 1f), Shader.TileMode.CLAMP
         )
         glowPaint.shader = LinearGradient(
-            0f, top, 0f, top + (bot - top) * 0.45f,
-            intArrayOf(if (isDarkTheme) Color.parseColor("#54FFFFFF") else Color.parseColor("#CCFFFFFF"), Color.TRANSPARENT),
+            0f, top, 0f, top + (bot - top) * 0.34f,
+            intArrayOf(if (isDarkTheme) Color.parseColor("#66FFFFFF") else Color.parseColor("#DEFFFFFF"), Color.TRANSPARENT),
             null, Shader.TileMode.CLAMP
         )
         rimSweep = android.graphics.SweepGradient(
             0f, 0f,
-            if (isDarkTheme) intArrayOf(Color.parseColor("#44FFFFFF"), Color.parseColor("#B0FFFFFF"), Color.parseColor("#28FFFFFF"), Color.parseColor("#E6FFFFFF"), Color.parseColor("#44FFFFFF"))
-            else intArrayOf(Color.parseColor("#70007AFF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#42007AFF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#70007AFF")),
+            if (isDarkTheme) intArrayOf(Color.parseColor("#5478D8FF"), Color.parseColor("#DCFFFFFF"), Color.parseColor("#32FFFFFF"), Color.parseColor("#F2FFFFFF"), Color.parseColor("#5478D8FF"))
+            else intArrayOf(Color.parseColor("#7438B6FF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#44007AFF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#7438B6FF")),
             floatArrayOf(0f, 0.16f, 0.44f, 0.68f, 1f)
         )
         rimPaint.shader = rimSweep
     }
-
     override fun dispatchDraw(canvas: Canvas) {
         if (initialized && curRight > curLeft + 4f && height > 0) {
             if (gliding) {
-                val now = SystemClock.uptimeMillis()
-                val dt = ((now - lastFrameMs).coerceIn(4L, 34L)) / 16.67f
-                lastFrameMs = now
+                val now = SystemClock.uptimeMillis(); val dt = ((now - lastFrameMs).coerceIn(4L, 34L)) / 16.67f; lastFrameMs = now
                 val movingRight = tgtRight > curRight || tgtLeft > curLeft
-                val leftRate = ((if (movingRight) 0.20f else 0.40f) * dt).coerceAtMost(0.85f)
-                val rightRate = ((if (movingRight) 0.40f else 0.20f) * dt).coerceAtMost(0.85f)
-                curLeft += (tgtLeft - curLeft) * leftRate
-                curRight += (tgtRight - curRight) * rightRate
-                if (abs(tgtLeft - curLeft) < 0.8f && abs(tgtRight - curRight) < 0.8f) {
-                    curLeft = tgtLeft
-                    curRight = tgtRight
-                    gliding = false
-                } else {
-                    postInvalidateOnAnimation()
-                }
+                curLeft += (tgtLeft - curLeft) * ((if (movingRight) 0.20f else 0.40f) * dt).coerceAtMost(0.85f)
+                curRight += (tgtRight - curRight) * ((if (movingRight) 0.40f else 0.20f) * dt).coerceAtMost(0.85f)
+                if (abs(tgtLeft - curLeft) < 0.8f && abs(tgtRight - curRight) < 0.8f) { curLeft = tgtLeft; curRight = tgtRight; gliding = false }
+                else postInvalidateOnAnimation()
             }
-
-            val top = dpF(6f)
-            val bot = height - dpF(6f)
-            val rad = (bot - top) / 2f
-            pillRect.set(curLeft, top, curRight, bot)
-            ensureLensShaders(top, bot)
-
+            val top = dpF(6f); val bot = height - dpF(6f); val rad = (bot - top) / 2f
+            pillRect.set(curLeft, top, curRight, bot); ensureLensShaders(top, bot)
             canvas.drawRoundRect(pillRect, rad, rad, lensPaint)
             canvas.drawRoundRect(pillRect, rad, rad, glowPaint)
-            rimMatrix.setTranslate(pillRect.centerX(), pillRect.centerY())
-            rimSweep?.setLocalMatrix(rimMatrix)
+            rimMatrix.setTranslate(pillRect.centerX(), pillRect.centerY()); rimSweep?.setLocalMatrix(rimMatrix)
             canvas.drawRoundRect(pillRect, rad, rad, rimPaint)
         }
         super.dispatchDraw(canvas)

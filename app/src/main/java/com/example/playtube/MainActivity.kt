@@ -164,7 +164,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerPulseLoader: LiquidGlassVideoLoaderView
     private lateinit var watchDetailsPanel: FrameLayout
     private lateinit var watchHeaderBox: LinearLayout
+    private lateinit var btnExpandWatchHeader: GlassBlurLinearLayout
+    private lateinit var btnExpandWatchLabel: TextView
+    private lateinit var btnExpandWatchIcon: ImageView
     private var watchHeaderVisible = true
+    private var watchExpandPillVisible = false
+    private var watchHeaderPinnedOpen = false
+    private var lastCutoutEnable: Boolean? = null
+    private var lastStatusLight: Boolean? = null
     private lateinit var watchAmbientGlow: View
     private lateinit var watchMetaCard: GlassBlurLinearLayout
     private lateinit var watchAvatarBox: FrameLayout
@@ -549,7 +556,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 inAnyFullscreen() || isMusicMode -> Rect(bx, by, bx + rw, by + rh)
                 isLandscapeNow() -> Rect(bx, by, bx + landscapeSplitVideoWidth(), by + rh)
-                else -> Rect(bx, by, bx + rw, by + portraitVideoHeight())
+                else -> {
+                    val topOff = watchTopInset()
+                    Rect(bx, by + topOff, bx + rw, by + topOff + portraitVideoHeight())
+                }
             }
             if (rect != null) builder.setSourceRectHint(rect)
         }
@@ -610,7 +620,7 @@ class MainActivity : AppCompatActivity() {
     private fun reconcileUiState() {
         if (isCurrentlyInPip()) return
         nativeShell.visibility = View.VISIBLE
-        playerContainer.clipToOutline = true
+        playerContainer.clipToOutline = (isPopupMode && !isCurrentlyInPip())
         applyTheme()
         updateBrowseLayoutForOrientation(isLandscapeNow(), animate = false)
 
@@ -1539,13 +1549,14 @@ class MainActivity : AppCompatActivity() {
         watchDetailsPanel.background = AppTheme.backdrop(p.isDark)
         watchHeaderBox.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(
-                p.bg,
-                Color.argb(238, Color.red(p.bg), Color.green(p.bg), Color.blue(p.bg)),
-                Color.argb(215, Color.red(p.bg), Color.green(p.bg), Color.blue(p.bg)),
-                Color.TRANSPARENT
-            )
+            intArrayOf(p.bg, Color.argb(238, Color.red(p.bg), Color.green(p.bg), Color.blue(p.bg)), Color.argb(215, Color.red(p.bg), Color.green(p.bg), Color.blue(p.bg)), Color.TRANSPARENT)
         )
+        if (::btnExpandWatchHeader.isInitialized) {
+            btnExpandWatchHeader.background = NeumorphStyle.raised(dp(99).toFloat(), p.isDark)
+            btnExpandWatchLabel.setTextColor(p.textPrimary)
+            btnExpandWatchIcon.setImageDrawable(AppIcons.chevronDown(dp(15), NeumorphStyle.accentColor(p.isDark)))
+            btnExpandWatchHeader.invalidateBlurBackdrop()
+        }
         watchAmbientGlow.visibility = if (p.isDark) View.VISIBLE else View.GONE
         watchAmbientGlow.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -2339,27 +2350,44 @@ class MainActivity : AppCompatActivity() {
         updatePipParams()
     }
 
+    private fun setWatchExpandPillVisible(show: Boolean, animate: Boolean) {
+        if (!::btnExpandWatchHeader.isInitialized) return
+        if (watchExpandPillVisible == show && animate) return
+        watchExpandPillVisible = show
+        btnExpandWatchHeader.animate().cancel()
+        val hideY = -dp(54).toFloat()
+        if (show) {
+            btnExpandWatchHeader.visibility = View.VISIBLE
+            btnExpandWatchHeader.bringToFront()
+            if (animate) {
+                if (btnExpandWatchHeader.alpha < 0.05f) btnExpandWatchHeader.translationY = hideY
+                btnExpandWatchHeader.animate().translationY(0f).alpha(1f).setDuration(200L).setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).withLayer().start()
+            } else { btnExpandWatchHeader.translationY = 0f; btnExpandWatchHeader.alpha = 1f }
+        } else {
+            if (animate) {
+                btnExpandWatchHeader.animate().translationY(hideY).alpha(0f).setDuration(175L).setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).withLayer()
+                    .withEndAction { if (!watchExpandPillVisible) btnExpandWatchHeader.visibility = View.GONE }.start()
+            } else { btnExpandWatchHeader.translationY = hideY; btnExpandWatchHeader.alpha = 0f; btnExpandWatchHeader.visibility = View.GONE }
+        }
+    }
+
     private fun setWatchHeaderVisible(show: Boolean, animate: Boolean) {
         if (!::watchHeaderBox.isInitialized) return
+        if (show) { watchHeaderPinnedOpen = false; setWatchExpandPillVisible(false, animate = animate) }
         if (watchHeaderVisible == show && animate) return
         watchHeaderVisible = show
         val h = (if (watchHeaderBox.height > 0) watchHeaderBox.height else dp(170)).toFloat()
         watchHeaderBox.animate().cancel()
         if (show) {
             watchHeaderBox.visibility = View.VISIBLE
-            if (animate) {
-                watchHeaderBox.animate().translationY(0f).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).start()
-            } else {
-                watchHeaderBox.translationY = 0f; watchHeaderBox.alpha = 1f
-            }
+            if (animate) watchHeaderBox.animate().translationY(0f).alpha(1f).setDuration(210L).setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).withLayer().start()
+            else { watchHeaderBox.translationY = 0f; watchHeaderBox.alpha = 1f }
         } else {
             if (animate) {
-                watchHeaderBox.animate().translationY(-h).alpha(0f).setDuration(200L).setInterpolator(DecelerateInterpolator(1.6f)).withEndAction {
+                watchHeaderBox.animate().translationY(-h).alpha(0f).setDuration(185L).setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).withLayer().withEndAction {
                     if (!watchHeaderVisible) watchHeaderBox.visibility = View.INVISIBLE
                 }.start()
-            } else {
-                watchHeaderBox.translationY = -h; watchHeaderBox.alpha = 0f; watchHeaderBox.visibility = View.INVISIBLE
-            }
+            } else { watchHeaderBox.translationY = -h; watchHeaderBox.alpha = 0f; watchHeaderBox.visibility = View.INVISIBLE }
         }
     }
 
@@ -2521,6 +2549,7 @@ class MainActivity : AppCompatActivity() {
         if (enable) {
             if (isPlayingLocalAudio) {
                 localMiniShadow.visibility = View.GONE; localMiniBar.visibility = View.GONE
+                playerContainer.clipToOutline = false
                 playerContainer.setBackgroundColor(Color.TRANSPARENT)
                 playerWebView.visibility = View.GONE
                 watchDetailsPanel.visibility = View.GONE
@@ -2829,7 +2858,7 @@ class MainActivity : AppCompatActivity() {
                     outline.setRoundRect(0, 0, view.width, view.height, r)
                 }
             }
-            clipToOutline = true
+            clipToOutline = false
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
@@ -3402,8 +3431,22 @@ class MainActivity : AppCompatActivity() {
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                     if (rv.scrollState == RecyclerView.SCROLL_STATE_IDLE) return
-                    if (dy > dp(5)) setWatchHeaderVisible(false, animate = true)
-                    else if (dy < -dp(5)) setWatchHeaderVisible(true, animate = true)
+                    val atVeryTop = !rv.canScrollVertically(-1)
+                    if (atVeryTop) {
+                        watchHeaderPinnedOpen = false
+                        setWatchExpandPillVisible(false, animate = true)
+                        setWatchHeaderVisible(true, animate = true)
+                        return
+                    }
+                    if (dy > dp(5)) {
+                        watchHeaderPinnedOpen = false
+                        if (watchHeaderVisible) setWatchHeaderVisible(false, animate = true)
+                        if (watchExpandPillVisible) setWatchExpandPillVisible(false, animate = true)
+                    } else if (dy < -dp(5)) {
+                        if (!watchHeaderVisible && !watchHeaderPinnedOpen) {
+                            setWatchExpandPillVisible(true, animate = true)
+                        }
+                    }
                 }
             })
         }
@@ -3415,8 +3458,27 @@ class MainActivity : AppCompatActivity() {
                 if (atTop) watchRelatedRecycler.scrollToPosition(0)
             }
         }
+        btnExpandWatchIcon = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(6) }
+        }
+        btnExpandWatchLabel = TextView(this).apply {
+            text = "Controls & Info"; textSize = 12f; setTypeface(null, Typeface.BOLD); maxLines = 1
+        }
+        btnExpandWatchHeader = GlassBlurLinearLayout(this).apply {
+            blurCornerDp = 24f; blurRadiusDp = 18f
+            blurSourcesProvider = { listOf(watchRelatedRecycler) }
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            elevation = dp(10).toFloat(); visibility = View.GONE; alpha = 0f
+            setPadding(dp(15), dp(8), dp(16), dp(8))
+            addView(btnExpandWatchIcon); addView(btnExpandWatchLabel)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) }
+            AppTheme.attachBounce(this); TouchSoundEngine.tagSound(this, TouchSoundEngine.SoundType.SHEET_OPEN)
+            setOnClickListener { watchHeaderPinnedOpen = true; setWatchExpandPillVisible(false, animate = true); setWatchHeaderVisible(true, animate = true) }
+        }
         watchDetailsPanel.addView(watchRelatedRecycler)
         watchDetailsPanel.addView(watchHeaderBox)
+        watchDetailsPanel.addView(btnExpandWatchHeader)
         playerContainer.addView(watchDetailsPanel)
 
         // Samsung Music-Style Full-Screen Audio Mode Panel
@@ -4093,6 +4155,7 @@ class MainActivity : AppCompatActivity() {
 
         val wasPlaying = PlayBridge.isPlaying
         isPopupMode = true
+        playerContainer.clipToOutline = true
         isPopupDocked = false
         popupDockTab.visibility = View.GONE
         when (activeTab) {
@@ -4122,6 +4185,7 @@ class MainActivity : AppCompatActivity() {
     private fun expandFromPopup() {
         val fromY = if (isPopupDocked) popupDockTab.y else playerContainer.y
         isPopupMode = false
+        playerContainer.clipToOutline = false
         isPopupDocked = false
         popupDockTab.visibility = View.GONE
         popupOverlay.visibility = View.GONE
@@ -4613,45 +4677,47 @@ class MainActivity : AppCompatActivity() {
         } else {
             syncPlayerWebTopInset()
         }
+        if (isPlayerVisible && !isCurrentlyInPip()) updatePipParams()
     }
 
-    // Permanent Edge-to-Edge across ALL modes -> zero camera-cutout white strip & zero window-resize shrink on Music Mode Back!
+    // Permanent Edge-to-Edge with strict change-guard -> ZERO Samsung One UI edge-cut relayout flash!
     private fun applyFullscreenCutout(enable: Boolean) {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                } else {
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                }
-            }
-        }
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isStatusBarContrastEnforced = false
-            window.isNavigationBarContrastEnforced = false
-        }
         val isDark = AppPrefs.isDarkMode(this)
         val inPortWatch = !enable && isPlayerVisible && !isPopupMode && !isMusicMode && !isHiddenBgAudio && !isLandscapeNow() &&
             ::playerWebView.isInitialized && !playerWebView.url.orEmpty().contains("/shorts/")
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            if (enable) {
-                isAppearanceLightStatusBars = false
-                isAppearanceLightNavigationBars = false
-                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                hide(WindowInsetsCompat.Type.systemBars())
-            } else {
-                isAppearanceLightStatusBars = if (inPortWatch) false else !isDark
-                isAppearanceLightNavigationBars = !isDark
-                show(WindowInsetsCompat.Type.systemBars())
+        val wantLightStatus = if (enable || inPortWatch) false else !isDark
+
+        if (lastCutoutEnable != enable) {
+            lastCutoutEnable = enable
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val wantCutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                if (window.attributes.layoutInDisplayCutoutMode != wantCutout) {
+                    window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = wantCutout }
+                }
+            }
+            window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isStatusBarContrastEnforced = false; window.isNavigationBarContrastEnforced = false
+            }
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = wantLightStatus
+                isAppearanceLightNavigationBars = if (enable) false else !isDark
+                if (enable) {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                } else show(WindowInsetsCompat.Type.systemBars())
+            }
+            lastStatusLight = wantLightStatus
+        } else if (lastStatusLight != wantLightStatus) {
+            lastStatusLight = wantLightStatus
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = wantLightStatus
+                isAppearanceLightNavigationBars = if (enable) false else !isDark
             }
         }
         syncPlayerWebTopInset()
-        if (isMusicMode && ::musicModeView.isInitialized) {
-            ViewCompat.requestApplyInsets(musicModeView)
-        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

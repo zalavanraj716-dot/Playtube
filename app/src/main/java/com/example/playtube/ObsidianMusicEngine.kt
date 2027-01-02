@@ -971,12 +971,7 @@ class ObsidianLyricsView(
 // Zero-Black-Flash Silky Matte Cross-Dissolve + Gentle Scale Float Artwork View
 class SketchArtworkView(ctx: Context) : View(ctx) {
     var isDarkTheme: Boolean = true
-        set(value) {
-            if (field != value) {
-                field = value
-                invalidate()
-            }
-        }
+        set(value) { if (field != value) { field = value; invalidate() } }
 
     private val density = ctx.resources.displayMetrics.density
     private var currentKey: String = ""
@@ -984,124 +979,87 @@ class SketchArtworkView(ctx: Context) : View(ctx) {
     private var targetBmp: Bitmap? = null
     private var animStartMs: Long = 0L
     private var animating: Boolean = false
-    private val animDurationMs = 520f
+    private val animDurationMs = 560f
 
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glassHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f * density }
     private var beamShader: LinearGradient? = null
-    private val beamMatrix = Matrix()
-    private val drawRect = RectF()
+    private var haloSweep: android.graphics.SweepGradient? = null
+    private var cachedHaloW = -1
+    private val beamMatrix = Matrix(); private val haloMatrix = Matrix()
+    private val drawRect = RectF(); private val haloRect = RectF()
     private val srcRect = android.graphics.Rect()
     private val placeholderNote = UiIcons.musicNote((64f * density).toInt(), Color.parseColor("#667C8CA8"))
 
-    override fun onDetachedFromWindow() {
-        animating = false
-        super.onDetachedFromWindow()
-    }
+    override fun onDetachedFromWindow() { animating = false; super.onDetachedFromWindow() }
 
     fun setArtwork(key: String, bmp: Bitmap?, animate: Boolean = true) {
         if (key == currentKey && bmp === targetBmp) return
-        // If switching to a DIFFERENT song with no art yet, clear stale old song's poster cleanly!
         if (bmp == null) {
-            if (key != currentKey) {
-                currentKey = key
-                prevBmp = null
-                targetBmp = null
-                animating = false
-                invalidate()
-            }
+            if (key != currentKey) { currentKey = key; prevBmp = null; targetBmp = null; animating = false; invalidate() }
             return
         }
         val shouldAnimate = animate && targetBmp != null && key != currentKey
-        val old = targetBmp
-        currentKey = key
-        prevBmp = if (shouldAnimate) old else null
-        targetBmp = bmp
-        if (shouldAnimate) {
-            animStartMs = SystemClock.uptimeMillis()
-            animating = true
-            postInvalidateOnAnimation()
-        } else {
-            animating = false
-            invalidate()
-        }
+        val old = targetBmp; currentKey = key; prevBmp = if (shouldAnimate) old else null; targetBmp = bmp
+        if (shouldAnimate) { animStartMs = SystemClock.uptimeMillis(); animating = true; postInvalidateOnAnimation() }
+        else { animating = false; invalidate() }
     }
 
-    private fun drawSmartFitted(canvas: Canvas, bmp: Bitmap, alpha: Int, scaleBoost: Float = 1f) {
-        val vw = width.toFloat(); val vh = height.toFloat()
-        val bw = bmp.width.toFloat(); val bh = bmp.height.toFloat()
+    private fun drawSmartFitted(canvas: Canvas, bmp: Bitmap, alpha: Int, scaleBoost: Float = 1f, offsetY: Float = 0f) {
+        val vw = width.toFloat(); val vh = height.toFloat(); val bw = bmp.width.toFloat(); val bh = bmp.height.toFloat()
         if (bw <= 0f || bh <= 0f || vw <= 0f || vh <= 0f) return
         bmpPaint.alpha = alpha.coerceIn(0, 255)
-
         canvas.save()
-        if (abs(scaleBoost - 1f) > 0.001f) {
-            canvas.scale(scaleBoost, scaleBoost, vw / 2f, vh / 2f)
-        }
+        if (abs(offsetY) > 0.2f) canvas.translate(0f, offsetY)
+        if (abs(scaleBoost - 1f) > 0.001f) canvas.scale(scaleBoost, scaleBoost, vw / 2f, vh / 2f)
         val scale = max(vw / bw, vh / bh)
-        val cropW = (vw / scale).toInt().coerceIn(1, bmp.width)
-        val cropH = (vh / scale).toInt().coerceIn(1, bmp.height)
-        val left = (bmp.width - cropW) / 2
-        val top = (bmp.height - cropH) / 2
-        srcRect.set(left, top, left + cropW, top + cropH)
-        drawRect.set(0f, 0f, vw, vh)
-        canvas.drawBitmap(bmp, srcRect, drawRect, bmpPaint)
+        val cropW = (vw / scale).toInt().coerceIn(1, bmp.width); val cropH = (vh / scale).toInt().coerceIn(1, bmp.height)
+        srcRect.set((bmp.width - cropW) / 2, (bmp.height - cropH) / 2, (bmp.width + cropW) / 2, (bmp.height + cropH) / 2)
+        drawRect.set(0f, 0f, vw, vh); canvas.drawBitmap(bmp, srcRect, drawRect, bmpPaint)
         canvas.restore()
     }
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-
-        // Always paint theme-matched matte canvas (NEVER black flash!)
         canvas.drawColor(NeumorphStyle.cardColor(isDarkTheme))
         val cur = targetBmp
         if (cur == null || cur.isRecycled) {
             val s = (64f * density).toInt()
             placeholderNote.setBounds((width - s) / 2, (height - s) / 2, (width + s) / 2, (height + s) / 2)
-            placeholderNote.draw(canvas)
-            return
+            placeholderNote.draw(canvas); return
         }
-
-        if (!animating) {
-            drawSmartFitted(canvas, cur, 255, 1f)
-            return
-        }
-
+        if (!animating) { drawSmartFitted(canvas, cur, 255, 1f); return }
         val t = ((SystemClock.uptimeMillis() - animStartMs) / animDurationMs).coerceIn(0f, 1f)
-        val ease = 1f - (1f - t) * (1f - t) * (1f - t)
-
-        // 1. Outgoing artwork stays solid underneath and smoothly eases back (zero gap = zero flash!)
+        val inv = 1f - t; val ease = 1f - inv * inv * inv * inv
         val old = prevBmp
-        if (old != null && !old.isRecycled) {
-            drawSmartFitted(canvas, old, 255, 1f - 0.05f * ease)
-        }
-
-        // 2. Incoming artwork cross-dissolves in with gentle 3D float bloom
-        drawSmartFitted(canvas, cur, (ease * 255f).toInt(), 1.07f - 0.07f * ease)
-
-        // 3. Soft diagonal matte-silk light sweep
-        if (t < 0.92f) {
-            if (beamShader == null) {
+        if (old != null && !old.isRecycled) drawSmartFitted(canvas, old, 255, 1f - 0.055f * ease, -6f * density * ease)
+        drawSmartFitted(canvas, cur, ((ease * 1.12f).coerceIn(0f, 1f) * 255f).toInt(), 1.085f - 0.085f * ease, 7f * density * (1f - ease))
+        if (t < 0.94f) {
+            if (beamShader == null || cachedHaloW != width) {
+                cachedHaloW = width
                 beamShader = LinearGradient(
-                    -w * 0.25f, 0f, w * 0.25f, h * 0.5f,
-                    intArrayOf(Color.TRANSPARENT, Color.argb(90, 255, 255, 255), Color.TRANSPARENT),
-                    floatArrayOf(0f, 0.5f, 1f),
-                    Shader.TileMode.CLAMP
+                    -w * 0.28f, 0f, w * 0.28f, h * 0.44f,
+                    intArrayOf(Color.TRANSPARENT, Color.argb(65, 120, 215, 255), Color.argb(145, 255, 255, 255), Color.argb(55, 210, 170, 255), Color.TRANSPARENT),
+                    floatArrayOf(0f, 0.30f, 0.50f, 0.70f, 1f), Shader.TileMode.CLAMP
                 )
                 beamPaint.shader = beamShader
+                haloSweep = android.graphics.SweepGradient(
+                    w * 0.5f, h * 0.5f,
+                    intArrayOf(Color.parseColor("#8864D2FF"), Color.parseColor("#FFFFFFFF"), Color.parseColor("#66C084FC"), Color.parseColor("#EEFFFFFF"), Color.parseColor("#8864D2FF")),
+                    floatArrayOf(0f, 0.22f, 0.50f, 0.76f, 1f)
+                )
+                glassHaloPaint.shader = haloSweep
             }
-            beamMatrix.setTranslate(-w * 0.35f + (w * 1.7f) * ease, 0f)
-            beamShader?.setLocalMatrix(beamMatrix)
-            beamPaint.alpha = ((1f - t) * 180f).toInt().coerceIn(0, 255)
-            canvas.drawRect(0f, 0f, w, h, beamPaint)
+            val waveBell = kotlin.math.sin(t * Math.PI).toFloat().coerceIn(0f, 1f)
+            beamMatrix.setTranslate(-w * 0.42f + (w * 1.85f) * ease, 0f); beamShader?.setLocalMatrix(beamMatrix)
+            beamPaint.alpha = (waveBell * 210f).toInt().coerceIn(0, 255); canvas.drawRect(0f, 0f, w, h, beamPaint)
+            haloMatrix.setRotate(ease * 110f, w * 0.5f, h * 0.5f); haloSweep?.setLocalMatrix(haloMatrix)
+            glassHaloPaint.alpha = (waveBell * 195f).toInt().coerceIn(0, 255)
+            val pad = 1.2f * density; haloRect.set(pad, pad, w - pad, h - pad)
+            canvas.drawRoundRect(haloRect, 27f * density, 27f * density, glassHaloPaint)
         }
-
-        if (t < 1f) {
-            postInvalidateOnAnimation()
-        } else {
-            animating = false
-            prevBmp = null
-            invalidate()
-        }
+        if (t < 1f) postInvalidateOnAnimation() else { animating = false; prevBmp = null; invalidate() }
     }
 }

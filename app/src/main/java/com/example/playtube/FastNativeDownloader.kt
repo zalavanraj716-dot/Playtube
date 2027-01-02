@@ -517,24 +517,24 @@ object FastNativeDownloader {
             }
         }
 
-        val resolved = resolveYouTube(videoId) ?: return null
+        var resolved = resolveYouTube(videoId) ?: return null
 
-        // 1. AUDIO FAST PATH (Smart 4-Thread IDM + Fast Poster Embed!)
+        // 1. AUDIO FAST PATH (6-Thread IDM + Instant 403 Client Failover + Fast Poster Embed!)
         if (opt.isAudio) {
-            val aacStreams = resolved.streams.filter { it.isAudio && it.isAac }.sortedByDescending { it.bitrate }
-            val chosen = aacStreams.firstOrNull() ?: return null
             val rawM4a = File(jobDir, "turbo_audio.m4a")
-            val err = IdmTurboDownloader.downloadTurbo(
-                urlStr = chosen.url,
-                dest = rawM4a,
-                userAgent = resolved.userAgent,
-                threads = 4,
-                cancelFlag = cancelFlag,
-                pauseFlag = pauseFlag
-            ) { p, dlB, totB, spd, eta ->
-                onProgress((p * 92) / 100, dlB, totB, spd, eta, "Turbo Audio")
+            var dlOk = false
+            for (pass in 0..1) {
+                val chosen = resolved.streams.filter { it.isAudio && it.isAac }.maxByOrNull { it.bitrate }
+                    ?: resolved.streams.filter { it.isAudio }.maxByOrNull { it.bitrate } ?: break
+                val err = IdmTurboDownloader.downloadTurbo(
+                    urlStr = chosen.url, dest = rawM4a, userAgent = resolved.userAgent,
+                    threads = 6, cancelFlag = cancelFlag, pauseFlag = pauseFlag
+                ) { p, dlB, totB, spd, eta -> onProgress((p * 92) / 100, dlB, totB, spd, eta, "Turbo Audio") }
+                if (err == null && rawM4a.exists() && rawM4a.length() >= 4096L) { dlOk = true; break }
+                if (cancelFlag.get() || pauseFlag.get() || pass > 0) break
+                resolved = resolveYouTube(videoId, forceRefresh = true) ?: break
             }
-            if (err != null || !rawM4a.exists() || rawM4a.length() < 4096L) return null
+            if (!dlOk) return null
             if (cancelFlag.get() || pauseFlag.get()) return null
 
             val wantMp3 = opt.audioCodec.equals("mp3", true) || opt.ext.equals("mp3", true)
@@ -559,7 +559,7 @@ object FastNativeDownloader {
                 urlStr = progMatch.url,
                 dest = outMp4,
                 userAgent = resolved.userAgent,
-                threads = 4,
+                threads = 6,
                 cancelFlag = cancelFlag,
                 pauseFlag = pauseFlag
             ) { p, dlB, totB, spd, eta ->
@@ -597,7 +597,7 @@ object FastNativeDownloader {
         }
 
         val fV = pool.submit<String?> {
-            IdmTurboDownloader.downloadTurbo(chosenV.url, vFile, resolved.userAgent, threads = 4, cancelFlag = cancelFlag, pauseFlag = pauseFlag) { _, dlB, totB, _, _ ->
+            IdmTurboDownloader.downloadTurbo(chosenV.url, vFile, resolved.userAgent, threads = 6, cancelFlag = cancelFlag, pauseFlag = pauseFlag) { _, dlB, totB, _, _ ->
                 vDl.set(dlB); if (totB > 0L) vTot.set(totB); reportCombined()
             }
         }

@@ -83,13 +83,13 @@ object AppPrefs {
 
     private const val KEY_INNER_BLUR = "lg_inner_blur_pct_v1"
     private const val KEY_OUTER_BLUR = "lg_outer_blur_pct_v1"
-    private const val KEY_GLASS_BLEND = "lg_glass_blend_pct_v1"
+    private const val KEY_GLASS_BLEND = "lg_glass_blend_pct_v2"
     private const val KEY_OUTER_BLEND = "lg_outer_blend_pct_v1"
 
-    const val DEF_INNER_BLUR = 72
-    const val DEF_OUTER_BLUR = 22
-    const val DEF_GLASS_BLEND = 38
-    const val DEF_OUTER_BLEND = 20
+    const val DEF_INNER_BLUR = 68
+    const val DEF_OUTER_BLUR = 20
+    const val DEF_GLASS_BLEND = 18
+    const val DEF_OUTER_BLEND = 16
 
     @Volatile var glassSynced: Boolean = false
     @Volatile var innerBlurPctLive: Int = DEF_INNER_BLUR
